@@ -9,7 +9,6 @@ Application homebrew C++ pour Nintendo 3DS et New 3DS.
 - `data/` : clone local du dépôt public de données.
 - `romfs/` : catalogue, manifeste et certificats copiés dans le `.3dsx` lors de la compilation.
 - `source/catalog_network.cpp` : téléchargement HTTPS du catalogue et du manifeste, avec cache hors ligne.
-- `Flash_Games_Hub_Plan.md` : plan et suivi avec les marqueurs `[fait]`.
 
 Le catalogue en ligne est heberge dans le depot public
 [FlashGamesHub-Data](https://github.com/dodosiiii/FlashGamesHub-Data).
