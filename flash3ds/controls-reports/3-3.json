@@ -1,0 +1,1357 @@
+{
+  "schema_version": 1,
+  "game": "3-3",
+  "source_swf": "3 (3).swf",
+  "movie": {
+    "version": 10,
+    "fps": 50.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 270,
+      "items_total": 270,
+      "items": [
+        {
+          "character_id": 39,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 52,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 87,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 99,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 144,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 223,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 226,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 233,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 359,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 364,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 369,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 388,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 395,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 397,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 460,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 464,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 498,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 524,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 525,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 529,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 546,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 569,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 587,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 626,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 635,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 638,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 641,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 644,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 647,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 651,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 654,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 658,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 665,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 672,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 677,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 802,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 808,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 811,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 832,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 845,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 848,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 849,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 852,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 885,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 886,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 887,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 888,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 889,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 915,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 916,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 955,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 964,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 983,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 998,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1023,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1030,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1031,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1032,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1034,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1039,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1044,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1048,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1222,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1227,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1230,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1266,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1267,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1331,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1332,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1333,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1334,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1349,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1350,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1379,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1395,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1416,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1422,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1423,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1424,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1425,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1426,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1427,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1428,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1435,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1436,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1437,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1462,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1463,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1486,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1487,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1488,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1489,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1490,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1501,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1502,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1520,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1534,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1550,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1556,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1557,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1558,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1559,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1560,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1561,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1562,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1569,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1570,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1571,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1576,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1588,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1589,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1615,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1616,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1617,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1618,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1630,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1631,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1651,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1666,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1682,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1688,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1689,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1690,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1691,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1692,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1693,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1694,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1701,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1702,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1703,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1724,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1740,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1741,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1784,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1785,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1786,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1787,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1788,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1811,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1812,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1863,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1925,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1951,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1983,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1984,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1993,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1996,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1997,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1999,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2004,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2009,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2012,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2200,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2205,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2208,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2238,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2239,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2274,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2275,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2276,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2277,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2278,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2291,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2292,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2323,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2333,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2357,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2358,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2364,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2365,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2366,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2367,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2368,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2369,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2376,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2377,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2378,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2388,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2389,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2411,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2412,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2413,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2414,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2415,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2429,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2430,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2450,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2465,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2482,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2483,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2489,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2490,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2491,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2492,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2493,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2494,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2501,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2502,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2503,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2513,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2514,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2547,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2548,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2549,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2550,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2551,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2564,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2565,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2595,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2605,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2624,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2625,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2631,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2632,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2633,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2634,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2635,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2636,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2643,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2644,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2645,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2652,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2655,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2708,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2874,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2881,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2942,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2946,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2959,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2962,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2967,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2970,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2973,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2976,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2979,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2982,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2985,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3044,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3052,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3056,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3065,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3068,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3074,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3080,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3105,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3112,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3116,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3117,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3121,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3125,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3135,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3150,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3154,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3163,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3174,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3186,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3212,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3224,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3229,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3233,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3240,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3250,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3260,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3276,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3281,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3283,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3301,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3304,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3307,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3308,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 365,
+    "keyboard_clip_events": 4124,
+    "keyboard_api_detected": true,
+    "mouse_instruction_detected": true,
+    "flash_key_codes": [
+      32
+    ],
+    "visible_text_total": 281,
+    "visible_text": [
+      "Click to dispense",
+      "Click to dispense",
+      "Click to dispense",
+      "Use the up and down arrow keys to change \nyour direction",
+      "Use the up arrow key to jump\nJump over the rolling objects",
+      "Use the up arrow key to jump\nand the down arrow to dive\nUse the left and right arrows to move left and right\nAvoid the obstacles\nTry to collect the coins\nDon't ",
+      "Use the left and right arrow keys to jump between each \nside of the canyon\nTry not to get caught on the  various ledges\nAvoid the obstacles\nTry to collect the c",
+      "Use the up and down arrow keys to change \nyour direction\nAvoid hitting into buildings - watch the \narrows",
+      "Use the up arrow key to jump\nJump over the rolling objects",
+      "Use the up arrow key to jump\nand the down arrow to dive\nUse the left and right arrows to move left and right\nAvoid the obstacles\nTry to collect the coins\nDon't ",
+      "Use the left and right arrow keys to jump between each \nbuilding\nTry not to get stuck under anything\nAvoid the obstacles\nTry to collect the coins\nDon't go off t",
+      "Use the up and down arrow keys to change \nyour direction\nAvoid hitting into anything - watch the \nwarning signs and arrows",
+      "Use the up arrow key to jump\nJump over the obstacles",
+      "Press the up arrow key to swim upwards\nLet go to swim downwards\nDon't hit the cave walls",
+      "Use the left and right arrow keys to jump between each \nside of the volcano. Press up and down to climb faster \nor slower\nTry not to get caught on the various l",
+      "CLICK ON THEM TO STOP THEM ATTACKING YOUR DUCK",
+      "Use the left and right arrow keys to jump between each \nside of the tunnel. Press up and down to climb faster \nor slower\nTry not to get caught on the various le",
+      "CLICK TO SHOOT\nSHOOT AS MANY DOMO-KUNS AS YOU \nCAN IN 30 SECONDS",
+      "START",
+      "MORE GAMES AT",
+      "Locked",
+      "Sorry, this version of the game \nis sitelocked to FGL\nDon't steal my game!",
+      "www.kongregate.com",
+      "WWW.WIXGAMES.CO.UK",
+      "NEXT",
+      "NEXT",
+      "The Daily News",
+      "FARMER INVENTS \nGENETICALLY \nMODIFIED DUCKS",
+      "Ducks can now be \nbred to become \nspecialised for a \ncertain skill. Duck \nracers are ecstatic \nat the news. A new \nbreed of duck \nracing is here.\nMore on page 7",
+      "ACHIEVEMENTS",
+      "COLLECT A COIN",
+      "FLY BACKWARDS IN FLYING TRAINING",
+      "DISQUALIFY AN OPPONENT",
+      "REACH THE ADVANCED LEAGUE",
+      "WIN A RACE",
+      "REACH THE PROFESSIONAL LEAGUE",
+      "LEVEL UP YOUR DUCK COMPLETELY",
+      "ENTER THE PORTAL",
+      "BEAT THE CHAMPION DUCK",
+      "BEAT THE GAME WITH ALL FOUR DUCK TYPES",
+      "Close",
+      "Close",
+      "MUSIC",
+      "Ah! So you heard about \nmy modified ducks? Well \ntake your pick!",
+      "STRENGTH TYPE",
+      "Running\nSwimming\nClimbing \nFlying",
+      "B\nB\nA\nC",
+      "ATHLETIC TYPE",
+      "Running\nSwimming\nClimbing \nFlying",
+      "A\nA\nC\nC",
+      "FLYING TYPE",
+      "C\nB\nC\nA+",
+      "SWIMMING TYPE",
+      "C\nA+\nC\nB",
+      "ARE YOU SURE YOU WANT TO PICK",
+      "NO",
+      "NO",
+      "YES",
+      "YES",
+      "CONGRATS! YOU ARE ON YOUR WAY TO \nBECOMING WORLD CHAMPION",
+      "NEXT",
+      "NEXT",
+      "LEAGUE SELECTION",
+      "AMATEUR",
+      "AMATEUR",
+      "ADVANCED",
+      "ADVANCED",
+      "ADVANCED",
+      "PROFESSIONAL",
+      "PROFESSIONAL",
+      "THRONE ROOM",
+      "THRONE ROOM",
+      "$15",
+      "$0",
+      "$1",
+      "Climbing: Lvl",
+      "Running: Lvl",
+      "Flying: Lvl",
+      "RACE",
+      "RACE",
+      "TRAIN",
+      "TRAIN",
+      "OPTIONS",
+      "SFX ON",
+      "SFX OFF",
+      "Swim: Lvl",
+      "Energy: Lvl",
+      "CHOOSE LEAGUE",
+      "CHOOSE LEAGUE",
+      "Coins:",
+      "ACHIEVEMENTS",
+      "ACHIEVEMENTS",
+      "You have reached the maximum level for this skill at this stage in \nevolution. To evolve further, win leagues.",
+      "Press space to start",
+      "AMATEUR FLYING TRAINING",
+      "Try to collect the coins \nPurple coins boost your speed",
+      "Avoid hitting into anything - watch where \nthe warning signs are",
+      "Flying: Level",
+      "MENU",
+      "RETRY"
+    ],
+    "script_strings": [
+      "urlString",
+      "_root",
+      "_url",
+      "kongregate.com",
+      "urlString",
+      "indexOf",
+      "CPMStarContentSpotID",
+      "4553QE607156B",
+      "server.cpmstar.com",
+      "System",
+      "security",
+      "allowDomain",
+      "http://server.cpmstar.com/adviewas2.swf?contentspotid=",
+      "CPMStarContentSpotID",
+      "adBox",
+      "loadMovie",
+      "830f63272a4a7929",
+      "mochi",
+      "as2",
+      "MochiServices",
+      "connect",
+      "kongregate",
+      "_global",
+      "kongregate",
+      "kongregate",
+      "services",
+      "connect",
+      "NoMenu",
+      "ContextMenu",
+      "NoMenu",
+      "hideBuiltInItems",
+      "this",
+      "menu",
+      "NoMenu",
+      "spinamount",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "txtx",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "loadcheat",
+      "Math",
+      "ceil",
+      "%",
+      "spinamount",
+      "loadcheat",
+      "loadcheat",
+      "txtx",
+      "100%",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "loadcheat",
+      "Math",
+      "ceil",
+      "txtx",
+      "playb",
+      "_visible",
+      "LoaderInt",
+      "clearInterval",
+      "loadcheat",
+      "LoaderInt",
+      "Lbar",
+      "setInterval",
+      "xspeed",
+      "this",
+      "_rotation",
+      "this",
+      "_rotation",
+      "_root",
+      "spinamount",
+      "_root",
+      "nextFrame",
+      "this",
+      "useHandCursor",
+      "_global",
+      "mochi",
+      "_global",
+      "mochi",
+      "Object",
+      "_global",
+      "mochi",
+      "as2",
+      "_global",
+      "mochi",
+      "as2",
+      "Object",
+      "_global",
+      "mochi",
+      "as2",
+      "MochiEventDispatcher",
+      "mochi",
+      "as2",
+      "MochiEventDispatcher",
+      "eventTable",
+      "prototype",
+      "buildDelegate",
+      "thisObject",
+      "thisObject",
+      "thatObject",
+      "funct"
+    ],
+    "keyboard_keys": [
+      "DOWN",
+      "ESCAPE",
+      "SHIFT",
+      "SPACE",
+      "UP"
+    ],
+    "label_keys": [
+      "DOWN",
+      "LEFT",
+      "RIGHT",
+      "SPACE",
+      "UP"
+    ],
+    "detected_keys": [
+      "DOWN",
+      "ESCAPE",
+      "LEFT",
+      "RIGHT",
+      "SHIFT",
+      "SPACE",
+      "UP"
+    ]
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {
+      "DPAD_UP": "UP",
+      "DPAD_DOWN": "DOWN",
+      "DPAD_LEFT": "LEFT",
+      "DPAD_RIGHT": "RIGHT",
+      "A": "SPACE",
+      "B": "ESCAPE",
+      "L": "SHIFT"
+    },
+    "confidence": "high",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
+      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
+      "La touche d'action détectée SPACE est attribuée à A.",
+      "Échap est attribuée à B pour le retour ou l'annulation."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\nB=escape\nL=shift\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+  ]
+}

@@ -1,0 +1,79 @@
+ifeq ($(strip $(GAME)),)
+$(error Usage: make 3dsx GAME=nom)
+endif
+
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+GAME_DIR := $(ROOT)/games/$(GAME)
+BUILD_REL := build/$(GAME)
+BUILD_DIR ?= $(ROOT)/$(BUILD_REL)
+OUTPUT ?= $(BUILD_DIR)/$(GAME)
+DEPSDIR ?= $(BUILD_DIR)
+TARGET := $(GAME)
+MAKE := make
+
+ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+LIBDIRS := $(DEVKITPRO)/libctru $(DEVKITPRO)/portlibs/3ds
+INCLUDE := -I$(ROOT)/runtime/include -I$(ROOT)/runtime/src -I$(GAME_DIR) \
+	$(foreach dir,$(LIBDIRS),-I$(dir)/include)
+CFLAGS := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ $(INCLUDE)
+CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
+LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections
+LIBS := -lcitro2d -lcitro3d -lctru -lm
+LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+APP_TITLE := Flash3DS $(GAME)
+APP_DESCRIPTION := Flash3DS runtime game
+APP_AUTHOR := FlashGamesHub
+
+include $(DEVKITARM)/3ds_rules
+
+SOURCES := \
+	$(ROOT)/runtime/src/runtime.cpp \
+	$(ROOT)/runtime/src/platform_3ds.cpp \
+	$(GAME_DIR)/main.cpp \
+	$(GAME_DIR)/hooks.cpp
+VPATH := $(foreach source,$(SOURCES),$(dir $(source)))
+OFILES_SOURCES := $(notdir $(SOURCES:.cpp=.o))
+OFILES := $(OFILES_SOURCES)
+LD := $(CXX)
+_3DSXFLAGS += --smdh=$(OUTPUT).smdh --romfs=$(GAME_DIR)/romfs
+_3DSXDEPS := $(OUTPUT).smdh $(shell find $(GAME_DIR)/romfs -type f)
+TEX3DS ?= $(DEVKITPRO)/tools/bin/tex3ds
+BITMAP_PNGS := $(shell find $(GAME_DIR)/romfs -type f -name '*.png')
+BITMAP_JPEGS := $(shell find $(GAME_DIR)/romfs -type f -name '*.jpg')
+BITMAP_TEXTURES := $(patsubst %.png,%.t3x,$(BITMAP_PNGS)) $(patsubst %.jpg,%.t3x,$(BITMAP_JPEGS))
+_3DSXDEPS += $(BITMAP_TEXTURES)
+
+$(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.png
+	@$(TEX3DS) -o $@ $<
+
+$(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.jpg
+	@$(TEX3DS) -o $@ $<
+
+ifneq ($(notdir $(CURDIR)),$(GAME))
+
+export DEVKITPRO DEVKITARM GAME ROOT BUILD_DIR OUTPUT DEPSDIR TARGET
+export VPATH OFILES_SOURCES OFILES LD INCLUDE CFLAGS CXXFLAGS LDFLAGS LIBS LIBPATHS
+export APP_TITLE APP_DESCRIPTION APP_AUTHOR
+export _3DSXFLAGS _3DSXDEPS
+
+.PHONY: all
+all: $(BUILD_REL)
+	@$(MAKE) --no-print-directory -C $(BUILD_REL) -f ../../Makefile.3ds GAME="$(GAME)" ROOT="$(ROOT)" BUILD_DIR="$(BUILD_DIR)" OUTPUT="$(OUTPUT)" DEPSDIR="$(DEPSDIR)"
+
+$(BUILD_REL):
+	@mkdir -p $@
+
+else
+
+.PHONY: all
+all: $(OUTPUT).3dsx
+
+$(OUTPUT).3dsx: $(OUTPUT).elf $(_3DSXDEPS)
+$(OUTPUT).elf: $(OFILES)
+$(OFILES_SOURCES):
+
+-include $(DEPSDIR)/*.d
+
+endif

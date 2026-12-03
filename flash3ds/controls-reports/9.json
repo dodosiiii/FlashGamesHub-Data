@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "game": "9",
+  "source_swf": "9.swf",
+  "movie": {
+    "version": 8,
+    "fps": 40.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 22,
+      "items_total": 22,
+      "items": [
+        {
+          "character_id": 189,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 218,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 222,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 246,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 252,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 258,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 261,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 272,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 274,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 276,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 278,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 280,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 287,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 288,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 295,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 299,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 307,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 335,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 343,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 346,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 347,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 355,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 2,
+    "keyboard_clip_events": 0,
+    "keyboard_api_detected": false,
+    "mouse_instruction_detected": false,
+    "flash_key_codes": [],
+    "visible_text_total": 37,
+    "visible_text": [
+      "I",
+      "W",
+      "K",
+      "A",
+      "J",
+      "N",
+      "I",
+      "W",
+      "K",
+      "A",
+      "J",
+      "N",
+      "Buy for:",
+      "Can't",
+      "Afford",
+      "Already",
+      "Bought",
+      "Piercing\nDarts",
+      "Long\nRange\nDarts",
+      "Faster\nShooting",
+      "Extra\nRange\nTacks",
+      "Bigger\nBombs",
+      "Extra\nRange\nBombs",
+      "Long\nFreeze\nTime",
+      "Wide\nFreeze\nRadius",
+      "Epic\nRange",
+      "Sell for:",
+      "Speed:\nRange:",
+      "Start Round",
+      "Round:",
+      "Money:",
+      "Lives:",
+      "Build Towers",
+      "Cost:",
+      "Speed:",
+      "Restart",
+      "More games"
+    ],
+    "script_strings": [
+      "\u0001",
+      "\u0001\u0002",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u000f",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u000f",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001\u0002",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001",
+      "\u0001"
+    ],
+    "keyboard_keys": [],
+    "label_keys": [],
+    "detected_keys": []
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {},
+    "confidence": "high",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+    "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+  ]
+}

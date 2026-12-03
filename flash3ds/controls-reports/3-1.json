@@ -1,0 +1,443 @@
+{
+  "schema_version": 1,
+  "game": "3-1",
+  "source_swf": "3 (1).swf",
+  "movie": {
+    "version": 10,
+    "fps": 50.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 42,
+      "items_total": 42,
+      "items": [
+        {
+          "character_id": 40,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 65,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 69,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 71,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 86,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 89,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 95,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 314,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 331,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 334,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 337,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 342,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 346,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 349,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 353,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 356,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 357,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 493,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 496,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 509,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 515,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 534,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 553,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 560,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 565,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 569,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 572,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 581,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 587,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 592,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 597,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 661,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 677,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 680,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 683,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 688,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 729,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 733,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 736,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 739,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 758,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 788,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 181,
+    "keyboard_clip_events": 648,
+    "keyboard_api_detected": true,
+    "mouse_instruction_detected": false,
+    "flash_key_codes": [
+      32
+    ],
+    "visible_text_total": 134,
+    "visible_text": [
+      "Use the left and right arrow keys to \nchange your direction",
+      "Use the up arrow key to jump\nJump over the rolling objects",
+      "Use the up arrow key to jump\nand the down arrow to dive\nUse the left and right arrows to move left and right\nAvoid the obstacles\nTry to collect the coins\nDon't ",
+      "Loading",
+      "ducklife",
+      "Play",
+      "More Games",
+      "Download",
+      "So you own this huge farm and are making tonnes of money",
+      "Next",
+      "Skip",
+      "When one day this tornado comes along and destroys it all",
+      "Back",
+      "The only thing that survives is a single duck egg",
+      "So you have to train this duckling into a racing duck",
+      "To make enough money to rebuild the farm",
+      "Stats",
+      "Energy: Level",
+      "Flying: Level",
+      "Train Flying",
+      "Running: Level",
+      "Train Running",
+      "Swim: Level",
+      "Train Swimming",
+      "Enter Race",
+      "Add this game to your website",
+      "Hats - 100 coins \ngive your duck a stylish look",
+      "Seed - 1 coin\nSkill seed - 10 coins",
+      "Paint - 50 coins\nChange your duck's colour",
+      "The Duck Shop \nAll your duck ever wants",
+      "Amount owned:",
+      "Reset Hat",
+      "Reset Colour",
+      "Menu",
+      "Coins:",
+      "Current Hat",
+      "Current Colour",
+      "Quality\nLower = Faster",
+      "Music\nAlso includes SFX",
+      "Clear Data\nStart from scratch",
+      "Settings \nChoose the game options here",
+      "h",
+      "g",
+      "i",
+      "H",
+      "d",
+      "e",
+      "M",
+      "w",
+      "o",
+      "L",
+      "n",
+      "O",
+      "f",
+      "Clear",
+      "Press space to start",
+      "Flying Training",
+      "Try to collect the coins",
+      "Training Over",
+      "Menu",
+      "Retry",
+      "Distance:",
+      "Coins Collected:",
+      "Total Coins:",
+      "XP Gained:",
+      "Running Training",
+      "Swimming Training",
+      "Race Central",
+      "Beginner Races",
+      "For beginner racing ducks\nRecommended levels 10 - 40\nIf you come first in any race in \nbeginner class you will win a 50 \ncoin cash prize and a secret \nmystery p",
+      "Amateur Races",
+      "For amateur racing ducks\nRecommended levels 40 - 100\nIf you come first in any race in the \nintermediate class you will win a \n100 coin cash prize and a secret \n",
+      "Intermediate Races",
+      "Expert Races",
+      "For professional racing ducks\nRecommended level 100+\nIf you come first in any race in \nexpert class you will win a 200 coin \ncash prize and a secret mystery \npr",
+      "World Championship",
+      "You must win every other race to \nunlock this one \nThe racing duck world \nchampionship brings together the \ntwo best racing ducks in the world \nfor a chance to ",
+      "Beginner Races",
+      "Green Valley",
+      "Tests running ability",
+      "Rocky Cliff",
+      "Tests flying ability",
+      "White Cliff",
+      "Shallow Lake",
+      "Tests swimming ability",
+      "Blue Lake",
+      "Natural World",
+      "Tests all abilities",
+      "Nateral World",
+      "3",
+      "2",
+      "1",
+      "Energy",
+      "Results",
+      "Disqualifed",
+      "1",
+      "2",
+      "3",
+      "4",
+      "Advertisement"
+    ],
+    "script_strings": [
+      "arcadetown.com",
+      "indexOf",
+      "heavygames.com",
+      "indexOf",
+      "id",
+      "4bf9d0dc577d3781",
+      "res",
+      "640x480",
+      "mochi",
+      "as2",
+      "MochiAd",
+      "showPreGameAd",
+      "loads",
+      "web",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "loads",
+      "LoaderInt",
+      "clearInterval",
+      "spinamount",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "txtx",
+      "text",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "Math",
+      "ceil",
+      "%",
+      "txtxtx",
+      "text",
+      "getBytesLoaded",
+      "Math",
+      "ceil",
+      "KB/",
+      "getBytesTotal",
+      "Math",
+      "ceil",
+      "KB loaded",
+      "LoaderInt",
+      "Lbar",
+      "setInterval",
+      "game",
+      "mydata",
+      "SharedObject",
+      "getLocal",
+      "game",
+      "data",
+      "stalvl",
+      "stalvl",
+      "stalvl",
+      "game",
+      "data",
+      "stalvl",
+      "game",
+      "data",
+      "runlvl",
+      "runlvl",
+      "runlvl",
+      "game",
+      "data",
+      "runlvl",
+      "game",
+      "data",
+      "flylvl",
+      "flylvl",
+      "flylvl",
+      "game",
+      "data",
+      "flylvl",
+      "game",
+      "data",
+      "swilvl",
+      "swilvl",
+      "swilvl",
+      "game",
+      "data",
+      "swilvl",
+      "game",
+      "data",
+      "money",
+      "money",
+      "money",
+      "game",
+      "data",
+      "money",
+      "_root",
+      "money",
+      "NaN",
+      "money",
+      "game",
+      "data",
+      "colour",
+      "colour",
+      "colour",
+      "game",
+      "data",
+      "colour",
+      "game",
+      "data"
+    ],
+    "keyboard_keys": [
+      "ESCAPE",
+      "SHIFT",
+      "SPACE"
+    ],
+    "label_keys": [
+      "DOWN",
+      "LEFT",
+      "RIGHT",
+      "SPACE",
+      "UP"
+    ],
+    "detected_keys": [
+      "DOWN",
+      "ESCAPE",
+      "LEFT",
+      "RIGHT",
+      "SHIFT",
+      "SPACE",
+      "UP"
+    ]
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {
+      "DPAD_UP": "UP",
+      "DPAD_DOWN": "DOWN",
+      "DPAD_LEFT": "LEFT",
+      "DPAD_RIGHT": "RIGHT",
+      "A": "SPACE",
+      "B": "ESCAPE",
+      "L": "SHIFT"
+    },
+    "confidence": "high",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
+      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
+      "La touche d'action détectée SPACE est attribuée à A.",
+      "Échap est attribuée à B pour le retour ou l'annulation."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\nB=escape\nL=shift\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+  ]
+}

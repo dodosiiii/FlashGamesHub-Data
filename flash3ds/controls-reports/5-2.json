@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "game": "5-2",
+  "source_swf": "5 (2).swf",
+  "movie": {
+    "version": 9,
+    "fps": 30.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 30,
+      "items_total": 30,
+      "items": [
+        {
+          "character_id": 119,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 123,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 132,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 145,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 148,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 158,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 717,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 721,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 725,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 731,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 735,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 739,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 743,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 748,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 751,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 759,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 764,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 773,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 778,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 782,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 788,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 794,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 800,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 805,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 811,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 815,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 862,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 871,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 928,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 932,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 0,
+    "keyboard_clip_events": 0,
+    "keyboard_api_detected": false,
+    "mouse_instruction_detected": false,
+    "flash_key_codes": [],
+    "visible_text_total": 0,
+    "visible_text": [],
+    "script_strings": [],
+    "keyboard_keys": [],
+    "label_keys": [],
+    "detected_keys": []
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {},
+    "confidence": "medium",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+    "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+  ]
+}
