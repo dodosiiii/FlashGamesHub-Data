@@ -1,0 +1,432 @@
+{
+  "schema_version": 1,
+  "game": "4",
+  "source_swf": "4.swf",
+  "movie": {
+    "version": 9,
+    "fps": 40.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 65,
+      "items_total": 65,
+      "items": [
+        {
+          "character_id": 38,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 39,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 40,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 41,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 42,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 43,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 44,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 45,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 58,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 71,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 73,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 75,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 77,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 83,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 89,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 92,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 101,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 103,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 105,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 107,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 109,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 111,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 113,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 115,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 117,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 119,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 122,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 138,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 140,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 141,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 143,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 145,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 147,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 149,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 151,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 153,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 155,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 157,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 159,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 161,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 163,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 165,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 167,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 169,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 171,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 176,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 179,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 181,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 184,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 186,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 188,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 195,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 196,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 696,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 992,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 996,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1019,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1020,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1021,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1022,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1023,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1026,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1032,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1033,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1034,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 0,
+    "keyboard_clip_events": 13,
+    "keyboard_api_detected": true,
+    "mouse_instruction_detected": true,
+    "flash_key_codes": [],
+    "visible_text_total": 21,
+    "visible_text": [
+      "Quality:\nHigh\nMedium\nLow\nClick here to return to the menu",
+      "Extras:\nHere is a sweet drawing I made for the knight:\nClick here to return to the menu",
+      "Difficulty:\nChoose a difficulty to start the game:\nNormal\nHarder\nImpossible\nClick here to return to the menu",
+      "Special:",
+      "Special:",
+      "$",
+      "+",
+      "CANCEL",
+      "Exp:",
+      "PAUSED\nPress space again to resume",
+      "PAUSED\nPress space again to resume",
+      "Loading",
+      "AX   GA        ES.com",
+      "Play",
+      "More hot games at:",
+      "Play\nInstructions\nExtras\nPlay more games\nA game by louissi",
+      "The goal of the game is to survive and destroy the ennemy base.\nThe game is divided in 5 ages. To move to the next age, you need \nXp points. To gain these point",
+      "Victory!\nCongratulations, you won the war and destroyed your ennemy.\nPlay again?\nPlay more games at www.maxgames.com",
+      "Victory!\nCongratulations, you won the war and destroyed your ennemy.\nPlay again?\nPlay more games at www.maxgames.com",
+      "Defeat!\nMaybe you didn't tried hard enough?\nPlay again?\nPlay more games at www.maxgames.com",
+      "Defeat!\nMaybe you didn't tried hard enough?\nPlay again?\nPlay more games at www.maxgames.com"
+    ],
+    "script_strings": [
+      "_root",
+      "stop",
+      "xt",
+      "yt",
+      "_root",
+      "_xmouse",
+      "xt",
+      "_root",
+      "_ymouse",
+      "yt",
+      "xt",
+      "yt",
+      "_root",
+      "_xmouse",
+      "xt",
+      "_root",
+      "_ymouse",
+      "yt",
+      "EN",
+      "Array",
+      "EN",
+      "Super Soldier",
+      "War machine",
+      "Blaster",
+      "God's Blade",
+      "Tank",
+      "Infantry",
+      "Melee Infantry",
+      "Canoneer",
+      "Mousquettere",
+      "Dueler",
+      "Knight",
+      "Archer",
+      "Sword man",
+      "Dino rider",
+      "Slingshot man",
+      "Club man",
+      "TU",
+      "Array",
+      "TU",
+      "IonRay",
+      "LazerCannon",
+      "Titanium Shooter",
+      "Double Turret",
+      "Rocket Turret",
+      "Single Turret",
+      "Explosives Cannon",
+      "Large Cannon",
+      "Small Cannon",
+      "Oil",
+      "Fire Catapult",
+      "Catapult",
+      "Primitive Catapult",
+      "Egg automatic",
+      "Rock slingshot",
+      "TS",
+      "Array",
+      "TS",
+      "ES",
+      "EV",
+      "game",
+      "createEmptyMovieClip",
+      "base_player",
+      "base_player",
+      "game",
+      "attachMovie",
+      "base_comp",
+      "base_comp",
+      "game",
+      "attachMovie",
+      "bullets",
+      "game",
+      "createEmptyMovieClip",
+      "game",
+      "base_comp",
+      "_x",
+      "game",
+      "base_comp",
+      "_y",
+      "game",
+      "base_player",
+      "_y",
+      "bg",
+      "bg",
+      "game",
+      "attachMovie",
+      "ennemies",
+      "game",
+      "createEmptyMovieClip",
+      "menu",
+      "menu",
+      "attachMovie",
+      "pause",
+      "pause",
+      "attachMovie",
+      "cursor",
+      "cursor",
+      "attachMovie",
+      "pause",
+      "_visible"
+    ],
+    "keyboard_keys": [],
+    "label_keys": [
+      "SPACE"
+    ],
+    "detected_keys": [
+      "SPACE"
+    ]
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {
+      "A": "SPACE"
+    },
+    "confidence": "high",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
+      "La touche d'action détectée SPACE est attribuée à A."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nA=space\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+  ]
+}

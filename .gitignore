@@ -1,4 +1,5 @@
 /build/
+/flash3ds/build/
 /FlashGamesHub.3dsx
 /FlashGamesHub.elf
 /FlashGamesHub.smdh
@@ -6,3 +7,5 @@
 /romfs/hub.json
 /romfs/ca-bundle.pem
 *.map
+__pycache__/
+*.py[cod]

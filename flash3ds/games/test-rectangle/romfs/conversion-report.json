@@ -1,0 +1,49 @@
+{
+  "source": "test-rectangle.swf",
+  "swf_version": 9,
+  "stage": {
+    "width": 200,
+    "height": 120
+  },
+  "frame_rate": 30.0,
+  "frames_in_header": 1,
+  "root_frames_converted": 1,
+  "simple_rectangles": 1,
+  "bitmap_render_instances": 0,
+  "background_colors_by_frame": [
+    "#000000"
+  ],
+  "approximation": "Closed contours of simple single-solid-fill DefineShape/2/3 shapes are rasterized to textures; unsupported or open geometry falls back to shape bounds. Linear/radial gradients are rasterized from color stops over shape bounds; bitmap fills are stretched over shape bounds without their fill matrix or clip; RGB CXFORMWITHALPHA multiplier and additive terms are applied; supported nested sprite timelines are flattened for each root frame. ClipDepth uses axis-aligned mask bounds, and morph ratios interpolate only flattened bounds and a single solid color; neither feature is preserved for interactive runtime rendering. Supported PlaceObject3 blur, glow, drop-shadow and color-matrix filters are baked into distinct bitmap graphics for direct shape placements in the interactive tree and for flattened primitives. Filter radii are not compensated for placement transforms; group/button effects and blend modes are not composited.",
+  "unsupported_features": {},
+  "approximations": {},
+  "sound_formats": {},
+  "sound_definitions": 0,
+  "bitmap_definitions": 0,
+  "bitmap_assets_exported": 0,
+  "text_render_instances": 0,
+  "edit_text_fields": 0,
+  "edit_text_initial_values": 0,
+  "edit_text_assets_exported": 0,
+  "audio_assets_written": 0,
+  "audio_unsupported": {},
+  "actionscript_tags_detected": 0,
+  "avm1_doaction_opcodes_detected": {},
+  "avm1_doaction_unsupported_features": {},
+  "action_scripts_skipped": 0,
+  "root_avm1_action_scripts_preserved": 0,
+  "nested_avm1_action_scripts_preserved": 0,
+  "avm1_init_action_scripts_preserved": 0,
+  "movieclip_contexts": 1,
+  "symbol_linkages": 0,
+  "autonomous_linked_symbols": 0,
+  "named_movieclip_contexts": 0,
+  "max_active_movieclips_per_frame": 0,
+  "root_avm1_timeline_commands_executable": 0,
+  "rotated_instances_ignored": 0,
+  "tag_counts": {
+    "Tag 0": 1,
+    "ShowFrame": 1,
+    "PlaceObject2": 1,
+    "DefineShape3": 1
+  }
+}

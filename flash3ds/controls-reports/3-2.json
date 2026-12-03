@@ -1,0 +1,484 @@
+{
+  "schema_version": 1,
+  "game": "3-2",
+  "source_swf": "3 (2).swf",
+  "movie": {
+    "version": 15,
+    "fps": 50.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 53,
+      "items_total": 53,
+      "items": [
+        {
+          "character_id": 124,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 125,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 208,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 214,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 223,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 226,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 235,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 364,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 369,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 384,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 387,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 391,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 395,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 397,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 399,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 404,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 450,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 530,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 534,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 555,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 565,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 587,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 612,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 626,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 668,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 675,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 678,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 681,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 687,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 690,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 707,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 710,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 712,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 824,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 828,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 831,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 873,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 876,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 880,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 912,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 915,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 919,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 946,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 951,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1060,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1121,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1124,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1134,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1160,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1163,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1166,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1169,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1172,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 187,
+    "keyboard_clip_events": 835,
+    "keyboard_api_detected": true,
+    "mouse_instruction_detected": true,
+    "flash_key_codes": [
+      13,
+      32
+    ],
+    "visible_text_total": 209,
+    "visible_text": [
+      "Click to dispense",
+      "Click to dispense",
+      "Click to dispense",
+      "Use the up and down arrow keys to \nchange your direction\nAvoid hitting into anything - watch \nthe warning signs",
+      "Use the up arrow key to jump\nJump over the rolling objects",
+      "Use the up arrow key to jump\nand the down arrow to dive\nUse the left and right arrows to move left and \nright\nAvoid the obstacles\nTry to collect the coins\nDon't",
+      "Use the left and right arrow keys to jump \nbetween each side of the canyon\nTry not to get caught on the  various ledges\nAvoid the obstacles\nTry to collect the c",
+      "But does that mean the game is \nover? Oh no, there's a lot more \nstill to come! Click the next \nbutton to unlock your prizes",
+      "Ducks (Click to edit levels)",
+      "Use left & right arrow \nkeys to pan level",
+      "Play",
+      "Duck\nLife",
+      "Enter your \nname",
+      "Next",
+      "You have reached the maximum level for this skill\nTo increase your maximum level, go to the duck shop",
+      "Shop",
+      "Close",
+      "Close",
+      "Yeah I love music!",
+      "No I'm good",
+      "Welcome to DuckLife2: \nWorld Champion\nWould you like music and sfx?",
+      "Skip",
+      "Sup",
+      "Back",
+      "Wow nice crown!\nWhere'd you get it?",
+      "You only get one if you're \nthe champion racer",
+      "Then I must become \nthe champion racer",
+      "Dear\nThank you for entering the Duck \nRacing Championships\nThe qualifing round will be held \nin scotland\nGood luck",
+      "Listen up",
+      "This game is pretty simple. You \nhave to first train your duck in \nthe 4 main skills. Then enter it in \nraces. I'll explain more when you \nget to it",
+      "SFX on",
+      "SFX off",
+      "Stats",
+      "$15",
+      "$0",
+      "$1",
+      "Coins:",
+      "Level Editor",
+      "Cheats",
+      "Levels +1",
+      "Links",
+      "Links",
+      "Energy: Level",
+      "Train Flying",
+      "Shop",
+      "Options",
+      "Train Running",
+      "Train Swimming",
+      "Enter Race",
+      "Train Climbing",
+      "Climb: Level",
+      "Run: Level",
+      "Swim: Level",
+      "Flying: Level",
+      "Cheats",
+      "Menu",
+      "Time:\nDuck Name:\nFree Seed:",
+      "Extreme Training:",
+      "Black Crown:",
+      "Sunglasses:",
+      "The Duck Shop",
+      "Coins:",
+      "Max Level",
+      "Upgrade (+10)",
+      "50 coins",
+      "Quality\nLower = Faster",
+      "Music\nAlso includes SFX",
+      "Clear Data\nStart from scratch",
+      "Options\nChoose the game settings here",
+      "High",
+      "Med",
+      "On",
+      "Off",
+      "Clear",
+      "Press space to start",
+      "Flying Training",
+      "Try to collect the coins",
+      "Extreme",
+      "Flying: Level",
+      "Menu",
+      "Retry",
+      "Distance:",
+      "Coins Collected:",
+      "Total Coins:",
+      "XP Gained:",
+      "Training Over",
+      "Press space to start",
+      "Running Training",
+      "Try to collect the coins",
+      "Running: Level",
+      "Press space to start",
+      "Swimming Training",
+      "Swim: Level",
+      "Press space to start",
+      "Climbing Training",
+      "Climb: Level",
+      "Race Central",
+      "Scotland",
+      "This is the qualifying round of \nthe world championships - in \nthe hills of Scotland\nIf you come first in any race \nin Scotland you will win a 50 \ncoin cash pri",
+      "England"
+    ],
+    "script_strings": [
+      "_root",
+      "kongregateServices",
+      "connect",
+      "myColor",
+      "loadcheat",
+      "loadcheat",
+      "spinamount",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "txtx",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "loadcheat",
+      "Math",
+      "ceil",
+      "%",
+      "txtxtx",
+      "text",
+      "getBytesLoaded",
+      "Math",
+      "ceil",
+      "KB/",
+      "getBytesTotal",
+      "Math",
+      "ceil",
+      "KB loaded",
+      "txtx",
+      "100%",
+      "getBytesLoaded",
+      "getBytesTotal",
+      "loadcheat",
+      "Math",
+      "ceil",
+      "txtx",
+      "playb",
+      "_visible",
+      "LoaderInt",
+      "clearInterval",
+      "loadcheat",
+      "LoaderInt",
+      "Lbar",
+      "setInterval",
+      "CPMStarContentSpotID",
+      "2536Q977FBD09",
+      "server.cpmstar.com",
+      "System",
+      "security",
+      "allowDomain",
+      "urlString",
+      "_root",
+      "_url",
+      "_root",
+      "nextFrame",
+      "xspeed",
+      "this",
+      "_rotation",
+      "this",
+      "_rotation",
+      "_root",
+      "spinamount",
+      "_global",
+      "com",
+      "_global",
+      "com",
+      "Object",
+      "_global",
+      "com",
+      "gameshed",
+      "_global",
+      "com",
+      "gameshed",
+      "Object",
+      "_global",
+      "com",
+      "gameshed",
+      "GameShedAchievement",
+      "com",
+      "gameshed",
+      "GameShedAchievement",
+      "NOT_INITIALIZED",
+      "-2",
+      "USER_ID_NOT_FOUND",
+      "-1",
+      "_userId",
+      "-2",
+      "_locked",
+      "gameShedAchievementUrl",
+      "crypto",
+      "http://www.gameshed.com",
+      "System",
+      "security",
+      "allowDomain",
+      "user",
+      "user",
+      "_userId",
+      "USER_ID_NOT_FOUND",
+      "_userId",
+      "user",
+      "prototype",
+      "ActivateAchievement"
+    ],
+    "keyboard_keys": [
+      "ENTER",
+      "SPACE",
+      "UP"
+    ],
+    "label_keys": [
+      "DOWN",
+      "LEFT",
+      "RIGHT",
+      "SPACE",
+      "UP"
+    ],
+    "detected_keys": [
+      "DOWN",
+      "ENTER",
+      "LEFT",
+      "RIGHT",
+      "SPACE",
+      "UP"
+    ]
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {
+      "DPAD_UP": "UP",
+      "DPAD_DOWN": "DOWN",
+      "DPAD_LEFT": "LEFT",
+      "DPAD_RIGHT": "RIGHT",
+      "A": "SPACE"
+    },
+    "confidence": "high",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
+      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
+      "La touche d'action détectée SPACE est attribuée à A."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+  ]
+}

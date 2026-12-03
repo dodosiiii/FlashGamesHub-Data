@@ -1,0 +1,393 @@
+{
+  "source_folder": "C:\\Users\\dodo\\Desktop\\projet\\game swf",
+  "analyzed": 14,
+  "errors": [],
+  "games": [
+    {
+      "game": "1",
+      "source": "1.swf",
+      "report": "1.json",
+      "button_assets": 249,
+      "visible_text_items": 526,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "2",
+      "source": "2.swf",
+      "report": "2.json",
+      "button_assets": 10,
+      "visible_text_items": 239,
+      "pointer_events": 2,
+      "keyboard_events": 6262,
+      "keyboard_keys": [
+        "DOWN",
+        "ESCAPE",
+        "LEFT",
+        "RIGHT",
+        "SHIFT",
+        "SPACE",
+        "UP"
+      ],
+      "label_keys": [
+        "DOWN",
+        "UP"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_UP": "UP",
+        "DPAD_DOWN": "DOWN",
+        "DPAD_LEFT": "LEFT",
+        "DPAD_RIGHT": "RIGHT",
+        "A": "SPACE",
+        "B": "ESCAPE",
+        "L": "SHIFT"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "3-1",
+      "source": "3 (1).swf",
+      "report": "3-1.json",
+      "button_assets": 42,
+      "visible_text_items": 134,
+      "pointer_events": 181,
+      "keyboard_events": 648,
+      "keyboard_keys": [
+        "ESCAPE",
+        "SHIFT",
+        "SPACE"
+      ],
+      "label_keys": [
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "SPACE",
+        "UP"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_UP": "UP",
+        "DPAD_DOWN": "DOWN",
+        "DPAD_LEFT": "LEFT",
+        "DPAD_RIGHT": "RIGHT",
+        "A": "SPACE",
+        "B": "ESCAPE",
+        "L": "SHIFT"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "3-2",
+      "source": "3 (2).swf",
+      "report": "3-2.json",
+      "button_assets": 53,
+      "visible_text_items": 209,
+      "pointer_events": 187,
+      "keyboard_events": 835,
+      "keyboard_keys": [
+        "ENTER",
+        "SPACE",
+        "UP"
+      ],
+      "label_keys": [
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "SPACE",
+        "UP"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_UP": "UP",
+        "DPAD_DOWN": "DOWN",
+        "DPAD_LEFT": "LEFT",
+        "DPAD_RIGHT": "RIGHT",
+        "A": "SPACE"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "3-3",
+      "source": "3 (3).swf",
+      "report": "3-3.json",
+      "button_assets": 270,
+      "visible_text_items": 281,
+      "pointer_events": 365,
+      "keyboard_events": 4124,
+      "keyboard_keys": [
+        "DOWN",
+        "ESCAPE",
+        "SHIFT",
+        "SPACE",
+        "UP"
+      ],
+      "label_keys": [
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "SPACE",
+        "UP"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_UP": "UP",
+        "DPAD_DOWN": "DOWN",
+        "DPAD_LEFT": "LEFT",
+        "DPAD_RIGHT": "RIGHT",
+        "A": "SPACE",
+        "B": "ESCAPE",
+        "L": "SHIFT"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "3-4",
+      "source": "3 (4).swf",
+      "report": "3-4.json",
+      "button_assets": 296,
+      "visible_text_items": 411,
+      "pointer_events": 904,
+      "keyboard_events": 5599,
+      "keyboard_keys": [
+        "ESCAPE",
+        "LEFT",
+        "SPACE",
+        "UP"
+      ],
+      "label_keys": [
+        "LEFT",
+        "RIGHT",
+        "SPACE"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_UP": "UP",
+        "DPAD_LEFT": "LEFT",
+        "DPAD_RIGHT": "RIGHT",
+        "A": "SPACE",
+        "B": "ESCAPE"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "4",
+      "source": "4.swf",
+      "report": "4.json",
+      "button_assets": 65,
+      "visible_text_items": 21,
+      "pointer_events": 0,
+      "keyboard_events": 13,
+      "keyboard_keys": [],
+      "label_keys": [
+        "SPACE"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "A": "SPACE"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "5-1",
+      "source": "5 (1).swf",
+      "report": "5-1.json",
+      "button_assets": 12,
+      "visible_text_items": 0,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "5-2",
+      "source": "5 (2).swf",
+      "report": "5-2.json",
+      "button_assets": 30,
+      "visible_text_items": 0,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "6",
+      "source": "6.swf",
+      "report": "6.json",
+      "button_assets": 11,
+      "visible_text_items": 59,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [
+        "CONTROL",
+        "SHIFT"
+      ],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {
+        "A": "SHIFT",
+        "R": "CONTROL"
+      },
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Les touches viennent de chaînes AVM1 ; confirmez qu'elles sont réellement utilisées comme commandes avant d'appliquer le mappage."
+      ]
+    },
+    {
+      "game": "7",
+      "source": "7.swf",
+      "report": "7.json",
+      "button_assets": 65,
+      "visible_text_items": 43,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [
+        "ESCAPE",
+        "LEFT"
+      ],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_LEFT": "LEFT",
+        "B": "ESCAPE"
+      },
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Les touches viennent de chaînes AVM1 ; confirmez qu'elles sont réellement utilisées comme commandes avant d'appliquer le mappage."
+      ]
+    },
+    {
+      "game": "8",
+      "source": "8.swf",
+      "report": "8.json",
+      "button_assets": 603,
+      "visible_text_items": 0,
+      "pointer_events": 0,
+      "keyboard_events": 1,
+      "keyboard_keys": [
+        "ESCAPE"
+      ],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {
+        "B": "ESCAPE"
+      },
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "9",
+      "source": "9.swf",
+      "report": "9.json",
+      "button_assets": 22,
+      "visible_text_items": 37,
+      "pointer_events": 2,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "10",
+      "source": "10.swf",
+      "report": "10.json",
+      "button_assets": 126,
+      "visible_text_items": 147,
+      "pointer_events": 93,
+      "keyboard_events": 3689,
+      "keyboard_keys": [
+        "CONTROL",
+        "DOWN",
+        "ESCAPE",
+        "LEFT",
+        "RIGHT",
+        "SHIFT",
+        "SPACE",
+        "UP"
+      ],
+      "label_keys": [
+        "ENTER"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "DPAD_UP": "UP",
+        "DPAD_DOWN": "DOWN",
+        "DPAD_LEFT": "LEFT",
+        "DPAD_RIGHT": "RIGHT",
+        "A": "SPACE",
+        "B": "ESCAPE",
+        "L": "SHIFT",
+        "R": "CONTROL"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    }
+  ]
+}

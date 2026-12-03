@@ -1,0 +1,781 @@
+{
+  "schema_version": 1,
+  "game": "10",
+  "source_swf": "10.swf",
+  "movie": {
+    "version": 8,
+    "fps": 30.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 126,
+      "items_total": 126,
+      "items": [
+        {
+          "character_id": 283,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 317,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 412,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2217,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2224,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2227,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2301,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2316,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2319,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2322,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2325,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2328,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2331,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2337,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2338,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2339,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2340,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2341,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2343,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2346,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2349,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2352,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2353,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2355,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2356,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2357,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2359,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2362,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2365,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2368,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2369,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2373,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2376,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2378,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2379,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2387,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2390,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2393,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2396,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2399,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2402,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2403,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2408,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2413,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2416,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2419,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2425,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2426,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2428,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2436,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2441,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2444,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2447,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2449,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2450,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2451,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2455,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2456,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2460,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2463,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2467,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2493,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2494,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2547,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2772,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2776,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2781,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2782,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2786,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2793,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2797,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2800,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2801,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2802,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2803,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2812,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2813,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2814,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2815,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2818,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2821,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2827,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2835,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2843,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2856,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2863,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2869,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2873,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2878,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2883,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2884,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 2986,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3133,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3138,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3246,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3254,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3255,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3258,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3259,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3260,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3304,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3475,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3477,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3480,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3483,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3534,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3552,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3554,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3555,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3557,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3581,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3620,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3622,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3624,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3625,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3626,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3627,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3628,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3629,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3630,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3631,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3632,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3639,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3640,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3641,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 3677,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 93,
+    "keyboard_clip_events": 3689,
+    "keyboard_api_detected": true,
+    "mouse_instruction_detected": true,
+    "flash_key_codes": [],
+    "visible_text_total": 147,
+    "visible_text": [
+      "When you are ready, enter your name  and press Enter.",
+      "Click Anywhere to begin",
+      "It looks like it's your first time playing. In order to play this game \nyou must have local storage allowed. You can check this simply by \nright clicking and go",
+      "*Enter new user name:",
+      "Enter",
+      "Enter",
+      "*Name can be changed at anytime in the Options menu",
+      "Username:",
+      "If local storage was successful you should \nsee your username below. If not, adjust \nyour local storage settings and restart this \ngame.",
+      "Restart",
+      "Restart",
+      "Continue",
+      "Continue",
+      ".com",
+      ".com",
+      "Play More Games",
+      "Play More Games",
+      "Data",
+      "Data",
+      "1-P Mode",
+      "1-P Mode",
+      "VS. Mode",
+      "VS. Mode",
+      "Options",
+      "Options",
+      "Back",
+      "Back",
+      "Main Menu",
+      "Regular Match",
+      "Regular Match",
+      "Stadium",
+      "Stadium",
+      "Training",
+      "Training",
+      "1-P Mode",
+      "Classic",
+      "Classic",
+      "Adventure",
+      "Adventure",
+      "All-Star",
+      "All-Star",
+      "Regular Match",
+      "Target Test",
+      "Target Test",
+      "Multi-Man Melee",
+      "Multi-Man Melee",
+      "Stadium",
+      "10\nMan\nMelee",
+      "10\nMan\nMelee",
+      "100\nMan\nMelee",
+      "100\nMan\nMelee",
+      "15\nMinute\nMelee",
+      "15\nMinute\nMelee",
+      "Burly- \nBrawl\nMelee",
+      "Burly- \nBrawl\nMelee",
+      "3\nMinute\nMelee",
+      "3\nMinute\nMelee",
+      "Cruel\nMelee",
+      "Cruel\nMelee",
+      "Multi-man Melee",
+      "Melee",
+      "Melee",
+      "VS. Mode",
+      "Name Entry",
+      "Name Entry",
+      "Erase Data",
+      "Erase Data",
+      "About",
+      "About",
+      "Options",
+      "Your current username is:",
+      "Enter new user name:",
+      "Name Entry",
+      "WARNING!!",
+      "Clearing your save data will remove all \nof your records from your hard drive. \nOnce this is done there is no turning \nback. The game will reload and any \ninfor",
+      "Erase Data",
+      "Programming and Design  Copyright 2006 McLeodGaming Inc.\nCharacters Copyright Nintendo/HAL Laboratory, Inc./ \nCreatures Inc. / GAME FREAK Inc./ APE Inc. / Disne",
+      "http://www.mcleodgaming.com",
+      "http://www.mcleodgaming.com",
+      "About",
+      "Archives",
+      "Archives",
+      "Melee Records",
+      "Melee Records",
+      "Special",
+      "Special",
+      "Data",
+      "How to Play",
+      "How to Play",
+      "Archives",
+      "VS. Records",
+      "VS. Records",
+      "Misc. Records",
+      "Misc. Records",
+      "Melee Records",
+      "Previous",
+      "Previous",
+      "Next",
+      "Next",
+      "VS. Records"
+    ],
+    "script_strings": [
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "blue",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "cloud",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "crono",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "gameandwatch",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "inuyasha",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "jigglypuff",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "lloyd",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "luigi",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "mewtwo",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "incredible",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "naruto",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "shadowa",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "supersonic",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "younglink",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "zero",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records",
+      "misc",
+      "i",
+      "i",
+      "savedata",
+      "data",
+      "records"
+    ],
+    "keyboard_keys": [
+      "CONTROL",
+      "DOWN",
+      "ESCAPE",
+      "LEFT",
+      "RIGHT",
+      "SHIFT",
+      "SPACE",
+      "UP"
+    ],
+    "label_keys": [
+      "ENTER"
+    ],
+    "detected_keys": [
+      "CONTROL",
+      "DOWN",
+      "ENTER",
+      "ESCAPE",
+      "LEFT",
+      "RIGHT",
+      "SHIFT",
+      "SPACE",
+      "UP"
+    ]
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {
+      "DPAD_UP": "UP",
+      "DPAD_DOWN": "DOWN",
+      "DPAD_LEFT": "LEFT",
+      "DPAD_RIGHT": "RIGHT",
+      "A": "SPACE",
+      "B": "ESCAPE",
+      "L": "SHIFT",
+      "R": "CONTROL"
+    },
+    "confidence": "high",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
+      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
+      "La touche d'action détectée SPACE est attribuée à A.",
+      "Échap est attribuée à B pour le retour ou l'annulation."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\nB=escape\nL=shift\nR=control\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+  ]
+}

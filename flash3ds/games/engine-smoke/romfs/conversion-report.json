@@ -1,0 +1,22 @@
+{
+  "source": "engine-smoke.swf",
+  "swf_version": 9,
+  "stage": {
+    "width": 200,
+    "height": 120
+  },
+  "frame_rate": 30.0,
+  "frames_in_header": 1,
+  "root_frames_converted": 1,
+  "simple_rectangles": 1,
+  "approximation": "SWF shape bounds are rendered as rectangles.",
+  "unsupported_features": {},
+  "actionscript_tags_detected": 0,
+  "rotated_instances_ignored": 0,
+  "tag_counts": {
+    "Tag 0": 1,
+    "ShowFrame": 1,
+    "PlaceObject2": 1,
+    "DefineShape3": 1
+  }
+}
