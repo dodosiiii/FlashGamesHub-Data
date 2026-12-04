@@ -2160,16 +2160,14 @@
   "unsupported_features": {
     "BitmapCaching": 153,
     "CSMTextSettings": 584,
-    "EditTextVariableBinding": 270,
-    "EditTextWithEmptyInitialValueNotRendered": 727,
-    "EditTextWithoutInitialValue": 261,
     "EmptySoundStreamBlock": 25,
     "FlattenedGroupFilter": 817,
     "InteractiveGroupFilter": 5127,
     "MorphRatio": 201,
     "Tag 24": 1,
     "Tag 69": 1,
-    "Tag 73": 16
+    "Tag 73": 16,
+    "UndefinedCharacter": 727
   },
   "approximations": {
     "ButtonConditionalActionsRetained": 170,
@@ -2181,7 +2179,7 @@
     "InteractiveMorphBoundsColorVariants": 24,
     "MorphShapesRenderedAsSolidBounds": 6,
     "SimpleVectorShapesRasterized": 1676,
-    "StaticTextRasterizedWithSystemFont": 147
+    "StaticTextRasterizedWithFont": 147
   },
   "sound_formats": {
     "mp3": 38,

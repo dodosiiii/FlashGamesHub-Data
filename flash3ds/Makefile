@@ -35,7 +35,7 @@ else ifeq ($(strip $(SWF)),)
 	@echo "Erreur : préciser SWF=chemin/jeu.swf"
 	@exit 1
 else
-	$(PYTHON) tools/swf2f3d.py "$(SWF)" "games/$(GAME)/romfs"
+	$(PYTHON) tools/swf2f3d.py "$(SWF)" "games/$(GAME)/romfs" --font-dir "games/$(GAME)/romfs/fonts"
 ifeq ($(APPLY),1)
 	$(PYTHON) -m tools.analyze_controls "$(GAME)" "$(SWF)" --apply
 else

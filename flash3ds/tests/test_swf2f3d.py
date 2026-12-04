@@ -11,6 +11,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.font_whitelist import font_codepoints_from_bytes, write_font_whitelist
 from tools.swf2f3d import (
     AVM1_ACTION_NAMES,
     AVM1_SIMPLE_ACTIONS,
@@ -21,6 +22,7 @@ from tools.swf2f3d import (
     convert_sound_to_wav,
     encode_timeline,
     export_audio_assets,
+    parse_define_font2_name,
     parse_swf,
     _resolve_import_assets,
     rasterize_define_text,
@@ -29,6 +31,10 @@ from tools.swf2f3d import (
     strip_swf_html_text,
     _parse_line_styles_table,
     _draw_shape_stroke,
+    _font_pack_aliases,
+    _font_pack_families,
+    _font_family_index,
+    _find_edit_text_font,
     _render_fill_image,
 )
 
@@ -580,6 +586,19 @@ class SWFConverterTests(unittest.TestCase):
             pixel = image.getpixel((image.width // 2, image.height // 2))
             self.assertEqual(pixel, (255, 0, 0, 255))
 
+    def test_rasterizes_large_shape_bounds_to_texture_limit(self):
+        from PIL import Image
+
+        asset = rasterize_full_shape(
+            32, make_open_fill_shape(), (0, 20_000_000, 0, 1_000)
+        )
+        self.assertIsNotNone(asset)
+        self.assertEqual(asset["width"], 1_000_000)
+        self.assertEqual(asset["image_width"], 1024)
+        self.assertLessEqual(asset["image_width"] * asset["image_height"], 1024 * 1024)
+        with Image.open(io.BytesIO(asset["data"])) as image:
+            self.assertEqual(image.size, (asset["image_width"], asset["image_height"]))
+
     def test_rasterizes_shape4_gradient_stroke_fill(self):
         from PIL import Image
 
@@ -1037,6 +1056,104 @@ class SWFConverterTests(unittest.TestCase):
         self.assertIn(read_only_record, encoded)
         self.assertIn(password_record, encoded)
 
+    def test_edit_text_font_family_and_leading_are_encoded_in_v17(self):
+        font_name = b"Custom Family"
+        font_name_tag = struct.pack("<H", 7) + font_name + b"\0Copyright\0"
+        edit_text = (
+            struct.pack("<H", 21) + rect(0, 2000, 0, 600) +
+            bytes((0x85, 0x20)) + struct.pack("<HH", 7, 320) +
+            bytes((0, 0, 0, 255)) + b"\0" +
+            struct.pack("<HHHh", 0, 0, 0, 25) +
+            b"username\0Player\0"
+        )
+        body = (
+            rect(0, 4000, 0, 2400) + struct.pack("<HH", 30 * 256, 1) +
+            tag(88, font_name_tag) + tag(37, edit_text) + tag(1) + tag(0)
+        )
+        swf = b"FWS\x09" + struct.pack("<I", len(body) + 8) + body
+
+        movie = parse_swf(swf)
+        field = movie["v14_data"]["edit_texts"][21]
+        self.assertEqual(field["variable"], "username")
+        self.assertEqual(field["font_face"], "Custom Family")
+        self.assertEqual(field["leading"], 1.25)
+        self.assertIn("P", movie["font_characters"])
+        self.assertNotIn("EditTextVariableBinding", movie["unsupported"])
+        encoded = encode_timeline(movie)
+        self.assertEqual(struct.unpack_from("<H", encoded, 4)[0], 17)
+        self.assertIn(b"username", encoded)
+        self.assertIn(struct.pack("<fH", 1.25, len(font_name)) + font_name, encoded)
+
+    def test_empty_variable_bound_edit_text_is_kept_for_runtime(self):
+        edit_text = struct.pack("<H", 22) + rect(0, 2000, 0, 600) + b"\0\0playerName\0"
+        placement = struct.pack("<BH", 0x06, 1) + struct.pack("<H", 22) + matrix(200, 400)
+        body = (
+            rect(0, 4000, 0, 2400) + struct.pack("<HH", 30 * 256, 1) +
+            tag(37, edit_text) + tag(26, placement) + tag(1) + tag(0)
+        )
+        swf = b"FWS\x09" + struct.pack("<I", len(body) + 8) + body
+
+        movie = parse_swf(swf)
+        field = movie["v14_data"]["edit_texts"][22]
+        self.assertFalse(field["image"])
+        self.assertEqual(field["variable"], "playerName")
+        self.assertNotIn("EditTextWithoutInitialValue", movie["unsupported"])
+        self.assertNotIn("EditTextVariableBinding", movie["unsupported"])
+        self.assertNotIn("EditTextWithEmptyInitialValueNotRendered", movie["unsupported"])
+        root = next(
+            sprite for sprite in movie["v14_data"]["sprite_defs"]
+            if sprite["character_id"] == 0
+        )
+        self.assertTrue(any(placement[2] == 4 for placement in root["frames"][0]["placements"]))
+        self.assertIn(b"playerName", encode_timeline(movie))
+
+    def test_define_font2_name_strips_swf_terminator(self):
+        font_name = b"LilyUPC\0"
+        payload = struct.pack("<HBBB", 42, 0, 0, len(font_name)) + font_name
+        self.assertEqual(parse_define_font2_name(payload, 8), (42, "LilyUPC"))
+
+    def test_edit_text_font_lookup_uses_family_not_filename(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            custom_font = Path(temp_dir) / "renamed-custom-font.ttf"
+            custom_font.touch()
+            with patch("PIL.ImageFont.truetype") as load_font:
+                load_font.return_value.getname.return_value = ("Custom Family", "Regular")
+                _font_family_index.cache_clear()
+                try:
+                    self.assertEqual(
+                        _find_edit_text_font("Custom Family", Path(temp_dir)),
+                        custom_font,
+                    )
+                finally:
+                    _font_family_index.cache_clear()
+
+    def test_edit_text_font_lookup_uses_installed_windows_family(self):
+        windows_fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        system_font = windows_fonts / "arial.ttf"
+        if not system_font.is_file():
+            self.skipTest("Arial TTF is unavailable for the system-font fixture")
+        self.assertEqual(_find_edit_text_font("Arial", None), system_font)
+
+    def test_font_pack_manifest_and_aliases_resolve_to_bundled_files(self):
+        families = _font_pack_families()
+        aliases = _font_pack_aliases()
+        self.assertGreaterEqual(len(families), 30)
+        self.assertTrue(all(path.is_file() for path in families.values()))
+        self.assertTrue(all(source.casefold() in families for source in aliases.values()))
+        expected = families["luckiest guy"]
+        self.assertEqual(_find_edit_text_font("Akbar", None), expected)
+
+    def test_font_whitelist_keeps_unicode_bmp_glyphs_and_common_latin(self):
+        codepoints = font_codepoints_from_bytes("café 中文 🙂".encode("utf-8") + b"\xff")
+        self.assertIn(ord("é"), codepoints)
+        self.assertIn(ord("中"), codepoints)
+        self.assertIn(ord("A"), codepoints)
+        self.assertNotIn(ord("🙂"), codepoints)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "font-whitelist.txt"
+            write_font_whitelist("中", output)
+            self.assertIn(str(ord("中")), output.read_text(encoding="ascii").split())
+
     def test_static_single_line_edit_text_fits_its_field(self):
         from PIL import ImageFont
 
@@ -1095,6 +1212,30 @@ class SWFConverterTests(unittest.TestCase):
             alpha_bounds = image.getchannel("A").getbbox()
             self.assertIsNotNone(alpha_bounds)
             self.assertLessEqual(alpha_bounds[2], 22)
+
+    def test_static_text_uses_swf_font_family(self):
+        payload = (
+            struct.pack("<H", 1)
+            + rect(0, 600, 0, 800)
+            + matrix(0, 0)
+            + bytes((2, 8, 0x8F))
+            + struct.pack("<H", 7)
+            + b"\x00\x00\x00"
+            + struct.pack("<hhH", 0, 400, 400)
+            + bytes((1,))
+            + pack_bits([(0, 2), (100, 8)])
+            + b"\x00"
+        )
+        with patch("tools.swf2f3d._find_edit_text_font") as find_font:
+            find_font.return_value = None
+            rasterize_define_text(
+                payload, {7: ["A"]}, font_names={7: "Custom Family"},
+                font_dir=Path("custom-fonts"),
+            )
+
+        self.assertEqual(
+            find_font.call_args_list[0].args, ("Custom Family", Path("custom-fonts"))
+        )
 
     def test_static_text_applies_text_matrix_translation_and_baseline(self):
         from PIL import Image

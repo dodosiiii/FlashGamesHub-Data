@@ -1,5 +1,7 @@
 /build/
 /flash3ds/build/
+/flash3ds/games/*/romfs/fonts/*.bcfnt
+/flash3ds/games/*/romfs/fonts/font_aliases.tsv
 /FlashGamesHub.3dsx
 /FlashGamesHub.elf
 /FlashGamesHub.smdh

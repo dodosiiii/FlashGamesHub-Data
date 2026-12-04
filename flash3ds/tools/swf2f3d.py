@@ -4,6 +4,7 @@
 import array
 import argparse
 import collections
+from functools import lru_cache
 import io
 from html.parser import HTMLParser
 import json
@@ -20,9 +21,14 @@ import wave
 import zlib
 from pathlib import Path
 
+if __package__:
+    from .font_whitelist import write_font_whitelist
+else:
+    from font_whitelist import write_font_whitelist
+
 
 MAGIC = b"F3DT"
-FORMAT_VERSION = 16
+FORMAT_VERSION = 17
 MAX_OBJECTS_PER_FRAME = 4096
 MAX_ACTION_SCRIPTS_PER_FRAME = 4096
 MAX_ACTION_SCRIPT_BYTES = 16 * 1024 * 1024
@@ -103,7 +109,7 @@ TAG_NAMES = {
     90: "DefineBitsJPEG4",
 }
 
-SUPPORTED_TAGS = {0, 1, 2, 4, 5, 8, 9, 11, 12, 14, 15, 18, 19, 20, 21, 22, 26, 28, 32, 33, 34, 35, 36, 37, 39, 43, 45, 46, 48, 56, 57, 59, 60, 61, 70, 71, 75, 76, 78, 83, 84, 90}
+SUPPORTED_TAGS = {0, 1, 2, 4, 5, 8, 9, 11, 12, 14, 15, 18, 19, 20, 21, 22, 26, 28, 32, 33, 34, 35, 36, 37, 39, 43, 45, 46, 48, 56, 57, 59, 60, 61, 70, 71, 75, 76, 78, 83, 84, 88, 90}
 
 AVM1_ACTION_NAMES = {
     0x08: "ToggleQuality",
@@ -567,8 +573,6 @@ def rasterize_gradient_fill(
     x_min, x_max, y_min, y_max = bounds
     width = max(1, math.ceil((x_max - x_min) / 20))
     height = max(1, math.ceil((y_max - y_min) / 20))
-    if width * height > MAX_BITMAP_PIXELS:
-        raise SWFError("surface de dégradé trop grande")
     scale = min(1.0, MAX_TEXTURE_DIMENSION / width, MAX_TEXTURE_DIMENSION / height)
     image_width = max(1, int(width * scale))
     image_height = max(1, int(height * scale))
@@ -712,8 +716,6 @@ def rasterize_simple_shape(
     x_min, x_max, y_min, y_max = bounds
     width = max(1, math.ceil((x_max - x_min) / 20))
     height = max(1, math.ceil((y_max - y_min) / 20))
-    if width * height > MAX_BITMAP_PIXELS:
-        return None
     scale = min(1.0, MAX_TEXTURE_DIMENSION / width, MAX_TEXTURE_DIMENSION / height)
     image_width = max(1, int(width * scale))
     image_height = max(1, int(height * scale))
@@ -1302,8 +1304,6 @@ def rasterize_full_shape(
     x_min, x_max, y_min, y_max = bounds
     width = max(1, math.ceil((x_max - x_min) / 20))
     height = max(1, math.ceil((y_max - y_min) / 20))
-    if width * height > MAX_BITMAP_PIXELS:
-        return None
     scale = min(1.0, MAX_TEXTURE_DIMENSION / width, MAX_TEXTURE_DIMENSION / height)
     image_width = max(1, int(width * scale))
     image_height = max(1, int(height * scale))
@@ -1834,7 +1834,197 @@ def strip_swf_html_text(value: str) -> str:
     return "".join(parser.parts)
 
 
-def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
+def _safe_font_stem(font_face: str) -> str:
+    safe = "".join(
+        character if character.isascii() and (character.isalnum() or character in "_-")
+        else "_"
+        for character in font_face
+    ).strip("_")
+    return safe[:64] or "font"
+
+
+@lru_cache(maxsize=32)
+def _font_family_index(directory: str) -> dict[str, Path]:
+    from PIL import ImageFont
+
+    font_dir = Path(directory)
+    if not font_dir.is_dir():
+        return {}
+    families = {}
+    for candidate in sorted(font_dir.rglob("*"), key=lambda path: path.as_posix().casefold()):
+        if candidate.suffix.lower() not in (".ttf", ".otf"):
+            continue
+        try:
+            family = ImageFont.truetype(str(candidate), 12).getname()[0]
+        except (OSError, ValueError):
+            continue
+        families.setdefault(family.casefold(), candidate)
+    return families
+
+
+def _font_pack_root() -> Path:
+    return Path(__file__).resolve().parents[1] / "assets" / "fonts"
+
+
+@lru_cache(maxsize=1)
+def _font_pack_families() -> dict[str, Path]:
+    root = _font_pack_root()
+    manifest = root / "font_families.tsv"
+    if not manifest.is_file():
+        return {}
+    families = {}
+    for line_number, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
+        if not line:
+            continue
+        fields = line.split("\t")
+        if len(fields) != 2 or not fields[0] or not fields[1]:
+            raise SWFError(f"entrée de famille de police invalide à la ligne {line_number}")
+        source = (root / "source" / fields[1]).resolve()
+        if not source.is_relative_to((root / "source").resolve()):
+            raise SWFError(f"chemin de police hors du pack à la ligne {line_number}")
+        families.setdefault(fields[0].casefold(), source)
+    return families
+
+
+@lru_cache(maxsize=1)
+def _font_pack_aliases() -> dict[str, str]:
+    manifest = _font_pack_root() / "font_aliases.tsv"
+    if not manifest.is_file():
+        return {}
+    aliases = {}
+    for line_number, line in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
+        if not line:
+            continue
+        fields = line.split("\t")
+        if len(fields) != 2 or not fields[0] or not fields[1]:
+            raise SWFError(f"alias de police invalide à la ligne {line_number}")
+        aliases.setdefault(fields[0].casefold(), fields[1])
+    return aliases
+
+
+def _find_edit_text_font(font_face: str, font_dir: Path | None) -> Path | None:
+    directories = []
+    if font_dir is not None:
+        directories.append(Path(font_dir))
+    windows_fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    if windows_fonts not in directories:
+        directories.append(windows_fonts)
+
+    stem = _safe_font_stem(font_face)
+    for directory in directories:
+        if not directory.is_dir():
+            continue
+        index = _font_family_index(str(directory.resolve()))
+        match = index.get(font_face.casefold())
+        if match is not None:
+            return match
+        for extension in (".ttf", ".otf"):
+            candidate = directory / f"{stem}{extension}"
+            if candidate.is_file():
+                return candidate
+
+    pack_root = _font_pack_root()
+    pack_fonts = pack_root / "source"
+    pack_families = _font_pack_families()
+    packaged_family = pack_families.get(font_face.casefold())
+    if packaged_family is not None and packaged_family.is_file():
+        return packaged_family
+    alias = _font_pack_aliases().get(font_face.casefold())
+    if alias:
+        packaged_family = pack_families.get(alias.casefold())
+        if packaged_family is not None and packaged_family.is_file():
+            return packaged_family
+        index = _font_family_index(str(pack_fonts.resolve()))
+        match = index.get(alias.casefold())
+        if match is not None:
+            return match
+    return None
+
+
+_FONT_STYLE_SUFFIX = re.compile(
+    r"[\s_,-]*(bolditalic|bold|italic|oblique|regular|roman|psmt|mt|ps)$", re.IGNORECASE
+)
+_HTML_FONT_FACE = re.compile(
+    r"<font\b[^>]*?\bface\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE
+)
+
+
+def _font_name_candidates(name: str) -> list[str]:
+    """Nom exact puis variantes sans suffixe de style (Arial-BoldMT -> Arial)."""
+    base = name.split("\0", 1)[0].strip()
+    candidates: list[str] = []
+
+    def add(value: str) -> None:
+        value = value.strip()
+        if value and value not in candidates:
+            candidates.append(value)
+
+    add(base)
+    for separator in ("-", ","):
+        if separator in base:
+            add(base.split(separator, 1)[0])
+    stripped = base
+    for _ in range(3):
+        shorter = _FONT_STYLE_SUFFIX.sub("", stripped)
+        if shorter == stripped:
+            break
+        stripped = shorter
+        add(stripped)
+    return candidates
+
+
+@lru_cache(maxsize=1)
+def _font_pack_family_names() -> dict[str, str]:
+    manifest = _font_pack_root() / "font_families.tsv"
+    if not manifest.is_file():
+        return {}
+    names = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        fields = line.split("\t")
+        if len(fields) == 2 and fields[0]:
+            names.setdefault(fields[0].casefold(), fields[0])
+    return names
+
+
+def _canonical_font_face(font_face: str, font_dir: Path | None) -> str:
+    """Ramène le nom de police d'un SWF à une famille réellement disponible.
+
+    Sans cela, un nom comme "Arial-BoldMT" ne correspond à aucun fichier .bcfnt
+    et le runtime retombe sur la police système de la console.
+    """
+    if not font_face:
+        return font_face
+    pack_names = _font_pack_family_names()
+    aliases = _font_pack_aliases()
+    for candidate in _font_name_candidates(font_face):
+        key = candidate.casefold()
+        if key in pack_names:
+            return pack_names[key]
+        if key in aliases:
+            return candidate
+        try:
+            found = _find_edit_text_font(candidate, font_dir)
+        except ImportError:
+            found = None
+        if found is not None:
+            return candidate
+    return font_face
+
+
+def _html_font_face(raw_html: str) -> str:
+    match = _HTML_FONT_FACE.search(raw_html)
+    if not match:
+        return ""
+    face = (match.group(1) or match.group(2) or "").split(",", 1)[0]
+    return face.strip().strip("\"'")
+
+
+def rasterize_edit_text(
+    payload: bytes,
+    swf_version: int,
+    font_names: dict[int, str] | None = None,
+    font_dir: Path | None = None,
+) -> dict | None:
     if len(payload) < 5:
         raise SWFError("DefineEditText tronqué")
     character_id = struct.unpack_from("<H", payload)[0]
@@ -1855,19 +2045,26 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
     no_select = bool(flags2 & 0x10)
     password = bool(flags1 & 0x10)
     read_only = bool(flags1 & 0x08)
-    font_height = 16
+    font_height = 16.0
+    font_face = "Arial"
     if has_font:
         if offset + 4 > len(payload):
             raise SWFError("FontID/FontHeight DefineEditText tronqués")
+        font_id = struct.unpack_from("<H", payload, offset)[0]
         offset += 2
-        font_height = max(1, struct.unpack_from("<H", payload, offset)[0] // 20)
+        font_height = max(1.0, struct.unpack_from("<H", payload, offset)[0] / 20.0)
         offset += 2
+        font_face = (font_names or {}).get(font_id, font_face) or font_face
     elif has_font_class:
         end = payload.find(b"\0", offset)
         if end < 0 or end - offset > 4096 or end + 3 > len(payload):
             raise SWFError("FontClass DefineEditText invalide")
+        font_face = payload[offset:end].decode(
+            "utf-8" if swf_version >= 6 else "cp1252", errors="replace"
+        ) or font_face
+        font_face = _canonical_font_face(font_face, font_dir)
         offset = end + 1
-        font_height = max(1, struct.unpack_from("<H", payload, offset)[0] // 20)
+        font_height = max(1.0, struct.unpack_from("<H", payload, offset)[0] / 20.0)
         offset += 2
     color = (0, 0, 0, 255)
     if has_color:
@@ -1881,13 +2078,16 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
         offset += 2
     left_margin = right_margin = indent = 0
     align = 0
-    leading = 0
     if has_layout:
         if offset + 9 > len(payload):
             raise SWFError("mise en page DefineEditText tronquée")
         align = payload[offset]
-        left_margin, right_margin, indent, leading = struct.unpack_from("<HHHh", payload, offset + 1)
+        left_margin, right_margin, indent, leading_twips = struct.unpack_from(
+            "<HHHh", payload, offset + 1
+        )
         offset += 9
+    else:
+        leading_twips = 0
     variable_start = offset
     variable_end = payload.find(b"\0", offset)
     if variable_end < 0 or variable_end - offset > 4096:
@@ -1901,11 +2101,14 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
         raw_text = payload[offset:text_end]
         text_value = raw_text.decode("utf-8" if swf_version >= 6 else "cp1252", errors="replace")
         if has_html:
+            html_face = _html_font_face(text_value)
+            if html_face:
+                font_face = _canonical_font_face(html_face, font_dir)
             text_value = strip_swf_html_text(text_value)
     field_width = max(1, math.ceil((x_max - x_min) / 20))
     field_height = max(1, math.ceil((y_max - y_min) / 20))
     if not has_font and not has_font_class:
-        font_height = min(16, max(8, round(field_height * 0.78)))
+        font_height = float(min(16, max(8, round(field_height * 0.78))))
     if field_width * field_height > MAX_BITMAP_PIXELS:
         raise SWFError("champ texte DefineEditText trop grand")
     variable_name = payload[variable_start:variable_end].decode(
@@ -1914,7 +2117,9 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
     color_rgba = (color[0] << 24) | (color[1] << 16) | (color[2] << 8) | color[3]
     meta = {
         "bounds": (x_min, x_max, y_min, y_max),
-        "font_height": float(font_height),
+        "font_height": font_height,
+        "leading": leading_twips / 20.0,
+        "font_face": font_face,
         "color_rgba": color_rgba,
         "align": align,
         "has_border": has_border,
@@ -1935,13 +2140,20 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError as exc:
         raise SWFError("Pillow est requis pour rasteriser DefineEditText") from exc
-    font_path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "arial.ttf"
+    font_path = _find_edit_text_font(font_face, font_dir)
+    if font_path is None:
+        font_path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "arial.ttf"
     try:
-        font = ImageFont.truetype(str(font_path), font_height)
+        font = ImageFont.truetype(str(font_path), max(1, round(font_height)))
         can_resize_font = True
     except OSError:
-        font = ImageFont.load_default()
-        can_resize_font = False
+        fallback_font_path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "arial.ttf"
+        try:
+            font = ImageFont.truetype(str(fallback_font_path), max(1, round(font_height)))
+            can_resize_font = True
+        except OSError:
+            font = ImageFont.load_default()
+            can_resize_font = False
     image = Image.new("RGBA", (field_width, field_height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     if has_border:
@@ -1969,19 +2181,22 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
         return result
 
     lines = layout_lines(font)
-    line_height = max(font_height, draw.textbbox((0, 0), "Ag", font=font)[3]) + leading // 20
+    line_height = max(
+        1.0, max(font_height, draw.textbbox((0, 0), "Ag", font=font)[3]) + leading_twips / 20.0
+    )
     available_height = max(0, field_height - y)
     if (can_resize_font and read_only and not variable_name and text_value and
             "\n" not in text_value and "\r" not in text_value):
-        rendered_line_height = max(line_height, math.ceil(font_height * 1.2) + leading // 20)
+        rendered_line_height = max(line_height, math.ceil(font_height * 1.2) + leading_twips / 20.0)
         line_widths = []
         for line in lines:
             bounds = draw.textbbox((0, 0), line, font=font)
             line_widths.append(bounds[2] - bounds[0])
         if (len(lines) * rendered_line_height > available_height or
                 any(width > available_width for width in line_widths)):
-            minimum_font_height = max(1, font_height // 2)
-            for candidate_height in range(font_height - 1, minimum_font_height - 1, -1):
+            minimum_font_height = max(1, math.floor(font_height / 2))
+            for candidate_height in range(math.floor(font_height) - 1,
+                                          minimum_font_height - 1, -1):
                 try:
                     candidate_font = ImageFont.truetype(str(font_path), candidate_height)
                 except OSError:
@@ -1993,9 +2208,9 @@ def rasterize_edit_text(payload: bytes, swf_version: int) -> dict | None:
                 candidate_width = candidate_bounds[2] - candidate_bounds[0]
                 candidate_line_height = (
                     max(candidate_height, draw.textbbox((0, 0), "Ag", font=candidate_font)[3]) +
-                    leading // 20
+                    leading_twips / 20.0
                 )
-                runtime_line_height = math.ceil(candidate_height * 1.2) + leading // 20
+                runtime_line_height = math.ceil(candidate_height * 1.2) + leading_twips / 20.0
                 if (candidate_width <= max(1, int(available_width * 0.85)) and
                         max(candidate_line_height, runtime_line_height) <= available_height):
                     font = candidate_font
@@ -2063,10 +2278,63 @@ def parse_define_font2_codes(payload: bytes) -> tuple[int, list[str]]:
     return character_id, codes
 
 
+def parse_define_font2_name(payload: bytes, swf_version: int) -> tuple[int, str]:
+    if len(payload) < 5:
+        raise SWFError("DefineFont2/3 tronqué")
+    character_id = struct.unpack_from("<H", payload)[0]
+    name_length = payload[4]
+    name_end = 5 + name_length
+    if name_end > len(payload):
+        raise SWFError("nom DefineFont2/3 tronqué")
+    name = payload[5:name_end].decode(
+        "utf-8" if swf_version >= 6 else "cp1252", errors="replace"
+    ).split("\0", 1)[0]
+    return character_id, name
+
+
+def parse_define_font_info_name(payload: bytes, swf_version: int) -> tuple[int, str]:
+    """DefineFontInfo / DefineFontInfo2 : nom de la police d'un DefineFont v1."""
+    if len(payload) < 3:
+        raise SWFError("DefineFontInfo tronqué")
+    character_id = struct.unpack_from("<H", payload)[0]
+    name_end = 3 + payload[2]
+    if name_end > len(payload):
+        raise SWFError("nom DefineFontInfo tronqué")
+    name = payload[3:name_end].decode(
+        "utf-8" if swf_version >= 6 else "cp1252", errors="replace"
+    ).split("\0", 1)[0]
+    return character_id, name
+
+
+def parse_define_font4_name(payload: bytes, swf_version: int) -> tuple[int, str]:
+    if len(payload) < 4:
+        raise SWFError("DefineFont4 tronqué")
+    character_id = struct.unpack_from("<H", payload)[0]
+    name_end = payload.find(b"\0", 3)
+    if name_end < 0:
+        raise SWFError("nom DefineFont4 tronqué")
+    return character_id, payload[3:name_end].decode("utf-8", errors="replace")
+
+
+def parse_define_font_name(payload: bytes, swf_version: int) -> tuple[int, str]:
+    if len(payload) < 3:
+        raise SWFError("DefineFontName tronqué")
+    character_id = struct.unpack_from("<H", payload)[0]
+    name_end = payload.find(b"\0", 2)
+    if name_end < 0:
+        raise SWFError("nom DefineFontName tronqué")
+    name = payload[2:name_end].decode(
+        "utf-8" if swf_version >= 6 else "cp1252", errors="replace"
+    )
+    return character_id, name
+
+
 def rasterize_define_text(
     payload: bytes,
     fonts: dict[int, list[str]],
     define_text2: bool = False,
+    font_names: dict[int, str] | None = None,
+    font_dir: Path | None = None,
 ) -> dict | None:
     if len(payload) < 7:
         raise SWFError("DefineText tronqué")
@@ -2156,8 +2424,9 @@ def rasterize_define_text(
                 text_records.append(" ")
             text_records.extend(text)
             text_runs.append((current_x, y_offset if y_offset is not None else y_min,
-                              font_height, color,
-                              "".join(text), advances))
+                              font_height,
+                              (font_names or {}).get(current_font, "Arial"),
+                              color, "".join(text), advances))
             current_x += sum(advances)
         previous_y = y_offset
     text_value = "".join(text_records)
@@ -2171,20 +2440,35 @@ def rasterize_define_text(
         from PIL import Image, ImageDraw, ImageFont
     except ImportError as exc:
         raise SWFError("Pillow est requis pour rasteriser DefineText") from exc
-    font_path = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / "arial.ttf"
+    font_face = (font_names or {}).get(current_font, "Arial") or "Arial"
+    font_path_cache = {}
     font_cache = {}
 
-    def get_font(size: int):
-        if size not in font_cache:
-            try:
-                font_cache[size] = ImageFont.truetype(str(font_path), size)
-            except OSError:
-                font_cache[size] = ImageFont.load_default()
-        return font_cache[size]
+    def get_font(face: str, size: int):
+        key = (face.casefold(), size)
+        if key not in font_cache:
+            if face not in font_path_cache:
+                font_path = _find_edit_text_font(face, font_dir)
+                if font_path is None and face.casefold() != "arial":
+                    font_path = _find_edit_text_font("Arial", font_dir)
+                font_path_cache[face] = font_path
+            font_path = font_path_cache[face]
+            if font_path is None:
+                font_cache[key] = ImageFont.load_default()
+            else:
+                try:
+                    font_cache[key] = ImageFont.truetype(str(font_path), size)
+                except OSError:
+                    font_cache[key] = ImageFont.load_default()
+        return font_cache[key]
 
     image = Image.new("RGBA", (field_width, field_height), (0, 0, 0, 0))
-    for run_x, run_y, run_font_height, run_color, run_text, run_advances in text_runs:
-        run_font = get_font(max(1, round(run_font_height * abs(text_matrix[1]))))
+    for (run_x, run_y, run_font_height, run_font_face, run_color, run_text,
+         run_advances) in text_runs:
+        run_font = get_font(
+            run_font_face,
+            max(1, round(run_font_height * abs(text_matrix[1]))),
+        )
         for chunk_start in range(0, len(run_text), 64):
             chunk = run_text[chunk_start:chunk_start + 64]
             chunk_advances = run_advances[chunk_start:chunk_start + len(chunk)]
@@ -2979,6 +3263,7 @@ def _resolve_import_assets(
     import_records: list[tuple[str, int, str]],
     source_path: Path,
     import_stack: tuple[Path, ...],
+    font_dir: Path | None = None,
 ) -> None:
     if not import_records:
         return
@@ -3040,6 +3325,7 @@ def _resolve_import_assets(
             external_path.read_bytes(),
             source_path=external_path,
             import_stack=import_stack,
+            font_dir=font_dir,
         )
         external_id = next(
             (character_id for character_id, name in external["symbol_linkages"]
@@ -3450,7 +3736,10 @@ def parse_swf(
     data: bytes,
     source_path: Path | None = None,
     import_stack: tuple[Path, ...] = (),
+    font_dir: Path | None = None,
 ) -> dict:
+    if font_dir is not None:
+        font_dir = Path(font_dir)
     if source_path is not None:
         source_path = Path(source_path).resolve()
         if source_path in import_stack:
@@ -3477,6 +3766,7 @@ def parse_swf(
     deferred_shapes = []
     bitmap_assets = {}
     font_glyph_codes = {}
+    font_names = {}
     edit_text_fields = {}
     sprites = {}
     buttons = {}
@@ -3507,6 +3797,31 @@ def parse_swf(
     action_scripts_skipped = 0
     rotated_objects = 0
 
+    def collect_font_names(records: list[tuple[int, bytes]], depth: int = 0) -> None:
+        if depth > MAX_SPRITE_DEPTH:
+            raise SWFError("imbrication de sprites trop profonde")
+        for tag_code, payload in records:
+            if tag_code in (48, 75):
+                font_id, font_name = parse_define_font2_name(payload, version)
+                if font_name:
+                    font_names[font_id] = font_name
+            elif tag_code == 88:
+                font_id, font_name = parse_define_font_name(payload, version)
+                if font_name:
+                    font_names[font_id] = font_name
+            elif tag_code in (13, 62):
+                font_id, font_name = parse_define_font_info_name(payload, version)
+                if font_name:
+                    font_names.setdefault(font_id, font_name)
+            elif tag_code == 91:
+                font_id, font_name = parse_define_font4_name(payload, version)
+                if font_name:
+                    font_names.setdefault(font_id, font_name)
+            elif tag_code == 39:
+                if len(payload) < 4:
+                    raise SWFError("DefineSprite tronqué")
+                collect_font_names(parse_tag_records(payload[4:]), depth + 1)
+
     def collect_definitions(records: list[tuple[int, bytes]], depth: int = 0) -> None:
         nonlocal rotated_objects, action_scripts_skipped
         if depth > MAX_SPRITE_DEPTH:
@@ -3535,11 +3850,12 @@ def parse_swf(
                 font_glyph_codes[font_id] = glyph_codes
             elif tag_code in (11, 33):
                 text_asset = rasterize_define_text(
-                    payload, font_glyph_codes, define_text2=tag_code == 33
+                    payload, font_glyph_codes, define_text2=tag_code == 33,
+                    font_names=font_names, font_dir=font_dir,
                 )
                 if text_asset:
                     bitmap_assets[text_asset["character_id"]] = text_asset
-                    approximations["StaticTextRasterizedWithSystemFont"] += 1
+                    approximations["StaticTextRasterizedWithFont"] += 1
                     if text_asset["missing_glyphs"]:
                         unsupported["StaticTextUnmappedGlyphs"] += text_asset["missing_glyphs"]
             elif tag_code == 34:
@@ -3637,7 +3953,9 @@ def parse_swf(
                 if tag_code == 90 and deblock:
                     approximations["JPEG4DeblockingIgnored"] += 1
             elif tag_code == 37:
-                text_field = rasterize_edit_text(payload, version)
+                text_field = rasterize_edit_text(
+                    payload, version, font_names=font_names, font_dir=font_dir
+                )
                 if text_field:
                     edit_text_fields[text_field["character_id"]] = text_field
                     if text_field.get("image"):
@@ -3645,10 +3963,8 @@ def parse_swf(
                         approximations["EditTextRasterizedWithSystemFont"] += 1
                         if text_field["initial_text"]:
                             approximations["EditTextInitialValuesRendered"] += 1
-                    else:
+                    elif not text_field.get("variable"):
                         unsupported["EditTextWithoutInitialValue"] += 1
-                    if text_field.get("variable"):
-                        unsupported["EditTextVariableBinding"] += 1
             elif tag_code == 14:
                 sound = parse_define_sound(payload)
                 sounds[sound["character_id"]] = sound
@@ -3722,6 +4038,9 @@ def parse_swf(
                     if flags2 & flag:
                         unsupported[feature] += 1
 
+    collect_font_names(root_records)
+    for font_id, font_name in list(font_names.items()):
+        font_names[font_id] = _canonical_font_face(font_name, font_dir)
     collect_definitions(root_records)
     for scale9_character in list(scale9_grids):
         if scale9_character not in sprites and scale9_character not in buttons:
@@ -3769,6 +4088,8 @@ def parse_swf(
                 color = None
                 bitmap_id = character_id
                 approximations["SimpleVectorShapesRasterized"] += 1
+        if shape_asset is None and color is None and bitmap_id is None:
+            approximations["VectorShapesNotRendered"] += 1
         shapes[character_id] = (bounds, color, gradient_approximated, bitmap_id)
         if shape_asset is None:
             if gradient_approximated and gradient is None:
@@ -5482,8 +5803,6 @@ def parse_swf(
                 output.append((depth, x, y, width, height, color, character_id,
                                1 if bitmap["extension"] == "png" else 0))
                 rectangle_context_output.append(context_id)
-            elif character_id in edit_text_fields:
-                unsupported["EditTextWithEmptyInitialValueNotRendered"] += 1
             elif character_id in sprite_timelines:
                 if character_id in active_sprites:
                     unsupported["CyclicSpriteReference"] += 1
@@ -5856,7 +6175,14 @@ def parse_swf(
         if imports:
             movie["unsupported"]["ImportAssetsUnresolved"] += len(imports)
     else:
-        _resolve_import_assets(movie, imports, source_path, import_stack)
+        _resolve_import_assets(movie, imports, source_path, import_stack, font_dir)
+    text_characters = set()
+    for asset in movie["bitmap_assets"].values():
+        if asset.get("asset_type") == "text":
+            text_characters.update(asset.get("initial_text", ""))
+    for field in movie["edit_text_fields"].values():
+        text_characters.update(field.get("initial_text", ""))
+    movie["font_characters"] = "".join(sorted(text_characters))
     return movie
 
 
@@ -6346,6 +6672,9 @@ def encode_timeline(movie: dict) -> bytes:
         )
         var_bytes = (et.get("variable") or "").encode("utf-8")[:4096]
         init_bytes = (et.get("initial_text") or "").encode("utf-8")[:4096]
+        font_bytes = (et.get("font_face") or "Arial").encode("utf-8")
+        if len(font_bytes) > 256:
+            raise SWFError("nom de police DefineEditText trop long")
         output.extend(struct.pack(
             "<HiiiifIBBH", cid, x_min, x_max, y_min, y_max,
             font_h, col, align, flags, len(var_bytes),
@@ -6353,6 +6682,8 @@ def encode_timeline(movie: dict) -> bytes:
         output.extend(var_bytes)
         output.extend(struct.pack("<H", len(init_bytes)))
         output.extend(init_bytes)
+        output.extend(struct.pack("<fH", float(et.get("leading", 0.0)), len(font_bytes)))
+        output.extend(font_bytes)
 
     output.extend(struct.pack("<H", len(v14_buttons)))
     for bid, btn in sorted(v14_buttons.items()):
@@ -6545,13 +6876,23 @@ def main() -> int:
     parser.add_argument("swf", type=Path, help="fichier SWF source")
     parser.add_argument("output_dir", type=Path, help="dossier ROMFS de destination")
     parser.add_argument(
+        "--font-dir",
+        type=Path,
+        default=None,
+        help="dossier contenant les polices TTF/OTF dont le nom correspond à leur famille SWF",
+    )
+    parser.add_argument(
         "--skip-audio-export",
         action="store_true",
         help="ne pas décoder les sons (analyse rapide des tags uniquement)",
     )
     args = parser.parse_args()
     try:
-        movie = parse_swf(args.swf.read_bytes(), source_path=args.swf)
+        movie = parse_swf(
+            args.swf.read_bytes(),
+            source_path=args.swf,
+            font_dir=args.font_dir or args.output_dir / "fonts",
+        )
         args.output_dir.mkdir(parents=True, exist_ok=True)
         movie["bitmap_assets_used"] = collect_bitmap_assets_used(movie)
         images_dir = args.output_dir / "images"
@@ -6561,6 +6902,9 @@ def main() -> int:
             (images_dir / f"{character_id}.{bitmap['extension']}").write_bytes(bitmap["data"])
         export_audio_assets(movie, args.output_dir, enabled=not args.skip_audio_export)
         (args.output_dir / "timeline.bin").write_bytes(encode_timeline(movie))
+        write_font_whitelist(
+            movie["font_characters"], args.output_dir / "font-whitelist.txt"
+        )
         write_report(movie, args.swf, args.output_dir)
     except (
         OSError,

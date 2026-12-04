@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Flash3DS: Preview Duck Life 2",
+      "type": "process",
+      "command": "C:\\Users\\dodo\\Desktop\\projet\\flash3ds\\build\\host\\swf10\\swf10.exe",
+      "args": [],
+      "options": {
+        "cwd": "C:\\Users\\dodo\\.copilot\\session-state\\df61105b-c3f2-48d3-89f2-961bc42d6f85\\files\\swf-best-candidate\\romfs",
+        "env": {
+          "F3D_ROMFS_ROOT": "C:\\Users\\dodo\\.copilot\\session-state\\df61105b-c3f2-48d3-89f2-961bc42d6f85\\files\\swf-best-candidate\\romfs",
+          "F3D_SAVE_ROOT": "C:\\Users\\dodo\\.copilot\\session-state\\df61105b-c3f2-48d3-89f2-961bc42d6f85\\files\\swf-best-candidate\\romfs\\saves\\swf10",
+          "F3D_FONT_PACK_ROOT": "C:\\Users\\dodo\\Desktop\\projet\\flash3ds\\assets\\fonts"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}
