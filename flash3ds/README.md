@@ -33,6 +33,10 @@ The checked-in `games/test-rectangle/` project is a generated smoke-test movie:
 run `make host GAME=test-rectangle` to verify the desktop player. In stick mode,
 use the arrow keys to move the cursor and `Z` to click; `X`, `C`, `V`, Enter and
 Shift map to B, X, Y, Start and Select. Mouse input is also available.
+The `swf10` profile uses stick mode so its on-screen pointer and editable name
+field can be selected while the game stays visible on the top screen; on 3DS,
+move with the Circle Pad and press A to click. The virtual keyboard opens after
+selecting the name field.
 `make test` also runs queued-message checks for all three Windows cursor modes
 and headless one-frame input playback against the five checked-in game profiles.
 The converter tests include a minimal-valid-operand acceptance subtest for each
@@ -58,6 +62,32 @@ python tools/swf2f3d.py "path/to/game.swf" games/demo/romfs
 It writes `timeline.bin` and `conversion-report.json` into the game's ROMFS.
 The report lists unsupported SWF tags, audio assets, and whether ActionScript
 was detected.
+To provide a SWF `DefineEditText` family that is not installed on the host,
+place its `TTF` or `OTF` file in `games/<game>/romfs/fonts/`; the filename can
+differ from the family name because Flash3DS reads the font's internal family
+metadata. On Windows, the converter and host can also use matching installed
+system families. Provide one source file per family:
+`make 3dsx GAME=<game>` compiles bundled fonts to family-named BCFNT files for
+the 3DS export; Windows system fonts are not copied automatically, so bundle
+the source font when the 3DS game needs it. If the requested family is neither
+installed nor bundled, rendering falls back to another available font.
+The host can also load the shared, private font pack in `assets/fonts/` without
+installing any fonts in Windows. Its alias table applies the substitutions
+listed in the supplied pack notes, plus approximate replacements for Verdana,
+Akbar, Apple Casual, and Santa Fe LET. These replacements are not the original
+typefaces. The usable pack contains 90 font files across 34 families; Tinos is
+left out because its supplied license file is empty. The converter records a
+glyph whitelist from static and initial editable text plus common Latin
+characters. The 3DS build exports only font families referenced in the
+converted timeline and limits each BCFNT to that whitelist, keeping the ROMFS
+smaller. Text created dynamically from data unavailable during conversion may
+still need extra glyphs or fonts added to the game's `romfs/fonts/` directory.
+For a direct converter invocation, pass the font directory explicitly:
+
+```sh
+python tools/swf2f3d.py "path/to/game.swf" games/demo/romfs --font-dir games/demo/romfs/fonts
+```
+
 SWF video frames, when supported by the installed FFmpeg build, are decoded
 during conversion and written as bitmap assets alongside the generated
 `timeline.bin`.
@@ -107,10 +137,11 @@ The runtime currently supports:
   character/matrix fields.
 - Per-frame `SetBackgroundColor` rendering and `StartSound` events, including
   SWF loop counts, `SyncStop` and `SyncNoMultiple`; the loader remains
-  compatible with F3DT v1–v16; v9 adds placed bitmap references, v10
+  compatible with F3DT v1–v17; v9 adds placed bitmap references, v10
   stores each active MovieClip's timeline frame, v11 stores SWF symbol linkage
   names, v12 stores independent frames and scripts for linked sprite symbols,
   v14 stores the retained display tree, and v15 preserves the source SWF version.
+  v17 preserves editable-text font family and paragraph leading.
 - A limited AVM1 interpreter for root and retained sprite scripts: timeline controls, stack values and
   basic arithmetic/comparison, variables, constant pools, registers, Flash
   double values, object/array literals, property reads/writes, and conditional
@@ -204,7 +235,9 @@ The runtime currently supports:
 - AVM1 `DefineFunction`, `DefineFunction2`, `CallFunction`, local variables and
   returns, with per-call argument and register storage. Common global helpers
   such as `Number`, `String`, `Boolean`, `parseInt`, `parseFloat`, `isNaN`,
-  `isFinite` and `trace` are recognized.
+  `isFinite`, `trace`, `getBytesLoaded` and `getBytesTotal` are recognized.
+  The byte-count helpers report 100 for preconverted F3DT movies, which are
+  loaded synchronously before AVM1 scripts execute.
 - RGB and alpha multiplier and additive terms from `PlaceObject2`/`PlaceObject3`
   `CXFORMWITHALPHA` are applied to solid-fill colors, including through nested
   sprites; the Windows renderer composites the resulting alpha for rectangles
@@ -230,10 +263,11 @@ The runtime currently supports:
   as image assets and rendered as textures. JPEG3/JPEG4 alpha is preserved for
   JPEG payloads; JPEG4 deblocking and PNG/GIF payloads are not handled. Images
   are resized to the 3DS texture limit when necessary.
-- `DefineEditText` fields with initial text are rasterized using a system font
-  and their field bounds. This preserves visible default labels and captions,
-  but not embedded fonts, HTML styling, text editing, or AVM1 variable binding;
-  fields without initial text are omitted unless their border is visible.
+- `DefineEditText` fields preserve their SWF font family, fractional font size,
+  bounds, paragraph leading and AVM1 variable names. Variable-bound fields read
+  and update their AVM1 variables, and empty fields remain available for runtime
+  text updates. Optional matching TTF/OTF files support non-installed families;
+  embedded SWF font outlines and advanced HTML styling are not supported.
 - `DefineText`/`DefineText2` glyph codes are resolved through `DefineFont2`/
   `DefineFont3` code tables and rasterized into texture assets with a system font.
   Embedded glyph outlines, per-glyph positioning, and exact font metrics are
@@ -279,7 +313,7 @@ networked `XMLSocket`/`NetConnection`/`NetStream`, rendered `Video` and script-a
 `MovieClip.filters`,
 `_levelN` other than `_level0`, and several less common pointer events,
 advanced closure semantics and many built-in methods remain unsupported. The
-converter preserves SWF source versions 1–10 in F3DT v16 and the runtime
+converter preserves SWF source versions 1–10 in F3DT v17 and the runtime
 decodes pre-v6 AVM1 strings as Windows-1252; this does not certify complete
 version-specific SWF/AVM1 behavior.
 Root and child MovieClip properties/playback have basic AVM1 context support.

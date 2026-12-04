@@ -16,7 +16,10 @@
 #include <stdlib.h>
 #include <string>
 #include <memory>
+#include <set>
 #include <vector>
+#include <fstream>
+#include <ctype.h>
 #include <limits.h>
 
 namespace {
@@ -52,6 +55,17 @@ bool g_host_physical_down[256] = {};
 uint8_t g_host_physical_codes[256] = {};
 ULONG_PTR g_gdiplus_token = 0;
 std::map<uint16_t, Gdiplus::Bitmap *> g_bitmap_images;
+std::unique_ptr<Gdiplus::PrivateFontCollection> g_private_fonts;
+std::map<std::string, bool> g_private_font_results;
+std::map<std::string, std::wstring> g_private_font_names;
+std::set<std::string> g_missing_font_warnings;
+std::string g_private_font_directory;
+bool g_private_font_directory_loaded = false;
+std::string g_font_pack_root;
+std::string g_font_pack_metadata_root;
+std::map<std::string, std::string> g_font_pack_aliases;
+std::map<std::string, std::string> g_font_pack_files;
+bool g_font_pack_metadata_loaded = false;
 
 uint16_t read_u16_le(const uint8_t *data)
 {
@@ -179,6 +193,191 @@ std::string env_or(const char *name, const char *fallback)
 {
     const char *value = getenv(name);
     return value && *value ? value : fallback;
+}
+
+std::string fold_font_name(const std::string &name)
+{
+    std::string folded = name;
+    for (char &character : folded) {
+        character = (char)tolower((unsigned char)character);
+    }
+    return folded;
+}
+
+bool read_font_manifest(const std::string &path,
+                        std::map<std::string, std::string> *entries)
+{
+    std::ifstream input(path.c_str());
+    if (!input) return false;
+    std::string line;
+    while (std::getline(input, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        const size_t separator = line.find('\t');
+        if (separator == std::string::npos || separator == 0 ||
+            separator + 1 >= line.size()) {
+            fprintf(stderr, "Flash3DS: entree de manifeste de polices invalide: %s\n",
+                    path.c_str());
+            continue;
+        }
+        (*entries)[fold_font_name(line.substr(0, separator))] =
+            line.substr(separator + 1);
+    }
+    return true;
+}
+
+void load_font_pack_metadata()
+{
+    const std::string root = env_or("F3D_FONT_PACK_ROOT", "");
+    if (g_font_pack_metadata_loaded && g_font_pack_metadata_root == root) return;
+    g_font_pack_metadata_root = root;
+    g_font_pack_root = root;
+    g_font_pack_aliases.clear();
+    g_font_pack_files.clear();
+    g_font_pack_metadata_loaded = true;
+    if (root.empty()) return;
+
+    if (!read_font_manifest(root + "\\font_aliases.tsv", &g_font_pack_aliases)) {
+        fprintf(stderr, "Flash3DS: manifeste d'alias de polices introuvable dans %s\n",
+                root.c_str());
+    }
+    if (!read_font_manifest(root + "\\font_families.tsv", &g_font_pack_files)) {
+        fprintf(stderr, "Flash3DS: manifeste des familles de polices introuvable dans %s\n",
+                root.c_str());
+    }
+}
+
+bool font_name_to_wide(const std::string &name, std::wstring *wide_name)
+{
+    const int chars = MultiByteToWideChar(
+        CP_UTF8, 0, name.c_str(), -1, NULL, 0);
+    if (chars <= 1 || chars > 256) return false;
+    wide_name->resize((size_t)chars);
+    if (!MultiByteToWideChar(CP_UTF8, 0, name.c_str(), -1, &(*wide_name)[0], chars)) {
+        wide_name->clear();
+        return false;
+    }
+    wide_name->pop_back();
+    return true;
+}
+
+void load_private_font_collection()
+{
+    const std::string root = env_or("F3D_ROMFS_ROOT", ".");
+    const std::string directory = root + "\\fonts";
+    if (g_private_font_directory_loaded &&
+        g_private_font_directory == directory) return;
+    g_private_fonts.reset(new Gdiplus::PrivateFontCollection());
+    g_private_font_results.clear();
+    g_private_font_names.clear();
+    g_private_font_directory = directory;
+    g_private_font_directory_loaded = true;
+
+    const char *const extensions[] = {"ttf", "otf"};
+    for (const char *extension : extensions) {
+        const std::string pattern = directory + "\\*." + extension;
+        WIN32_FIND_DATAA entry = {};
+        HANDLE search = FindFirstFileA(pattern.c_str(), &entry);
+        if (search == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            const std::string path = directory + "\\" + entry.cFileName;
+            const int chars = MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, NULL, 0);
+            if (chars <= 1) continue;
+            std::wstring wide_path((size_t)chars, L'\0');
+            MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, &wide_path[0], chars);
+            if (g_private_fonts->AddFontFile(wide_path.c_str()) != Gdiplus::Ok) {
+                fprintf(stderr, "Flash3DS: impossible de charger la police personnalisee %s\n",
+                        path.c_str());
+            }
+        } while (FindNextFileA(search, &entry));
+        FindClose(search);
+    }
+}
+
+bool load_private_font(const char *font_face, const wchar_t *font_name,
+                       std::wstring *resolved_name)
+{
+    const std::string family = font_face ? font_face : "";
+    if (family.empty() || !font_name || !*font_name) return false;
+    std::map<std::string, bool>::const_iterator cached =
+        g_private_font_results.find(family);
+    if (cached != g_private_font_results.end()) {
+        if (cached->second && resolved_name) {
+            *resolved_name = g_private_font_names[family];
+        }
+        return cached->second;
+    }
+    load_private_font_collection();
+    if (!g_private_fonts) {
+        g_private_font_results[family] = false;
+        return false;
+    }
+
+    Gdiplus::FontFamily private_family(font_name, g_private_fonts.get());
+    if (private_family.GetLastStatus() == Gdiplus::Ok) {
+        g_private_font_results[family] = true;
+        g_private_font_names[family] = font_name;
+        if (resolved_name) *resolved_name = font_name;
+        return true;
+    }
+
+    Gdiplus::FontFamily system_family(font_name);
+    if (system_family.GetLastStatus() == Gdiplus::Ok) {
+        g_private_font_results[family] = false;
+        return false;
+    }
+
+    load_font_pack_metadata();
+    const std::string key = fold_font_name(family);
+    std::map<std::string, std::string>::const_iterator alias =
+        g_font_pack_aliases.find(key);
+    const std::string source_family = alias != g_font_pack_aliases.end()
+        ? alias->second : family;
+    const std::string source_key = fold_font_name(source_family);
+    std::map<std::string, std::string>::const_iterator source_file =
+        g_font_pack_files.find(source_key);
+    if (source_file == g_font_pack_files.end() || g_font_pack_root.empty()) {
+        g_private_font_results[family] = false;
+        return false;
+    }
+
+    const std::string relative_path = source_file->second;
+    if (relative_path.find("..") != std::string::npos ||
+        (!relative_path.empty() && (relative_path[0] == '/' || relative_path[0] == '\\'))) {
+        fprintf(stderr, "Flash3DS: chemin de police hors du pack: %s\n",
+                relative_path.c_str());
+        g_private_font_results[family] = false;
+        return false;
+    }
+    std::string path = g_font_pack_root + "\\source\\" + relative_path;
+    std::replace(path.begin(), path.end(), '/', '\\');
+    const int path_chars = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, NULL, 0);
+    if (path_chars <= 1) {
+        g_private_font_results[family] = false;
+        return false;
+    }
+    std::wstring wide_path((size_t)path_chars, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wide_path[0], path_chars);
+    if (g_private_fonts->AddFontFile(wide_path.c_str()) != Gdiplus::Ok) {
+        fprintf(stderr, "Flash3DS: impossible de charger la police du pack %s\n",
+                path.c_str());
+        g_private_font_results[family] = false;
+        return false;
+    }
+    std::wstring source_name;
+    if (!font_name_to_wide(source_family, &source_name)) {
+        g_private_font_results[family] = false;
+        return false;
+    }
+    Gdiplus::FontFamily pack_family(source_name.c_str(), g_private_fonts.get());
+    const bool loaded = pack_family.GetLastStatus() == Gdiplus::Ok;
+    g_private_font_results[family] = loaded;
+    if (loaded) {
+        g_private_font_names[family] = source_name;
+        if (resolved_name) *resolved_name = source_name;
+    }
+    return loaded;
 }
 
 void map_pointer(int client_x, int client_y, F3DPlatformInput *input)
@@ -613,6 +812,11 @@ void f3d_platform_shutdown(void)
         delete it->second;
     }
     g_bitmap_images.clear();
+    g_private_fonts.reset();
+    g_private_font_results.clear();
+    g_missing_font_warnings.clear();
+    g_private_font_directory.clear();
+    g_private_font_directory_loaded = false;
     if (g_gdiplus_token) {
         Gdiplus::GdiplusShutdown(g_gdiplus_token);
         g_gdiplus_token = 0;
@@ -1158,6 +1362,11 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     std::wstring wide_text((size_t)wide_count, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, text->text, -1, &wide_text[0], wide_count);
     wide_text.pop_back();
+    if (!(text->flags & 2)) {
+        for (wchar_t &character : wide_text) {
+            if (character == L'\r' || character == L'\n') character = L' ';
+        }
+    }
 
     const float font_px = std::max(6.0f, text->font_height * scale);
     INT font_style = Gdiplus::FontStyleRegular;
@@ -1173,9 +1382,24 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             font_name.pop_back();
         }
     }
-    std::unique_ptr<Gdiplus::Font> font(new Gdiplus::Font(
-        font_name.c_str(), font_px, font_style, Gdiplus::UnitPixel));
+    const char *font_face = text->font_face ? text->font_face : "Arial";
+    std::wstring resolved_font_name = font_name;
+    const bool private_font_loaded =
+        load_private_font(font_face, font_name.c_str(), &resolved_font_name);
+    std::unique_ptr<Gdiplus::Font> font;
+    if (private_font_loaded && g_private_fonts) {
+        font.reset(new Gdiplus::Font(
+            resolved_font_name.c_str(), font_px, font_style, Gdiplus::UnitPixel,
+            g_private_fonts.get()));
+    } else {
+        font.reset(new Gdiplus::Font(
+            font_name.c_str(), font_px, font_style, Gdiplus::UnitPixel));
+    }
     if (font->GetLastStatus() != Gdiplus::Ok) {
+        if (g_missing_font_warnings.insert(font_face).second) {
+            fprintf(stderr, "Flash3DS: police '%s' indisponible; Arial utilisee en repli\n",
+                    font_face);
+        }
         font.reset(new Gdiplus::Font(L"Arial", font_px, font_style, Gdiplus::UnitPixel));
     }
     Gdiplus::SolidBrush brush(Gdiplus::Color(
@@ -1187,15 +1411,67 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     if (text->align == 1) format.SetAlignment(Gdiplus::StringAlignmentFar);
     else if (text->align == 2) format.SetAlignment(Gdiplus::StringAlignmentCenter);
     else format.SetAlignment(Gdiplus::StringAlignmentNear);
-    if (!(text->flags & 4)) {
-        format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
-    }
+    format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
     Gdiplus::GraphicsState text_state = graphics.Save();
     graphics.SetClip(Gdiplus::RectF(rx, ry, rw, rh));
-    const float line_height = std::max(1.0f, font->GetHeight(&graphics));
+    const float line_height = std::max(
+        1.0f, font->GetHeight(&graphics) + text->leading * scale);
     const float line_offset = (std::max(1, text->scroll_v) - 1) * line_height;
-    Gdiplus::RectF layout(rx, ry - line_offset, rw, rh + line_offset);
-    graphics.DrawString(wide_text.c_str(), (INT)wide_text.size(), font.get(), layout, &format, &brush);
+    std::vector<std::wstring> lines;
+    size_t paragraph_start = 0;
+    while (paragraph_start <= wide_text.size()) {
+        size_t paragraph_end = wide_text.find_first_of(L"\r\n", paragraph_start);
+        if (paragraph_end == std::wstring::npos) paragraph_end = wide_text.size();
+        std::wstring remainder = wide_text.substr(
+            paragraph_start, paragraph_end - paragraph_start);
+        if (!(text->flags & 4)) {
+            lines.push_back(remainder);
+        } else if (remainder.empty()) {
+            lines.emplace_back();
+        } else {
+            while (!remainder.empty()) {
+                size_t low = 1;
+                size_t high = remainder.size();
+                while (low < high) {
+                    const size_t middle = (low + high + 1) / 2;
+                    Gdiplus::RectF measured;
+                    graphics.MeasureString(
+                        remainder.c_str(), (INT)middle, font.get(),
+                        Gdiplus::PointF(0.0f, 0.0f), &format, &measured);
+                    if (measured.Width <= rw) low = middle;
+                    else high = middle - 1;
+                }
+                size_t line_length = low;
+                if (line_length < remainder.size()) {
+                    const size_t space = remainder.find_last_of(L" \t", line_length - 1);
+                    if (space != std::wstring::npos && space > 0) line_length = space;
+                }
+                if (line_length == 0) line_length = 1;
+                lines.push_back(remainder.substr(0, line_length));
+                remainder.erase(0, line_length);
+                while (!remainder.empty() &&
+                       (remainder[0] == L' ' || remainder[0] == L'\t')) {
+                    remainder.erase(0, 1);
+                }
+            }
+        }
+        if (paragraph_end == wide_text.size()) break;
+        paragraph_start = paragraph_end + 1;
+        if (wide_text[paragraph_end] == L'\r' &&
+            paragraph_start < wide_text.size() && wide_text[paragraph_start] == L'\n') {
+            ++paragraph_start;
+        }
+    }
+    for (size_t line_index = 0; line_index < lines.size(); ++line_index) {
+        const float line_y = ry - line_offset + (float)line_index * line_height;
+        if (line_y >= ry + rh) break;
+        if (!lines[line_index].empty()) {
+            const Gdiplus::RectF layout(rx, line_y, rw, line_height);
+            graphics.DrawString(
+                lines[line_index].c_str(), (INT)lines[line_index].size(),
+                font.get(), layout, &format, &brush);
+        }
+    }
     graphics.Restore(text_state);
     release_frame_dc(device);
 }

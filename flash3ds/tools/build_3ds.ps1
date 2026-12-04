@@ -10,6 +10,7 @@ if ($Game -notmatch '^[a-z0-9][a-z0-9_-]*$') {
 
 $root = Split-Path -Parent $PSScriptRoot
 $gameDir = Join-Path $root "games\$Game"
+$romfs = Join-Path $gameDir 'romfs'
 foreach ($required in @('main.cpp', 'hooks.cpp', 'romfs\game.ini', 'romfs\timeline.bin')) {
     if (-not (Test-Path -LiteralPath (Join-Path $gameDir $required) -PathType Leaf)) {
         throw "Fichier requis manquant : $(Join-Path $gameDir $required)"
@@ -27,12 +28,149 @@ foreach ($tool in @($devkitArm, $bash, $cygpath, $make)) {
     }
 }
 
+$buildDir = Join-Path $root "build\$Game"
+New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+$fontDir = Join-Path $romfs 'fonts'
+$fontFiles = @()
+if (Test-Path -LiteralPath $fontDir -PathType Container) {
+    $fontFiles = @(Get-ChildItem -LiteralPath $fontDir -File |
+        Where-Object { $_.Extension -match '^\.(ttf|otf)$' })
+}
+$fontPackRoot = Join-Path $root 'assets\fonts'
+$fontFamilyManifest = Join-Path $fontPackRoot 'font_families.tsv'
+$fontAliasManifest = Join-Path $fontPackRoot 'font_aliases.tsv'
+$fontPackAvailable = (Test-Path -LiteralPath $fontFamilyManifest -PathType Leaf) -and
+    (Test-Path -LiteralPath $fontAliasManifest -PathType Leaf)
+$fontFamilyRows = @()
+$fontAliasRows = @()
+$neededFontFamilies = [System.Collections.Generic.HashSet[string]]::new(
+    [System.StringComparer]::OrdinalIgnoreCase)
+$whitelistPath = Join-Path $buildDir 'font-whitelist.txt'
+
+if ($fontPackAvailable) {
+    foreach ($line in [IO.File]::ReadAllLines($fontFamilyManifest, [Text.Encoding]::UTF8)) {
+        if (-not $line) { continue }
+        $fields = $line.Split("`t")
+        if ($fields.Length -ne 2 -or -not $fields[0] -or -not $fields[1]) {
+            throw "Entrée invalide dans $fontFamilyManifest : $line"
+        }
+        $fontFamilyRows += [pscustomobject]@{ Family = $fields[0]; File = $fields[1] }
+    }
+    foreach ($line in [IO.File]::ReadAllLines($fontAliasManifest, [Text.Encoding]::UTF8)) {
+        if (-not $line) { continue }
+        $fields = $line.Split("`t")
+        if ($fields.Length -ne 2 -or -not $fields[0] -or -not $fields[1]) {
+            throw "Entrée invalide dans $fontAliasManifest : $line"
+        }
+        $fontAliasRows += [pscustomobject]@{ Alias = $fields[0]; Family = $fields[1] }
+    }
+
+    $timelineText = [Text.Encoding]::UTF8.GetString(
+        [IO.File]::ReadAllBytes((Join-Path $romfs 'timeline.bin')))
+    foreach ($family in $fontFamilyRows) {
+        if ($timelineText.IndexOf($family.Family, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            [void]$neededFontFamilies.Add($family.Family)
+        }
+    }
+    foreach ($alias in $fontAliasRows) {
+        if ($timelineText.IndexOf($alias.Alias, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            [void]$neededFontFamilies.Add($alias.Family)
+        }
+    }
+
+}
+
+if ($fontFiles.Count -gt 0 -or $neededFontFamilies.Count -gt 0) {
+    if ($fontPackAvailable) {
+        $convertedWhitelist = Join-Path $romfs 'font-whitelist.txt'
+        if (Test-Path -LiteralPath $convertedWhitelist -PathType Leaf) {
+            $whitelistPath = $convertedWhitelist
+        } else {
+            $commonCodepoints = @((32..126) + (160..255))
+            $commonWhitelist = $commonCodepoints -join ' '
+            [IO.File]::WriteAllText(
+                $whitelistPath, $commonWhitelist, [Text.Encoding]::ASCII)
+        }
+    }
+    New-Item -ItemType Directory -Force -Path $fontDir | Out-Null
+    if ($fontPackAvailable) {
+        Copy-Item -LiteralPath $fontAliasManifest `
+            -Destination (Join-Path $fontDir 'font_aliases.tsv') -Force
+    }
+
+    Add-Type -AssemblyName System.Drawing
+    $fontCompiler = Join-Path $devkitPro 'tools\bin\mkbcfnt.exe'
+    if (-not (Test-Path -LiteralPath $fontCompiler -PathType Leaf)) {
+        throw "Convertisseur de polices devkitPro introuvable : $fontCompiler"
+    }
+
+    $fontEntries = @()
+    foreach ($fontFile in $fontFiles) {
+        $collection = New-Object System.Drawing.Text.PrivateFontCollection
+        try {
+            $collection.AddFontFile($fontFile.FullName)
+            $families = @($collection.Families)
+            if ($families.Count -ne 1) {
+                throw "Impossible d'identifier une famille unique dans $($fontFile.Name)."
+            }
+            $familyName = $families[0].Name
+            $stem = [regex]::Replace($familyName, '[^A-Za-z0-9_-]', '_').Trim('_')
+            if (-not $stem) {
+                $stem = 'font'
+            }
+            $stem = $stem.Substring(0, [Math]::Min(64, $stem.Length))
+            $fontEntries += [pscustomobject]@{
+                File = $fontFile
+                Stem = $stem
+            }
+        } finally {
+            $collection.Dispose()
+        }
+    }
+
+    $duplicateFamily = $fontEntries |
+        Group-Object { $_.Stem.ToLowerInvariant() } | Where-Object { $_.Count -gt 1 }
+    if ($duplicateFamily) {
+        $entries = $duplicateFamily | Select-Object -First 1
+        throw "Plusieurs fichiers fournissent la meme famille de police : $($entries.Name). Gardez un seul fichier par famille."
+    }
+    foreach ($family in $fontFamilyRows) {
+        if (-not $neededFontFamilies.Contains($family.Family)) { continue }
+        $relativePath = $family.File
+        if ($relativePath.Contains('..') -or [IO.Path]::IsPathRooted($relativePath)) {
+            throw "Chemin de police hors du pack : $relativePath"
+        }
+        $source = Join-Path (Join-Path $fontPackRoot 'source') ($relativePath -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Police source du pack introuvable : $source"
+        }
+        $stem = [regex]::Replace($family.Family, '[^A-Za-z0-9_-]', '_').Trim('_')
+        if (-not $stem) { $stem = 'font' }
+        $stem = $stem.Substring(0, [Math]::Min(64, $stem.Length))
+        if (-not ($fontEntries | Where-Object { $_.Stem -eq $stem })) {
+            $fontEntries += [pscustomobject]@{ File = Get-Item -LiteralPath $source; Stem = $stem }
+        }
+    }
+    foreach ($fontEntry in $fontEntries) {
+        $bcfnt = Join-Path $fontDir ($fontEntry.Stem + '.bcfnt')
+        if ($fontPackAvailable) {
+            & $fontCompiler -s 30 -w $whitelistPath -o $bcfnt $fontEntry.File.FullName
+        } else {
+            & $fontCompiler -s 30 -o $bcfnt $fontEntry.File.FullName
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Conversion BCFNT échouée pour $($fontEntry.File.Name) (code $LASTEXITCODE)."
+        }
+    }
+}
+
 $unixRoot = (& $cygpath -u $root).Trim()
+$unixBuildDir = (& $cygpath -u $buildDir).Trim()
 $unixDevkitPro = (& $cygpath -u $devkitPro).Trim()
 $unixDevkitArm = (& $cygpath -u $devkitArm).Trim()
 $unixMake = (& $cygpath -u $make).Trim()
-$command = 'cd "$1" && export DEVKITPRO="$2" DEVKITARM="$3" && make_path="$4" && game="$5" && "$make_path" -f Makefile.3ds GAME="$game"'
-& $bash -lc $command build $unixRoot $unixDevkitPro $unixDevkitArm $unixMake $Game
+$command = 'cd "$1" && export DEVKITPRO="$2" DEVKITARM="$3" PATH="$3/bin:$PATH" && "$4" --no-print-directory -f ../../Makefile.3ds GAME="$5" ROOT="$6" BUILD_DIR="$1" OUTPUT="$1/$5" DEPSDIR="$1" CXX="$3/bin/arm-none-eabi-g++" SHELL=/usr/bin/sh'
+& $bash -lc $command build $unixBuildDir $unixDevkitPro $unixDevkitArm $unixMake $Game $unixRoot
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation 3DS échouée (code $LASTEXITCODE)."
 }

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <utility>
 
@@ -21,12 +22,16 @@ int32_t g_clip_x = 0, g_clip_y = 0, g_clip_w = 0, g_clip_h = 0;
 int g_polygon_draw_calls = 0;
 int g_text_draw_calls = 0;
 std::string g_last_text;
+std::string g_last_text_font;
+float g_last_text_leading = 0.0f;
 std::vector<std::string> g_drawn_texts;
 int g_shutdown_calls = 0;
 int g_sound_calls = 0;
 bool g_headless_playback = false;
 bool g_headless_click_seen = false;
 uint8_t g_headless_key_code = 0;
+int g_headless_poll_count = 0;
+int g_headless_poll_limit = 1;
 bool g_test_text_input_playback = false;
 bool g_test_swf10_preloader_playback = false;
 int g_test_text_input_poll_count = 0;
@@ -335,14 +340,16 @@ void f3d_platform_poll(F3DPlatformInput *input)
     memset(input, 0, sizeof(*input));
     g_time += 35;
     if (g_headless_playback) {
-        input->quit = true;
-        input->pointer_pressed = true;
-        input->pointer_down = true;
-        input->pointer_x = 12;
-        input->pointer_y = 15;
-        input->buttons[F3D_BUTTON_A] = true;
-        input->key_down[g_headless_key_code] = 1;
-        input->key_pressed[g_headless_key_code] = 1;
+        input->quit = ++g_headless_poll_count >= g_headless_poll_limit;
+        if (g_headless_poll_count == 1) {
+            input->pointer_pressed = true;
+            input->pointer_down = true;
+            input->pointer_x = 12;
+            input->pointer_y = 15;
+            input->buttons[F3D_BUTTON_A] = true;
+            input->key_down[g_headless_key_code] = 1;
+            input->key_pressed[g_headless_key_code] = 1;
+        }
         return;
     }
     if (g_test_text_input_playback) {
@@ -350,8 +357,9 @@ void f3d_platform_poll(F3DPlatformInput *input)
         if (g_test_swf10_preloader_playback) {
             input->quit = poll_count > 2;
             if (poll_count == 2) {
-                input->key_down[13] = 1;
-                input->key_pressed[13] = 1;
+                const uint8_t advance_key = g_platform_config.key_codes[F3D_KEYMAP_A];
+                input->key_down[advance_key] = 1;
+                input->key_pressed[advance_key] = 1;
             }
             return;
         }
@@ -472,6 +480,8 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         }
         g_last_text_draw = *text;
         g_last_text = text->text;
+        g_last_text_font = text->font_face ? text->font_face : "";
+        g_last_text_leading = text->leading;
         g_drawn_texts.push_back(text->text);
     }
 }
@@ -493,7 +503,7 @@ int run_headless_game_playback(const char *games_root)
         {"corpus-game10", F3D_CURSOR_TOUCH, 13},
         {"engine-smoke", F3D_CURSOR_TOUCH, 13},
         {"test-rectangle", F3D_CURSOR_STICK, 13},
-        {"swf10", F3D_CURSOR_TOUCH, 13},
+        {"swf10", F3D_CURSOR_STICK, 13},
     };
     std::ofstream compat_summary("compat-summary.tsv", std::ios::trunc);
     if (!compat_summary) {
@@ -534,6 +544,8 @@ int run_headless_game_playback(const char *games_root)
 
         g_headless_key_code = profile.action_key;
         g_headless_click_seen = false;
+        g_headless_poll_count = 0;
+        g_headless_poll_limit = 1;
         g_headless_playback = true;
         const F3DGameHooks hooks = {nullptr, nullptr, on_headless_playback_click};
         f3d_set_hooks(&hooks);
@@ -671,10 +683,47 @@ int run_headless_game_playback(const char *games_root)
     return 0;
 }
 
+int run_headless_timeline(const char *ini_path, const char *timeline_path,
+                          const char *poll_limit_arg)
+{
+    char *end = NULL;
+    const long poll_limit = strtol(poll_limit_arg, &end, 10);
+    if (!end || *end != '\0' || poll_limit < 1 || poll_limit > 10000) {
+        fprintf(stderr, "Headless poll limit must be between 1 and 10000.\n");
+        return 64;
+    }
+
+    F3DConfig config = {};
+    if (f3d_load_ini(ini_path, &config) != 0 ||
+        f3d_init(&config) != 0 || f3d_load_movie(timeline_path) != 0) {
+        fprintf(stderr, "Could not load headless timeline: %s\n", f3d_last_error());
+        return 68;
+    }
+
+    g_headless_key_code = config.key_codes[F3D_KEYMAP_A];
+    g_headless_poll_count = 0;
+    g_headless_poll_limit = (int)poll_limit;
+    g_headless_click_seen = false;
+    g_headless_playback = true;
+    f3d_set_hooks(nullptr);
+    const int run_status = f3d_run();
+    g_headless_playback = false;
+    if (run_status != 0) {
+        fprintf(stderr, "Headless timeline failed after %d polls: %s\n",
+                g_headless_poll_count, f3d_last_error());
+        return 69;
+    }
+    printf("Headless timeline completed %d polls.\n", g_headless_poll_count);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--headless-input") == 0) {
         return run_headless_game_playback(argv[2]);
+    }
+    if (argc == 5 && strcmp(argv[1], "--headless-timeline") == 0) {
+        return run_headless_timeline(argv[2], argv[3], argv[4]);
     }
     if (argc != 1) return 64;
 
@@ -837,7 +886,8 @@ int main(int argc, char **argv)
                                  uint8_t source_swf_version = 10,
                                  bool add_clip_test = false,
                                  bool add_sound_linkage = false,
-                                 bool add_text_input_test = false) -> bool {
+                                 bool add_text_input_test = false,
+                                 bool add_v14_clip_action_test = false) -> bool {
         FILE *file = fopen(path, "wb");
         if (!file) return false;
         const uint8_t magic[] = {'F', '3', 'D', 'T'};
@@ -927,7 +977,16 @@ int main(int argc, char **argv)
                          sizeof(text_properties) &&
                      write_u16(file, (uint16_t)(sizeof(variable) - 1)) &&
                      fwrite(variable, 1, sizeof(variable) - 1, file) == sizeof(variable) - 1 &&
-                     write_u16(file, 0) && write_u16(file, 0) && write_u16(file, 1) &&
+                     write_u16(file, 0);
+                if (ok && format_version >= 17) {
+                    const float leading = 3.5f;
+                    const char font_face[] = "Custom Family";
+                    ok = fwrite(&leading, sizeof(leading), 1, file) == 1 &&
+                         write_u16(file, (uint16_t)(sizeof(font_face) - 1)) &&
+                         fwrite(font_face, 1, sizeof(font_face) - 1, file) ==
+                             sizeof(font_face) - 1;
+                }
+                ok = ok && write_u16(file, 0) && write_u16(file, 1) &&
                      write_u16(file, 0) && write_u16(file, 1) &&
                      write_u16(file, 0) && write_u16(file, 0) &&
                      write_u16(file, 0) && write_u16(file, 0) && write_u16(file, 1) &&
@@ -936,6 +995,64 @@ int main(int argc, char **argv)
                      fwrite(matrix, sizeof(float), 6, file) == 6 &&
                      fwrite(cxform, sizeof(int16_t), 8, file) == 8 &&
                      write_u16(file, 0) && write_u16(file, 0) && write_u16(file, 0);
+            } else if (add_v14_clip_action_test) {
+                const uint8_t graphic_flags[] = {0, 0};
+                const int16_t cxform[] = {256, 256, 256, 256, 0, 0, 0, 0};
+                const float matrix[] = {1, 0, 0, 1, 0, 0};
+                const uint8_t sprite_kind = 1;
+                const uint8_t graphic_kind = 3;
+                const uint8_t executable = 1;
+                const uint8_t key_code = 0;
+                const char instance_name[] = "playb";
+                const uint8_t press_action[] = {
+                    0x96, 5, 0, 7, 0, 0, 0, 0,
+                    0x96, 7, 0, 0, 'p', 'r', 'o', 'b', 'e', 0,
+                    0x3D, 0x17, 0
+                };
+                auto write_clip_placement = [&](uint16_t character_id, uint8_t kind,
+                                                const char *name, bool with_press) {
+                    const uint16_t name_length = (uint16_t)strlen(name);
+                    return write_u16(file, 1) && write_u16(file, character_id) &&
+                           fwrite(&kind, 1, 1, file) == 1 &&
+                           fwrite(matrix, sizeof(float), 6, file) == 6 &&
+                           fwrite(cxform, sizeof(int16_t), 8, file) == 8 &&
+                           write_u16(file, name_length) &&
+                           fwrite(name, 1, name_length, file) == name_length &&
+                           write_u16(file, 0) &&
+                           write_u16(file, with_press ? 1 : 0) &&
+                           (!with_press ||
+                            (fwrite(&executable, 1, 1, file) == 1 &&
+                             write_u32(file, F3D_CLIP_EVENT_PRESS) &&
+                             fwrite(&key_code, 1, 1, file) == 1 &&
+                             write_u32(file, (uint32_t)sizeof(press_action)) &&
+                             fwrite(press_action, 1, sizeof(press_action), file) ==
+                                 sizeof(press_action)));
+                };
+                auto write_sprite = [&](uint16_t character_id, bool root) {
+                    const uint16_t placement_count = 1;
+                    return write_u16(file, character_id) &&
+                           write_u16(file, 1) &&
+                           write_u16(file, 0) &&
+                           write_u16(file, 0) &&
+                           write_u16(file, 0) &&
+                           write_u16(file, 0) &&
+                           write_u16(file, placement_count) &&
+                           (root
+                                ? write_clip_placement(8, sprite_kind, instance_name, true)
+                                : write_clip_placement(5, graphic_kind, "", false));
+                };
+                ok = write_u32(file, 1) &&
+                     write_u16(file, 5) && write_u32(file, 0) && write_u32(file, 400) &&
+                     write_u32(file, 0) && write_u32(file, 400) &&
+                     write_u32(file, 0xFFFFFFFF) &&
+                     fwrite(graphic_flags, 1, sizeof(graphic_flags), file) ==
+                         sizeof(graphic_flags) &&
+                     write_u16(file, 0) &&
+                     write_u16(file, 0) &&
+                     write_u16(file, 0) &&
+                     write_u16(file, 2) &&
+                     write_sprite(0, true) &&
+                     write_sprite(8, false);
             } else {
                 ok = write_u32(file, 0) && write_u16(file, 0) &&
                      write_u16(file, 0) && write_u16(file, 0);
@@ -1370,7 +1487,14 @@ int main(int argc, char **argv)
         a.get_var("flagged"); a.push_str("score"); a.push_i32(9); a.op(0x4F);
         a.get_var("flagged"); a.push_str("score"); a.op(0x4E); a.assert_eq_i32(9);
 
-        // Deleting a flagged property also removes its old metadata.
+        // Delete2 returns true when a configurable property is removed.
+        a.push_str("deletable"); a.push_i32(0); a.push_str("Object");
+        a.op(0x40); a.op(0x1D);
+        a.get_var("deletable"); a.push_str("value"); a.push_i32(1); a.op(0x4F);
+        a.get_var("deletable"); a.push_str("value"); a.op(0x3A);
+        a.assert_eq_i32(1);
+
+        // Deleting a flagged property fails and leaves its value unchanged.
         a.push_str("deletedFlag"); a.push_i32(0); a.push_str("Object");
         a.op(0x40); a.op(0x1D);
         a.get_var("deletedFlag"); a.push_str("value"); a.push_i32(1); a.op(0x4F);
@@ -1378,6 +1502,7 @@ int main(int argc, char **argv)
         a.get_var("deletedFlag"); a.push_i32(4); a.push_str("ASSetPropFlags");
         a.op(0x3D); a.op(0x17);
         a.get_var("deletedFlag"); a.push_str("value"); a.op(0x3A);
+        a.assert_eq_i32(0);
         a.get_var("deletedFlag"); a.push_str("value"); a.push_i32(2); a.op(0x4F);
         a.get_var("deletedFlag"); a.push_str("value"); a.push_i32(3); a.op(0x4F);
         a.get_var("deletedFlag"); a.push_str("value"); a.op(0x4E); a.assert_eq_i32(3);
@@ -1658,6 +1783,11 @@ int main(int argc, char **argv)
         a.push_i32(0); a.get_var("incrementFn"); a.push_str(""); a.op(0x52);
         a.assert_eq_i32(2);
 
+        a.get_var("getBytesLoaded"); a.push_i32(0); a.push_str("getBytesLoaded");
+        a.op(0x3D); a.assert_eq_i32(100);
+        a.get_var("getBytesTotal"); a.push_i32(0); a.push_str("getBytesTotal");
+        a.op(0x3D); a.assert_eq_i32(100);
+
         a.pass_and_stop();
 
         g_text_draw_calls = 0;
@@ -1675,7 +1805,9 @@ int main(int argc, char **argv)
         const std::string compat = f3d_compat_report();
         if (compat.find("new ContextMenu()") != std::string::npos ||
             compat.find("appel sur undefined/null : .hideBuiltInItems()") !=
-                std::string::npos) return 33;
+                std::string::npos ||
+            compat.find("fonction globale : getBytesLoaded()") != std::string::npos ||
+            compat.find("fonction globale : getBytesTotal()") != std::string::npos) return 33;
         if (g_text_draw_calls < 1 || g_last_text != "Hello3DS" || g_polygon_draw_calls < 1 ||
             !g_last_text_draw.bold || !g_last_text_draw.italic || !g_last_text_draw.underline ||
             !g_last_text_draw.font_face || strcmp(g_last_text_draw.font_face, "Arial") != 0) {
@@ -1819,6 +1951,55 @@ int main(int argc, char **argv)
                     editable_timeline_loaded, run_result, g_test_text_input_calls,
                     f3d_last_error());
             return 57;
+        }
+    }
+
+    // MovieClip ClipActions on v14 placements should receive pointer presses.
+    {
+        BcAsm a;
+        a.pass_and_stop();
+        const bool clip_action_timeline_loaded = write_bc_timeline(
+                                                    "test-timeline-v17-clip-action.bin",
+                                                    a.b, 17, 10, false, false, false, true) &&
+                                                f3d_init(&config) == 0 &&
+                                                f3d_load_movie(
+                                                    "test-timeline-v17-clip-action.bin") == 0;
+        if (clip_action_timeline_loaded) f3d_set_hooks(&hooks);
+        const int run_result = clip_action_timeline_loaded ? f3d_run() : -1;
+        const char *compat_report = f3d_compat_report();
+        if (!clip_action_timeline_loaded || run_result != 0 ||
+            !strstr(compat_report, "fonction globale : probe()")) {
+            fprintf(stderr, "v14 MovieClip press action failed: loaded=%d run=%d report=%s err=%s\n",
+                    clip_action_timeline_loaded, run_result, compat_report, f3d_last_error());
+            return 58;
+        }
+    }
+
+    // F3DT v17 carries the SWF font family and paragraph leading.
+    {
+        BcAsm a;
+        a.pass_and_stop();
+        g_drawn_texts.clear();
+        g_test_text_input_value = "PlayerOne";
+        g_test_text_input_poll_count = 0;
+        g_test_text_input_calls = 0;
+        g_test_text_input_playback = true;
+        const bool text_style_loaded = write_bc_timeline(
+                                           "test-timeline-v17-edit-text.bin", a.b,
+                                           17, 10, false, false, true) &&
+                                       f3d_init(&config) == 0 &&
+                                       f3d_load_movie("test-timeline-v17-edit-text.bin") == 0;
+        if (text_style_loaded) f3d_set_hooks(&hooks);
+        const int run_result = text_style_loaded ? f3d_run() : -1;
+        g_test_text_input_playback = false;
+        if (!text_style_loaded || run_result != 0 || g_test_text_input_calls != 1 ||
+            g_last_text_font != "Custom Family" || g_last_text_leading != 3.5f ||
+            std::find(g_drawn_texts.begin(), g_drawn_texts.end(), "PlayerOne") ==
+                g_drawn_texts.end()) {
+            fprintf(stderr, "F3DT v17 text style failed: loaded=%d run=%d calls=%d font=%s leading=%.2f err=%s\n",
+                    text_style_loaded, run_result, g_test_text_input_calls,
+                    g_last_text_font.c_str(), g_last_text_leading, f3d_last_error());
+            return 58;
         }
     }
 

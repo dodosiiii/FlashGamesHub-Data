@@ -66,6 +66,7 @@ if ($BuildOnly) {
 New-Item -ItemType Directory -Force -Path (Join-Path $gameDir 'save') | Out-Null
 $env:F3D_ROMFS_ROOT = $romfs
 $env:F3D_SAVE_ROOT = Join-Path $gameDir 'save'
+$env:F3D_FONT_PACK_ROOT = Join-Path $root 'assets\fonts'
 & $exe
 if ($LASTEXITCODE -ne 0) {
     throw "Le runtime s'est terminé avec le code $LASTEXITCODE."

@@ -138,6 +138,7 @@ struct F3DTextDraw {
     int32_t width;
     int32_t height;
     float font_height;
+    float leading;
     uint32_t color;
     uint8_t align;
     uint8_t flags;
@@ -183,11 +184,13 @@ struct F3DEditTextDef {
     int32_t y_min;
     int32_t y_max;
     float font_height;
+    float leading;
     uint32_t color;
     uint8_t align;
     uint8_t flags;
     std::string variable;
     std::string initial_text;
+    std::string font_face = "Arial";
 };
 
 struct F3DButtonRecordDef {
