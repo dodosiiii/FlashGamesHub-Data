@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)]
     [string]$Game,
     [switch]$BuildOnly
@@ -43,7 +43,7 @@ $sources = @(
     (Join-Path $gameDir 'hooks.cpp')
 )
 $quotedSources = ($sources | ForEach-Object { '"' + $_ + '"' }) -join ' '
-$compile = '/nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS ' +
+$compile = '/nologo /O2 /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS ' +
     '/I"' + $include + '" /I"' + $internalInclude + '" ' +
     '/Fe:"' + $exe + '" ' + $quotedSources + ' /link user32.lib gdi32.lib gdiplus.lib msimg32.lib winmm.lib'
 $command = 'call "' + $vcvars + '" >nul && cl.exe ' + $compile

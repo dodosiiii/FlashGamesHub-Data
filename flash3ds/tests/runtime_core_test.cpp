@@ -463,6 +463,10 @@ void f3d_platform_stop_sounds(void)
     ++g_stop_all_calls;
 }
 
+void f3d_platform_preload_bitmap(uint16_t, const char *, uint16_t)
+{
+}
+
 void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t, const F3DRect *rect, const char *,
                               uint16_t)
 {

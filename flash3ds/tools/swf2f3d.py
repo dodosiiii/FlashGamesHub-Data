@@ -23,8 +23,10 @@ from pathlib import Path
 
 if __package__:
     from .font_whitelist import write_font_whitelist
+    from .swf_fonts import extract_embedded_fonts
 else:
     from font_whitelist import write_font_whitelist
+    from swf_fonts import extract_embedded_fonts
 
 
 MAGIC = b"F3DT"
@@ -2340,7 +2342,7 @@ def rasterize_define_text(
         raise SWFError("DefineText tronqué")
     character_id = struct.unpack_from("<H", payload)[0]
     (x_min, x_max, y_min, y_max), offset = read_rect(payload, 2)
-    text_matrix, offset = read_matrix_at(payload, offset)
+    text_matrix, offset = read_full_matrix_at(payload, offset)
     if offset + 2 > len(payload):
         raise SWFError("tailles de glyphes DefineText absentes")
     glyph_bits, advance_bits = payload[offset], payload[offset + 1]
@@ -2423,7 +2425,7 @@ def rasterize_define_text(
             if x_offset and text_records:
                 text_records.append(" ")
             text_records.extend(text)
-            text_runs.append((current_x, y_offset if y_offset is not None else y_min,
+            text_runs.append((current_x, y_offset if y_offset is not None else 0,
                               font_height,
                               (font_names or {}).get(current_font, "Arial"),
                               color, "".join(text), advances))
@@ -2462,12 +2464,15 @@ def rasterize_define_text(
                     font_cache[key] = ImageFont.load_default()
         return font_cache[key]
 
+    ma, mb, mc, md, mtx, mty = text_matrix
+    scale_x = math.hypot(ma, mb)
+    scale_y = math.hypot(mc, md)
     image = Image.new("RGBA", (field_width, field_height), (0, 0, 0, 0))
     for (run_x, run_y, run_font_height, run_font_face, run_color, run_text,
          run_advances) in text_runs:
         run_font = get_font(
             run_font_face,
-            max(1, round(run_font_height * abs(text_matrix[1]))),
+            max(1, round(run_font_height * scale_y)),
         )
         for chunk_start in range(0, len(run_text), 64):
             chunk = run_text[chunk_start:chunk_start + 64]
@@ -2481,19 +2486,26 @@ def rasterize_define_text(
                 anchor="ls",
             )
             target_width = round(
-                sum(chunk_advances) * abs(text_matrix[0]) / 20
+                sum(chunk_advances) * scale_x / 20
             )
             if 0 < target_width < text_width:
                 glyph_image = glyph_image.resize(
                     (target_width, text_height), Image.Resampling.LANCZOS,
                 )
-            x_twips = (
-                (run_x + sum(run_advances[:chunk_start])) * text_matrix[0]
-                + text_matrix[2]
-            )
-            y_twips = run_y * text_matrix[1] + text_matrix[3]
-            x = round((x_twips - x_min) / 20) + bbox[0]
-            y = round((y_twips - y_min) / 20) + bbox[1]
+            local_x = run_x + sum(run_advances[:chunk_start])
+            local_y = run_y
+            x_twips = ma * local_x + mc * local_y + mtx
+            y_twips = mb * local_x + md * local_y + mty
+            if mb != 0.0 or mc != 0.0:
+                angle_deg = -math.degrees(math.atan2(mb, ma))
+                glyph_image = glyph_image.rotate(
+                    angle_deg, resample=Image.Resampling.BICUBIC, expand=True,
+                )
+                x = round((x_twips - x_min) / 20) - glyph_image.width // 2
+                y = round((y_twips - y_min) / 20) - glyph_image.height // 2
+            else:
+                x = round((x_twips - x_min) / 20) + bbox[0]
+                y = round((y_twips - y_min) / 20) + bbox[1]
             image.alpha_composite(glyph_image, (x, y))
     image_width, image_height, pixels = resize_rgba_to_texture_limit(
         field_width, field_height, image.tobytes()
@@ -2508,6 +2520,36 @@ def rasterize_define_text(
     }
 
 
+def map_swf_clip_event_flags(raw_flags: int) -> int:
+    # CLIPEVENTFLAGS stores UB[1] bit fields MSB-first within each byte,
+    # whereas runtime F3D_CLIP_EVENT_* constants use ascending bit masks.
+    mapped = 0
+    for swf_flag, runtime_flag in (
+        (0x00000080, 0x00000001),  # KeyUp
+        (0x00000040, 0x00000002),  # KeyDown
+        (0x00000020, 0x00000004),  # MouseUp
+        (0x00000010, 0x00000008),  # MouseDown
+        (0x00000008, 0x00000010),  # MouseMove
+        (0x00000004, 0x00000020),  # Unload
+        (0x00000002, 0x00000040),  # EnterFrame
+        (0x00000001, 0x00000080),  # Load
+        (0x00008000, 0x00000100),  # DragOver
+        (0x00004000, 0x00000200),  # RollOut
+        (0x00002000, 0x00000400),  # RollOver
+        (0x00001000, 0x00000800),  # ReleaseOutside
+        (0x00000800, 0x00001000),  # Release
+        (0x00000400, 0x00002000),  # Press
+        (0x00000200, 0x00000200),  # Initialize
+        (0x00000100, 0x00008000),  # Data
+        (0x00010000, 0x00004000),  # DragOut
+        (0x00020000, 0x00020000),  # KeyPress
+        (0x00040000, 0x00040000),  # Construct
+    ):
+        if raw_flags & swf_flag:
+            mapped |= runtime_flag
+    return mapped
+
+
 def parse_clip_actions(payload: bytes, offset: int, swf_version: int) -> list[tuple[int, int, bytes]]:
     flag_size = 4 if swf_version >= 6 else 2
     if offset + 2 + flag_size > len(payload):
@@ -2516,9 +2558,9 @@ def parse_clip_actions(payload: bytes, offset: int, swf_version: int) -> list[tu
     offset += flag_size  # AllEventFlags
     records = []
     while offset + flag_size <= len(payload):
-        event_flags = int.from_bytes(payload[offset:offset + flag_size], "little")
+        raw_flags = int.from_bytes(payload[offset:offset + flag_size], "little")
         offset += flag_size
-        if event_flags == 0:
+        if raw_flags == 0:
             if any(payload[offset:]):
                 raise SWFError("données supplémentaires après ClipActions")
             return records
@@ -2530,11 +2572,12 @@ def parse_clip_actions(payload: bytes, offset: int, swf_version: int) -> list[tu
         if record_end > len(payload):
             raise SWFError("action ClipActions tronquée")
         key_code = 0
-        if swf_version >= 6 and event_flags & 0x00020000:
+        if swf_version >= 6 and raw_flags & 0x00020000:
             if offset >= record_end:
                 raise SWFError("KeyCode ClipActions tronqué")
             key_code = payload[offset]
             offset += 1
+        event_flags = map_swf_clip_event_flags(raw_flags)
         records.append((event_flags, key_code, payload[offset:record_end]))
         offset = record_end
     if not any(payload[offset:]):
@@ -4038,6 +4081,9 @@ def parse_swf(
                     if flags2 & flag:
                         unsupported[feature] += 1
 
+    if font_dir is not None:
+        if extract_embedded_fonts(root_records, version, font_dir):
+            _font_family_index.cache_clear()
     collect_font_names(root_records)
     for font_id, font_name in list(font_names.items()):
         font_names[font_id] = _canonical_font_face(font_name, font_dir)
@@ -6182,6 +6228,16 @@ def parse_swf(
             text_characters.update(asset.get("initial_text", ""))
     for field in movie["edit_text_fields"].values():
         text_characters.update(field.get("initial_text", ""))
+    for script_list in movie["action_scripts"]:
+        for script in script_list:
+            payload_bytes = script[0] if isinstance(script, tuple) else script
+            if isinstance(payload_bytes, (bytes, bytearray)):
+                text_characters.update(payload_bytes.decode("utf-8", errors="ignore"))
+    for script_list in movie["nested_action_scripts"]:
+        for script in script_list:
+            payload_bytes = script[0] if isinstance(script, tuple) else script
+            if isinstance(payload_bytes, (bytes, bytearray)):
+                text_characters.update(payload_bytes.decode("utf-8", errors="ignore"))
     movie["font_characters"] = "".join(sorted(text_characters))
     return movie
 

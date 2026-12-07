@@ -1,4 +1,6 @@
 _sans	Arimo
+_serif	Libre Baskerville
+_typewriter	Cousine
 Abadi Condensed Extra Bold	Oswald
 Akbar	Luckiest Guy
 American Typewriter	Special Elite
@@ -16,6 +18,9 @@ Bank Gothic	Michroma
 Baskerville	Libre Baskerville
 Bookman Old Style Bold	TeX Gyre Bonum
 Calibri	Carlito
+Comic Sans MS	Comic Neue
+Courier	Cousine
+Courier New	Cousine
 Castellar	Cinzel
 Comic Sans MS	Comic Neue
 Cooper Black	Chewy
@@ -27,6 +32,7 @@ Edwardian Script	Great Vibes
 Eurostile	Michroma
 Futura Bold BT	Jost
 Futura Condensed ExtraBold	Oswald
+Georgia	Gelasio
 GROBOLD	Luckiest Guy
 Haettenschweiler	Anton
 Helvetica	Arimo
@@ -34,6 +40,7 @@ Helvetica Bold	Arimo
 Helvetica Neue Condensed Bold	TeX Gyre Heros Cn
 HelveticaNeueLT 55 Roman	TeX Gyre Heros
 HelveticaNeueLT 95 Blk	TeX Gyre Heros
+Impact	Anton
 JasmineUPC	Sarabun
 KufiStandardGK	Reem Kufi
 Lucida Blackletter	UnifrakturMaguntia
@@ -46,6 +53,10 @@ Santa Fe LET Plain:1.0	Great Vibes
 Segoe WP Light	Open Sans
 SimHei	Noto Sans SC
 Stencil	Black Ops One
+Tahoma	Arimo
+Times	Libre Baskerville
+Times New Roman	Libre Baskerville
+Trebuchet MS	Arimo
 Verdana	Arimo
 comic andy	Comic Neue
 fixed_v01	Silkscreen

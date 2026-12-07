@@ -22,6 +22,7 @@ from tools.swf2f3d import (
     convert_sound_to_wav,
     encode_timeline,
     export_audio_assets,
+    parse_clip_actions,
     parse_define_font2_name,
     parse_swf,
     _resolve_import_assets,
@@ -1148,7 +1149,13 @@ class SWFConverterTests(unittest.TestCase):
         self.assertIn(ord("é"), codepoints)
         self.assertIn(ord("中"), codepoints)
         self.assertIn(ord("A"), codepoints)
+        self.assertIn(ord("’"), codepoints)
+        self.assertIn(ord("€"), codepoints)
         self.assertNotIn(ord("🙂"), codepoints)
+        import zlib
+        cws_payload = b"CWS\x0a\x00\x00\x00\x00" + zlib.compress("日本語".encode("utf-8"))
+        cws_codepoints = font_codepoints_from_bytes(cws_payload)
+        self.assertIn(ord("日"), cws_codepoints)
         with tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "font-whitelist.txt"
             write_font_whitelist("中", output)
@@ -1270,6 +1277,30 @@ class SWFConverterTests(unittest.TestCase):
         self.assertEqual(translated["initial_text"], text)
         self.assertGreater(translated_bounds[2], unshifted_bounds[2] + 15)
         self.assertLess(translated_bounds[1], 5)
+
+    def test_static_text_defaults_omitted_y_offset_to_baseline_zero(self):
+        from PIL import Image
+
+        # y_min = -400..40, omitted y_offset (flags = 0x8D: font+color+x_offset, no y_offset)
+        payload = (
+            struct.pack("<H", 1)
+            + rect(0, 600, -400, 100)
+            + matrix(0, 0)
+            + bytes((2, 8, 0x8D))
+            + struct.pack("<H", 1)
+            + b"\x00\x00\x00"
+            + struct.pack("<hH", 0, 320)
+            + bytes((2,))
+            + pack_bits([(0, 2), (200, 8), (1, 2), (200, 8)])
+            + b"\x00"
+        )
+        text_asset = rasterize_define_text(payload, {1: ["A", "B"]})
+
+        self.assertIsNotNone(text_asset)
+        with Image.open(io.BytesIO(text_asset["data"])) as image:
+            alpha_bounds = image.getchannel("A").getbbox()
+            self.assertIsNotNone(alpha_bounds)
+            self.assertGreater(alpha_bounds[3] - alpha_bounds[1], 4)
 
     def test_converts_safe_root_timeline_actions_to_current_f3dt(self):
         action_script = bytes((0x07, 0x81, 2, 0, 0, 0, 0))
@@ -2007,6 +2038,29 @@ class SWFConverterTests(unittest.TestCase):
 
                 self.assertEqual(movie["frames"][0][0][5], 0x8914007F)
                 self.assertNotIn("ColorTransform", movie["unsupported"])
+
+    def test_parse_clip_actions_remaps_swf_event_flags(self):
+        # SWF ClipEventFlags (little-endian UI32):
+        # 0x00000001 = Load -> 0x00000080
+        # 0x00000002 = EnterFrame -> 0x00000040
+        # 0x00020000 = KeyPress (with 1-byte key_code) -> 0x00020000
+        payload = (
+            b"\x00\x00"  # Reserved
+            + struct.pack("<I", 0x00020003)  # AllEventFlags
+            + struct.pack("<II", 0x00000001, 1) + b"\x00"
+            + struct.pack("<II", 0x00000002, 1) + b"\x00"
+            + struct.pack("<II", 0x00020000, 2) + b"\x0D\x00"
+            + struct.pack("<I", 0)  # Terminator
+        )
+        records = parse_clip_actions(payload, 0, 8)
+        self.assertEqual(
+            records,
+            [
+                (0x00000080, 0, b"\x00"),
+                (0x00000040, 0, b"\x00"),
+                (0x00020000, 13, b"\x00"),
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -111,11 +111,17 @@ void reclaim_audio_voices(void)
 HDC g_back_dc = NULL;
 HBITMAP g_back_bitmap = NULL;
 HGDIOBJ g_back_previous = NULL;
+Gdiplus::Graphics *g_frame_graphics = NULL;
+bool g_window_shown = false;
 int g_back_width = 0;
 int g_back_height = 0;
 
 void destroy_back_buffer()
 {
+    if (g_frame_graphics) {
+        delete g_frame_graphics;
+        g_frame_graphics = NULL;
+    }
     if (g_back_dc) {
         if (g_back_previous) SelectObject(g_back_dc, g_back_previous);
         DeleteDC(g_back_dc);
@@ -160,24 +166,26 @@ void apply_stage_clip(HDC device)
 {
     if (!device) return;
     SelectClipRgn(device, NULL);
+    if (g_frame_graphics) g_frame_graphics->ResetClip();
     if (!g_clip_enabled) {
         return;
     }
-    RECT client;
-    GetClientRect(g_window, &client);
-    int client_width = client.right - client.left;
-    int client_height = client.bottom - client.top;
+    int client_width = g_back_width;
+    int client_height = g_back_height;
     float scale = std::min((float)client_width / g_stage_width,
                            (float)client_height / g_stage_height);
     int view_width = (int)(g_stage_width * scale);
     int view_height = (int)(g_stage_height * scale);
     int offset_x = (client_width - view_width) / 2;
     int offset_y = (client_height - view_height) / 2;
-    IntersectClipRect(device,
-        offset_x + (int)floor(g_clip_x * scale),
-        offset_y + (int)floor(g_clip_y * scale),
-        offset_x + (int)ceil((g_clip_x + g_clip_w) * scale),
-        offset_y + (int)ceil((g_clip_y + g_clip_h) * scale));
+    const int cx = offset_x + (int)floor(g_clip_x * scale);
+    const int cy = offset_y + (int)floor(g_clip_y * scale);
+    const int cr = offset_x + (int)ceil((g_clip_x + g_clip_w) * scale);
+    const int cb = offset_y + (int)ceil((g_clip_y + g_clip_h) * scale);
+    IntersectClipRect(device, cx, cy, cr, cb);
+    if (g_frame_graphics) {
+        g_frame_graphics->SetClip(Gdiplus::Rect(cx, cy, std::max(0, cr - cx), std::max(0, cb - cy)));
+    }
 }
 
 void present_back_buffer()
@@ -946,13 +954,15 @@ void f3d_platform_begin_frame(uint32_t background_color)
     if (!g_window) {
         return;
     }
-    ShowWindow(g_window, SW_SHOW);
-    UpdateWindow(g_window);
+    if (!g_window_shown) {
+        ShowWindow(g_window, SW_SHOW);
+        UpdateWindow(g_window);
+        g_window_shown = true;
+    }
     HDC device = frame_dc();
     if (device) {
         SelectClipRgn(device, NULL);
-        RECT client;
-        GetClientRect(g_window, &client);
+        RECT client = {0, 0, g_back_width, g_back_height};
         HBRUSH background = CreateSolidBrush(RGB(
             (background_color >> 24) & 0xFF,
             (background_color >> 16) & 0xFF,
@@ -960,6 +970,17 @@ void f3d_platform_begin_frame(uint32_t background_color)
         if (background) {
             FillRect(device, &client, background);
             DeleteObject(background);
+        }
+        if (g_frame_graphics) {
+            delete g_frame_graphics;
+            g_frame_graphics = NULL;
+        }
+        if (g_gdiplus_token) {
+            g_frame_graphics = new Gdiplus::Graphics(device);
+            g_frame_graphics->SetCompositingQuality(Gdiplus::CompositingQualityHighSpeed);
+            g_frame_graphics->SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+            g_frame_graphics->SetSmoothingMode(Gdiplus::SmoothingModeHighSpeed);
+            g_frame_graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
         }
         release_frame_dc(device);
     }
@@ -1240,6 +1261,10 @@ void f3d_platform_draw_rect(const F3DRect *rect)
     release_frame_dc(device);
 }
 
+void f3d_platform_preload_bitmap(uint16_t, const char *, uint16_t)
+{
+}
+
 void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
                               const F3DRect *rect, const char *asset_directory,
                               uint16_t asset_file_id)
@@ -1260,19 +1285,25 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         } else {
             root = env_or("F3D_ROMFS_ROOT", ".");
         }
-        const char *extension = bitmap_format == 1 ? "png" : "jpg";
-        int count = snprintf(filename, sizeof(filename), "%s\\images\\%u.%s",
-                             root.c_str(), (unsigned)asset_file_id, extension);
-        if (count <= 0 || (size_t)count >= sizeof(filename)) return;
-        int wide_count = MultiByteToWideChar(CP_ACP, 0, filename, -1, NULL, 0);
-        if (wide_count <= 0) return;
-        std::wstring wide_filename((size_t)wide_count, L'\0');
-        MultiByteToWideChar(CP_ACP, 0, filename, -1, &wide_filename[0], wide_count);
-        bitmap = new Gdiplus::Bitmap(wide_filename.c_str(), FALSE);
-        if (!bitmap || bitmap->GetLastStatus() != Gdiplus::Ok) {
-            delete bitmap;
-            return;
+        const char *primary_ext = bitmap_format == 1 ? "png" : "jpg";
+        const char *fallback_ext = bitmap_format == 1 ? "jpg" : "png";
+        const char *exts[2] = {primary_ext, fallback_ext};
+        for (int attempt = 0; attempt < 2 && !bitmap; ++attempt) {
+            int count = snprintf(filename, sizeof(filename), "%s\\images\\%u.%s",
+                                 root.c_str(), (unsigned)asset_file_id, exts[attempt]);
+            if (count <= 0 || (size_t)count >= sizeof(filename)) continue;
+            int wide_count = MultiByteToWideChar(CP_ACP, 0, filename, -1, NULL, 0);
+            if (wide_count <= 0) continue;
+            std::wstring wide_filename((size_t)wide_count, L'\0');
+            MultiByteToWideChar(CP_ACP, 0, filename, -1, &wide_filename[0], wide_count);
+            Gdiplus::Bitmap *candidate = new Gdiplus::Bitmap(wide_filename.c_str(), FALSE);
+            if (candidate && candidate->GetLastStatus() == Gdiplus::Ok) {
+                bitmap = candidate;
+            } else {
+                delete candidate;
+            }
         }
+        if (!bitmap) return;
         g_bitmap_images[bitmap_id] = bitmap;
     } else {
         bitmap = cached->second;
@@ -1280,23 +1311,29 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
     HDC device = frame_dc();
     if (!device) return;
     apply_stage_clip(device);
-    RECT client;
-    GetClientRect(g_window, &client);
-    const int client_width = client.right - client.left;
-    const int client_height = client.bottom - client.top;
+    const int client_width = g_back_width;
+    const int client_height = g_back_height;
     const float scale = std::min((float)client_width / g_stage_width,
                                  (float)client_height / g_stage_height);
     const int offset_x = (client_width - (int)(g_stage_width * scale)) / 2;
     const int offset_y = (client_height - (int)(g_stage_height * scale)) / 2;
-    Gdiplus::Graphics graphics(device);
-    graphics.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
-    Gdiplus::ImageAttributes attributes;
-    Gdiplus::ColorMatrix matrix = {{
-        {1,0,0,0,0}, {0,1,0,0,0}, {0,0,1,0,0},
-        {0,0,0,(float)(rect->color & 0xFF) / 255.0f,0}, {0,0,0,0,1}
-    }};
-    attributes.SetColorMatrix(&matrix, Gdiplus::ColorMatrixFlagsDefault,
-                              Gdiplus::ColorAdjustTypeBitmap);
+    std::unique_ptr<Gdiplus::Graphics> fallback_graphics;
+    Gdiplus::Graphics *graphics = g_frame_graphics;
+    if (!graphics) {
+        fallback_graphics.reset(new Gdiplus::Graphics(device));
+        graphics = fallback_graphics.get();
+    }
+    const BYTE alpha_byte = (BYTE)(rect->color & 0xFF);
+    std::unique_ptr<Gdiplus::ImageAttributes> attributes;
+    if (alpha_byte != 255) {
+        attributes.reset(new Gdiplus::ImageAttributes());
+        Gdiplus::ColorMatrix matrix = {{
+            {1,0,0,0,0}, {0,1,0,0,0}, {0,0,1,0,0},
+            {0,0,0,(float)alpha_byte / 255.0f,0}, {0,0,0,0,1}
+        }};
+        attributes->SetColorMatrix(&matrix, Gdiplus::ColorMatrixFlagsDefault,
+                                   Gdiplus::ColorAdjustTypeBitmap);
+    }
     Gdiplus::Status status;
     if (rect->is_polygon) {
         Gdiplus::PointF points[3];
@@ -1304,16 +1341,20 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
             points[i].X = (float)(offset_x + rect->points[i * 2] * scale);
             points[i].Y = (float)(offset_y + rect->points[i * 2 + 1] * scale);
         }
-        status = graphics.DrawImage(bitmap, points, 3, 0, 0,
+        status = graphics->DrawImage(bitmap, points, 3, 0, 0,
             (Gdiplus::REAL)bitmap->GetWidth(), (Gdiplus::REAL)bitmap->GetHeight(),
-            Gdiplus::UnitPixel, &attributes);
+            Gdiplus::UnitPixel, attributes.get());
     } else {
         const Gdiplus::Rect destination(
             offset_x + (int)(rect->x * scale), offset_y + (int)(rect->y * scale),
             (int)(rect->width * scale), (int)(rect->height * scale));
-        status = graphics.DrawImage(bitmap, destination, 0, 0,
-            (int)bitmap->GetWidth(), (int)bitmap->GetHeight(),
-            Gdiplus::UnitPixel, &attributes);
+        if (attributes) {
+            status = graphics->DrawImage(bitmap, destination, 0, 0,
+                (int)bitmap->GetWidth(), (int)bitmap->GetHeight(),
+                Gdiplus::UnitPixel, attributes.get());
+        } else {
+            status = graphics->DrawImage(bitmap, destination);
+        }
     }
     (void)status;
     release_frame_dc(device);
@@ -1325,10 +1366,8 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     HDC device = frame_dc();
     if (!device) return;
     apply_stage_clip(device);
-    RECT client;
-    GetClientRect(g_window, &client);
-    const int client_width = client.right - client.left;
-    const int client_height = client.bottom - client.top;
+    const int client_width = g_back_width;
+    const int client_height = g_back_height;
     if (client_width <= 0 || client_height <= 0) {
         release_frame_dc(device);
         return;
@@ -1342,13 +1381,18 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     const float rw = std::max(1.0f, text->width * scale);
     const float rh = std::max(1.0f, text->height * scale);
 
-    Gdiplus::Graphics graphics(device);
-    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+    std::unique_ptr<Gdiplus::Graphics> fallback_graphics;
+    Gdiplus::Graphics *graphics = g_frame_graphics;
+    if (!graphics) {
+        fallback_graphics.reset(new Gdiplus::Graphics(device));
+        graphics = fallback_graphics.get();
+    }
+    graphics->SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
     if ((text->flags & 1) || text->focused) {
         Gdiplus::Pen border_pen(text->focused
             ? Gdiplus::Color(255, 40, 150, 255)
             : Gdiplus::Color(255, 0, 0, 0), 1.0f);
-        graphics.DrawRectangle(&border_pen, rx, ry, rw, rh);
+        graphics->DrawRectangle(&border_pen, rx, ry, rw, rh);
     }
     if (!*text->text) {
         release_frame_dc(device);
@@ -1368,7 +1412,7 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         }
     }
 
-    const float font_px = std::max(6.0f, text->font_height * scale);
+    float font_px = std::max(4.0f * scale, text->font_height * scale);
     INT font_style = Gdiplus::FontStyleRegular;
     if (text->bold) font_style |= Gdiplus::FontStyleBold;
     if (text->italic) font_style |= Gdiplus::FontStyleItalic;
@@ -1386,36 +1430,61 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     std::wstring resolved_font_name = font_name;
     const bool private_font_loaded =
         load_private_font(font_face, font_name.c_str(), &resolved_font_name);
-    std::unique_ptr<Gdiplus::Font> font;
-    if (private_font_loaded && g_private_fonts) {
-        font.reset(new Gdiplus::Font(
-            resolved_font_name.c_str(), font_px, font_style, Gdiplus::UnitPixel,
-            g_private_fonts.get()));
-    } else {
-        font.reset(new Gdiplus::Font(
-            font_name.c_str(), font_px, font_style, Gdiplus::UnitPixel));
-    }
-    if (font->GetLastStatus() != Gdiplus::Ok) {
-        if (g_missing_font_warnings.insert(font_face).second) {
-            fprintf(stderr, "Flash3DS: police '%s' indisponible; Arial utilisee en repli\n",
-                    font_face);
+    auto make_font = [&](float px) -> std::unique_ptr<Gdiplus::Font> {
+        std::unique_ptr<Gdiplus::Font> created;
+        if (private_font_loaded && g_private_fonts) {
+            created.reset(new Gdiplus::Font(
+                resolved_font_name.c_str(), px, font_style, Gdiplus::UnitPixel,
+                g_private_fonts.get()));
+            if (created->GetLastStatus() != Gdiplus::Ok &&
+                font_style != Gdiplus::FontStyleRegular) {
+                created.reset(new Gdiplus::Font(
+                    resolved_font_name.c_str(), px, Gdiplus::FontStyleRegular,
+                    Gdiplus::UnitPixel, g_private_fonts.get()));
+            }
+        } else {
+            created.reset(new Gdiplus::Font(
+                font_name.c_str(), px, font_style, Gdiplus::UnitPixel));
         }
-        font.reset(new Gdiplus::Font(L"Arial", font_px, font_style, Gdiplus::UnitPixel));
-    }
+        if (created->GetLastStatus() != Gdiplus::Ok) {
+            if (g_missing_font_warnings.insert(font_face).second) {
+                fprintf(stderr, "Flash3DS: police '%s' indisponible; Arial utilisee en repli\n",
+                        font_face);
+            }
+            created.reset(new Gdiplus::Font(L"Arial", px, font_style, Gdiplus::UnitPixel));
+        }
+        return created;
+    };
+    std::unique_ptr<Gdiplus::Font> font = make_font(font_px);
     Gdiplus::SolidBrush brush(Gdiplus::Color(
         (BYTE)(text->color & 0xFF),
         (BYTE)((text->color >> 24) & 0xFF),
         (BYTE)((text->color >> 16) & 0xFF),
         (BYTE)((text->color >> 8) & 0xFF)));
-    Gdiplus::StringFormat format;
+    Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
     if (text->align == 1) format.SetAlignment(Gdiplus::StringAlignmentFar);
     else if (text->align == 2) format.SetAlignment(Gdiplus::StringAlignmentCenter);
     else format.SetAlignment(Gdiplus::StringAlignmentNear);
-    format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
-    Gdiplus::GraphicsState text_state = graphics.Save();
-    graphics.SetClip(Gdiplus::RectF(rx, ry, rw, rh));
+    format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap |
+                          Gdiplus::StringFormatFlagsNoClip |
+                          Gdiplus::StringFormatFlagsMeasureTrailingSpaces);
+    if (!(text->flags & 4) && !wide_text.empty()) {
+        Gdiplus::RectF measured;
+        graphics->MeasureString(
+            wide_text.c_str(), (INT)wide_text.size(), font.get(),
+            Gdiplus::PointF(0.0f, 0.0f), &format, &measured);
+        if (measured.Width > rw && measured.Width > 0.0f) {
+            const float shrunk_px = std::max(4.0f * scale, font_px * (rw / measured.Width));
+            if (shrunk_px < font_px) {
+                font_px = shrunk_px;
+                font = make_font(font_px);
+            }
+        }
+    }
+    Gdiplus::GraphicsState text_state = graphics->Save();
+    graphics->SetClip(Gdiplus::RectF(rx, ry, rw, rh));
     const float line_height = std::max(
-        1.0f, font->GetHeight(&graphics) + text->leading * scale);
+        1.0f, font->GetHeight(graphics) + text->leading * scale);
     const float line_offset = (std::max(1, text->scroll_v) - 1) * line_height;
     std::vector<std::wstring> lines;
     size_t paragraph_start = 0;
@@ -1435,7 +1504,7 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
                 while (low < high) {
                     const size_t middle = (low + high + 1) / 2;
                     Gdiplus::RectF measured;
-                    graphics.MeasureString(
+                    graphics->MeasureString(
                         remainder.c_str(), (INT)middle, font.get(),
                         Gdiplus::PointF(0.0f, 0.0f), &format, &measured);
                     if (measured.Width <= rw) low = middle;
@@ -1467,12 +1536,12 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         if (line_y >= ry + rh) break;
         if (!lines[line_index].empty()) {
             const Gdiplus::RectF layout(rx, line_y, rw, line_height);
-            graphics.DrawString(
+            graphics->DrawString(
                 lines[line_index].c_str(), (INT)lines[line_index].size(),
                 font.get(), layout, &format, &brush);
         }
     }
-    graphics.Restore(text_state);
+    graphics->Restore(text_state);
     release_frame_dc(device);
 }
 
@@ -1480,6 +1549,10 @@ void f3d_platform_end_frame(void)
 {
     if (!g_window) {
         return;
+    }
+    if (g_frame_graphics) {
+        delete g_frame_graphics;
+        g_frame_graphics = NULL;
     }
     if (g_config.cursor_mode != F3D_CURSOR_TOUCH) {
         RECT client;
