@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)]
     [string]$Game
 )
@@ -86,7 +86,7 @@ if ($fontFiles.Count -gt 0 -or $neededFontFamilies.Count -gt 0) {
         if (Test-Path -LiteralPath $convertedWhitelist -PathType Leaf) {
             $whitelistPath = $convertedWhitelist
         } else {
-            $commonCodepoints = @((32..126) + (160..255))
+            $commonCodepoints = @((32..126) + (160..255) + @(0x0152, 0x0153, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC, 0x2122))
             $commonWhitelist = $commonCodepoints -join ' '
             [IO.File]::WriteAllText(
                 $whitelistPath, $commonWhitelist, [Text.Encoding]::ASCII)

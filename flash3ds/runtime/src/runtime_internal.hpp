@@ -274,6 +274,8 @@ void f3d_platform_stop_sounds(void);
 void f3d_platform_set_master_volume(uint8_t volume);
 void f3d_platform_set_sound_volume(uint32_t instance_id, uint8_t volume);
 void f3d_platform_draw_rect(const F3DRect *rect);
+void f3d_platform_preload_bitmap(uint16_t bitmap_id, const char *asset_directory,
+                                 uint16_t asset_file_id);
 void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
                               const F3DRect *rect, const char *asset_directory,
                               uint16_t asset_file_id);

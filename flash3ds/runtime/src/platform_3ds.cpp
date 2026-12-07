@@ -17,7 +17,11 @@
 namespace {
 const int kAudioChannelCount = 24;
 const size_t kMaxSoundDataBytes = 8 * 1024 * 1024;
-const size_t kMaxParsedTextCacheEntries = 256;
+bool g_is_new_3ds = false;
+size_t g_max_parsed_text_cache_entries = 512;
+size_t g_bitmap_cache_limit = 12 * 1024 * 1024;
+size_t g_preload_budget_bytes = 4 * 1024 * 1024;
+GPU_TEXTURE_FILTER_PARAM g_texture_filter = GPU_LINEAR;
 
 struct AudioVoice {
     ndspWaveBuf wave;
@@ -30,6 +34,7 @@ struct AudioVoice {
 struct CachedParsedText {
     C2D_Text text;
     C2D_Font font;
+    uint64_t last_used;
 };
 
 C3D_RenderTarget *g_target = NULL;
@@ -43,6 +48,7 @@ C2D_TextBuf g_text_buffer = NULL;
 size_t g_text_buffer_capacity = 0;
 std::map<C2D_Font, std::map<std::string, CachedParsedText>> g_parsed_text_cache;
 size_t g_parsed_text_cache_entries = 0;
+uint64_t g_text_clock = 0;
 std::map<std::string, C2D_Font> g_custom_fonts;
 std::map<std::string, std::string> g_font_aliases;
 bool g_font_aliases_loaded = false;
@@ -71,15 +77,20 @@ struct BitmapSheetEntry {
     size_t bytes;
     uint64_t last_used;
 };
+struct DeferredSheetFree {
+    C2D_SpriteSheet sheet;
+    size_t bytes;
+};
 std::map<uint16_t, BitmapSheetEntry> g_bitmap_sheets;
 std::set<uint16_t> g_missing_bitmap_sheets;
 std::set<uint16_t> g_reported_bitmap_load_failures;
 std::set<uint16_t> g_failed_bitmap_sheets_this_frame;
 std::map<uint64_t, uint16_t> g_bitmap_lru;
-std::vector<C2D_SpriteSheet> g_deferred_sheet_frees;
+std::vector<DeferredSheetFree> g_deferred_sheet_frees;
 size_t g_bitmap_cache_bytes = 0;
+size_t g_deferred_sheet_bytes = 0;
 uint64_t g_bitmap_clock = 0;
-const size_t kBitmapCacheLimit = 6 * 1024 * 1024;
+uint64_t g_frame_start_clock = 1;
 
 void update_view_transform()
 {
@@ -93,10 +104,11 @@ void update_view_transform()
 
 void free_deferred_sheets()
 {
-    for (C2D_SpriteSheet sheet : g_deferred_sheet_frees) {
-        C2D_SpriteSheetFree(sheet);
+    for (const DeferredSheetFree &entry : g_deferred_sheet_frees) {
+        C2D_SpriteSheetFree(entry.sheet);
     }
     g_deferred_sheet_frees.clear();
+    g_deferred_sheet_bytes = 0;
 }
 
 std::string safe_font_stem(const char *font_face)
@@ -161,25 +173,52 @@ bool ensure_text_buffer_capacity(size_t additional_glyphs)
     return true;
 }
 
+void evict_oldest_parsed_text()
+{
+    if (g_parsed_text_cache_entries == 0) return;
+    std::map<C2D_Font, std::map<std::string, CachedParsedText>>::iterator best_font =
+        g_parsed_text_cache.end();
+    std::map<std::string, CachedParsedText>::iterator best_entry;
+    uint64_t oldest_tick = UINT64_MAX;
+    for (auto font_it = g_parsed_text_cache.begin(); font_it != g_parsed_text_cache.end(); ++font_it) {
+        for (auto entry_it = font_it->second.begin(); entry_it != font_it->second.end(); ++entry_it) {
+            if (entry_it->second.last_used < oldest_tick) {
+                oldest_tick = entry_it->second.last_used;
+                best_font = font_it;
+                best_entry = entry_it;
+            }
+        }
+    }
+    if (best_font != g_parsed_text_cache.end()) {
+        best_font->second.erase(best_entry);
+        if (best_font->second.empty()) g_parsed_text_cache.erase(best_font);
+        --g_parsed_text_cache_entries;
+    }
+}
+
 bool parse_cached_text(C2D_Font font, const std::string &value, C2D_Text *parsed,
                        C2D_Font *parsed_font)
 {
     std::map<C2D_Font, std::map<std::string, CachedParsedText>>::iterator font_cache =
         g_parsed_text_cache.find(font);
     if (font_cache != g_parsed_text_cache.end()) {
-        std::map<std::string, CachedParsedText>::const_iterator cached =
+        std::map<std::string, CachedParsedText>::iterator cached =
             font_cache->second.find(value);
         if (cached != font_cache->second.end()) {
+            cached->second.last_used = ++g_text_clock;
             *parsed = cached->second.text;
             *parsed_font = cached->second.font;
             return true;
         }
     }
 
+    while (g_parsed_text_cache_entries >= g_max_parsed_text_cache_entries) {
+        evict_oldest_parsed_text();
+    }
     if (!ensure_text_buffer_capacity(value.size())) return false;
     const char *parse_end = C2D_TextFontParse(parsed, font, g_text_buffer, value.c_str());
     if (!parse_end || *parse_end != '\0') return false;
-    g_parsed_text_cache[font][value] = {*parsed, font};
+    g_parsed_text_cache[font][value] = {*parsed, font, ++g_text_clock};
     *parsed_font = font;
     ++g_parsed_text_cache_entries;
     return true;
@@ -218,7 +257,7 @@ C2D_Font load_font_stem(const std::string &stem)
     }
     C2D_Font font = C2D_FontLoad(path);
     g_custom_fonts[stem] = font;
-    if (font) C2D_FontSetFilter(font, GPU_LINEAR, GPU_LINEAR);
+    if (font) C2D_FontSetFilter(font, g_texture_filter, g_texture_filter);
     return font;
 }
 
@@ -526,6 +565,15 @@ int f3d_platform_init(const F3DConfig *config)
     if (!g_romfs_ready) {
         g_romfs_ready = R_SUCCEEDED(romfsInit());
     }
+    bool is_new_3ds = false;
+    APT_CheckNew3DS(&is_new_3ds);
+    g_is_new_3ds = is_new_3ds;
+    osSetSpeedupEnable(is_new_3ds);
+    g_bitmap_cache_limit = is_new_3ds ? (36 * 1024 * 1024) : (12 * 1024 * 1024);
+    g_preload_budget_bytes = is_new_3ds ? (12 * 1024 * 1024) : (4 * 1024 * 1024);
+    g_max_parsed_text_cache_entries = is_new_3ds ? 1536 : 512;
+    g_texture_filter = GPU_NEAREST;
+
     g_cfgu_ready = R_SUCCEEDED(cfguInit());
     gfxInitDefault();
     if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE)) {
@@ -536,7 +584,7 @@ int f3d_platform_init(const F3DConfig *config)
         }
         return -1;
     }
-    if (!C2D_Init(C2D_DEFAULT_MAX_OBJECTS)) {
+    if (!C2D_Init(is_new_3ds ? 8192 : 6144)) {
         C3D_Fini();
         gfxExit();
         if (g_cfgu_ready) {
@@ -550,8 +598,8 @@ int f3d_platform_init(const F3DConfig *config)
         g_system_font = C2D_FontLoadSystem(CFG_REGION_USA);
     }
     if (g_system_font) {
-        C2D_FontSetFilter(g_system_font, GPU_LINEAR, GPU_LINEAR);
-        g_text_buffer_capacity = 16384;
+        C2D_FontSetFilter(g_system_font, g_texture_filter, g_texture_filter);
+        g_text_buffer_capacity = g_is_new_3ds ? 32768 : 16384;
         g_text_buffer = C2D_TextBufNew(g_text_buffer_capacity);
         if (!g_text_buffer) {
             g_text_buffer_capacity = 0;
@@ -813,9 +861,9 @@ void f3d_platform_begin_frame(uint32_t background_color)
     g_failed_bitmap_sheets_this_frame.clear();
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     free_deferred_sheets();
+    g_frame_start_clock = g_bitmap_clock + 1;
     if (g_text_buffer &&
-        (C2D_TextBufGetNumGlyphs(g_text_buffer) >= g_text_buffer_capacity * 3 / 4 ||
-         g_parsed_text_cache_entries >= kMaxParsedTextCacheEntries)) {
+        C2D_TextBufGetNumGlyphs(g_text_buffer) >= g_text_buffer_capacity * 7 / 8) {
         g_parsed_text_cache.clear();
         g_parsed_text_cache_entries = 0;
         C2D_TextBufClear(g_text_buffer);
@@ -1096,86 +1144,127 @@ void f3d_platform_draw_rect(const F3DRect *rect)
     }
 }
 
+C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_directory,
+                                       uint16_t asset_file_id, bool *defer_sheet_free)
+{
+    *defer_sheet_free = false;
+    std::map<uint16_t, BitmapSheetEntry>::iterator it = g_bitmap_sheets.find(bitmap_id);
+    if (it != g_bitmap_sheets.end()) {
+        g_bitmap_lru.erase(it->second.last_used);
+        it->second.last_used = ++g_bitmap_clock;
+        g_bitmap_lru[it->second.last_used] = bitmap_id;
+        return it->second.sheet;
+    }
+    if (g_missing_bitmap_sheets.find(bitmap_id) != g_missing_bitmap_sheets.end()) return NULL;
+    if (g_failed_bitmap_sheets_this_frame.find(bitmap_id) !=
+        g_failed_bitmap_sheets_this_frame.end()) return NULL;
+
+    char path[256];
+    if (asset_directory && asset_directory[0]) {
+        const size_t root_length = strlen(asset_directory);
+        snprintf(path, sizeof(path), "%s%simages/%u.t3x", asset_directory,
+                 asset_directory[root_length - 1] == '/' ? "" : "/",
+                 (unsigned)asset_file_id);
+    } else {
+        snprintf(path, sizeof(path), "romfs:/images/%u.t3x",
+                 (unsigned)asset_file_id);
+    }
+    C2D_SpriteSheet sheet = C2D_SpriteSheetLoad(path);
+    if (!sheet && !g_bitmap_sheets.empty()) {
+        // Defer eviction until next frame so GPU commands already queued this
+        // frame do not read freed texture memory.
+        const size_t target_bytes = g_bitmap_cache_bytes / 2;
+        while (!g_bitmap_lru.empty() && g_bitmap_cache_bytes > target_bytes) {
+            std::map<uint64_t, uint16_t>::iterator oldest = g_bitmap_lru.begin();
+            if (oldest->first >= g_frame_start_clock) break;
+            std::map<uint16_t, BitmapSheetEntry>::iterator evicted =
+                g_bitmap_sheets.find(oldest->second);
+            g_bitmap_cache_bytes -= evicted->second.bytes;
+            g_deferred_sheet_bytes += evicted->second.bytes;
+            g_deferred_sheet_frees.push_back({evicted->second.sheet, evicted->second.bytes});
+            g_bitmap_sheets.erase(evicted);
+            g_bitmap_lru.erase(oldest);
+        }
+    }
+    if (!sheet) {
+        FILE *probe = fopen(path, "rb");
+        if (probe) {
+            fclose(probe);
+            g_failed_bitmap_sheets_this_frame.insert(bitmap_id);
+            if (g_reported_bitmap_load_failures.insert(bitmap_id).second) {
+                fprintf(stderr,
+                        "Flash3DS: chargement temporairement indisponible pour %s; nouvel essai a la prochaine frame\n",
+                        path);
+            }
+        } else {
+            g_missing_bitmap_sheets.insert(bitmap_id);
+            g_reported_bitmap_load_failures.erase(bitmap_id);
+            fprintf(stderr, "Flash3DS: image absente: %s\n", path);
+        }
+        return NULL;
+    }
+    C2D_Image loaded = C2D_SpriteSheetGetImage(sheet, 0);
+    if (!loaded.tex || !loaded.subtex ||
+        loaded.subtex->width <= 0 || loaded.subtex->height <= 0) {
+        C2D_SpriteSheetFree(sheet);
+        g_failed_bitmap_sheets_this_frame.insert(bitmap_id);
+        if (g_reported_bitmap_load_failures.insert(bitmap_id).second) {
+            fprintf(stderr,
+                    "Flash3DS: image illisible pour %u; nouvel essai a la prochaine frame\n",
+                    (unsigned)asset_file_id);
+        }
+        return NULL;
+    }
+    C3D_TexSetFilter(loaded.tex, g_texture_filter, g_texture_filter);
+    g_reported_bitmap_load_failures.erase(bitmap_id);
+    const size_t bytes = loaded.tex->size;
+    if (bytes > g_bitmap_cache_limit) {
+        *defer_sheet_free = true;
+    } else {
+        while (!g_bitmap_lru.empty() &&
+               g_bitmap_cache_bytes + g_deferred_sheet_bytes + bytes > g_bitmap_cache_limit) {
+            std::map<uint64_t, uint16_t>::iterator oldest = g_bitmap_lru.begin();
+            if (oldest->first >= g_frame_start_clock) break;
+            std::map<uint16_t, BitmapSheetEntry>::iterator evicted =
+                g_bitmap_sheets.find(oldest->second);
+            g_bitmap_cache_bytes -= evicted->second.bytes;
+            g_deferred_sheet_bytes += evicted->second.bytes;
+            g_deferred_sheet_frees.push_back({evicted->second.sheet, evicted->second.bytes});
+            g_bitmap_sheets.erase(evicted);
+            g_bitmap_lru.erase(oldest);
+        }
+        const uint64_t last_used = ++g_bitmap_clock;
+        BitmapSheetEntry entry = {sheet, bytes, last_used};
+        g_bitmap_cache_bytes += bytes;
+        g_bitmap_sheets[bitmap_id] = entry;
+        g_bitmap_lru[last_used] = bitmap_id;
+    }
+    return sheet;
+}
+
+void f3d_platform_preload_bitmap(uint16_t bitmap_id, const char *asset_directory,
+                                 uint16_t asset_file_id)
+{
+    if (!g_graphics_ready || g_bitmap_cache_bytes >= g_preload_budget_bytes) return;
+    if (g_bitmap_sheets.find(bitmap_id) != g_bitmap_sheets.end()) return;
+    bool defer_sheet_free = false;
+    C2D_SpriteSheet sheet = acquire_bitmap_sheet(
+        bitmap_id, asset_directory, asset_file_id, &defer_sheet_free);
+    if (sheet && defer_sheet_free) {
+        C2D_SpriteSheetFree(sheet);
+    }
+}
+
 void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
                               const F3DRect *rect, const char *asset_directory,
                               uint16_t asset_file_id)
 {
     (void)bitmap_format;
     if (!g_graphics_ready || !rect || (rect->color & 0xFF) == 0) return;
-    C2D_SpriteSheet sheet = NULL;
-    std::map<uint16_t, BitmapSheetEntry>::iterator it = g_bitmap_sheets.find(bitmap_id);
     bool defer_sheet_free = false;
-    if (it == g_bitmap_sheets.end()) {
-        if (g_missing_bitmap_sheets.find(bitmap_id) != g_missing_bitmap_sheets.end()) return;
-        if (g_failed_bitmap_sheets_this_frame.find(bitmap_id) !=
-            g_failed_bitmap_sheets_this_frame.end()) return;
-        char path[256];
-        if (asset_directory && asset_directory[0]) {
-            const size_t root_length = strlen(asset_directory);
-            snprintf(path, sizeof(path), "%s%simages/%u.t3x", asset_directory,
-                     asset_directory[root_length - 1] == '/' ? "" : "/",
-                     (unsigned)asset_file_id);
-        } else {
-            snprintf(path, sizeof(path), "romfs:/images/%u.t3x",
-                     (unsigned)asset_file_id);
-        }
-        sheet = C2D_SpriteSheetLoad(path);
-        if (!sheet) {
-            FILE *probe = fopen(path, "rb");
-            if (probe) {
-                fclose(probe);
-                g_failed_bitmap_sheets_this_frame.insert(bitmap_id);
-                if (g_reported_bitmap_load_failures.insert(bitmap_id).second) {
-                    fprintf(stderr,
-                            "Flash3DS: chargement temporairement indisponible pour %s; nouvel essai a la prochaine frame\n",
-                            path);
-                }
-            } else {
-                g_missing_bitmap_sheets.insert(bitmap_id);
-                g_reported_bitmap_load_failures.erase(bitmap_id);
-                fprintf(stderr, "Flash3DS: image absente: %s\n", path);
-            }
-            return;
-        }
-        C2D_Image loaded = C2D_SpriteSheetGetImage(sheet, 0);
-        if (!loaded.tex || !loaded.subtex ||
-            loaded.subtex->width <= 0 || loaded.subtex->height <= 0) {
-            C2D_SpriteSheetFree(sheet);
-            g_failed_bitmap_sheets_this_frame.insert(bitmap_id);
-            if (g_reported_bitmap_load_failures.insert(bitmap_id).second) {
-                fprintf(stderr,
-                        "Flash3DS: image illisible pour %u; nouvel essai a la prochaine frame\n",
-                        (unsigned)asset_file_id);
-            }
-            return;
-        }
-        g_reported_bitmap_load_failures.erase(bitmap_id);
-        const size_t bytes = loaded.tex->size;
-        if (bytes > kBitmapCacheLimit) {
-            defer_sheet_free = true;
-        } else {
-            while (!g_bitmap_sheets.empty() &&
-                   g_bitmap_cache_bytes + bytes > kBitmapCacheLimit) {
-                std::map<uint64_t, uint16_t>::iterator oldest = g_bitmap_lru.begin();
-                std::map<uint16_t, BitmapSheetEntry>::iterator evicted =
-                    g_bitmap_sheets.find(oldest->second);
-                g_bitmap_cache_bytes -= evicted->second.bytes;
-                g_deferred_sheet_frees.push_back(evicted->second.sheet);
-                g_bitmap_sheets.erase(evicted);
-                g_bitmap_lru.erase(oldest);
-            }
-            const uint64_t last_used = ++g_bitmap_clock;
-            BitmapSheetEntry entry = {sheet, bytes, last_used};
-            g_bitmap_cache_bytes += bytes;
-            g_bitmap_sheets[bitmap_id] = entry;
-            g_bitmap_lru[last_used] = bitmap_id;
-        }
-    } else {
-        sheet = it->second.sheet;
-        g_bitmap_lru.erase(it->second.last_used);
-        it->second.last_used = ++g_bitmap_clock;
-        g_bitmap_lru[it->second.last_used] = bitmap_id;
-    }
+    C2D_SpriteSheet sheet = acquire_bitmap_sheet(
+        bitmap_id, asset_directory, asset_file_id, &defer_sheet_free);
+    if (!sheet) return;
     C2D_Image image = C2D_SpriteSheetGetImage(sheet, 0);
     if (!image.tex || !image.subtex || image.subtex->width <= 0 || image.subtex->height <= 0) {
         if (defer_sheet_free) C2D_SpriteSheetFree(sheet);
@@ -1202,7 +1291,12 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
             (float)rect->width / image.subtex->width,
             (float)rect->height / image.subtex->height);
     }
-    if (defer_sheet_free) g_deferred_sheet_frees.push_back(sheet);
+    if (defer_sheet_free) {
+        C2D_Image loaded = C2D_SpriteSheetGetImage(sheet, 0);
+        const size_t bytes = loaded.tex ? loaded.tex->size : 0;
+        g_deferred_sheet_bytes += bytes;
+        g_deferred_sheet_frees.push_back({sheet, bytes});
+    }
 }
 
 void f3d_platform_draw_text(const F3DTextDraw *text)
@@ -1233,15 +1327,21 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         if (!parsed_ok && font != g_system_font) {
             parsed_ok = parse_cached_text(g_system_font, value, &parsed, &font);
             if (parsed_ok) {
-                g_parsed_text_cache[requested_font][value] = {parsed, font};
+                while (g_parsed_text_cache_entries >= g_max_parsed_text_cache_entries) {
+                    evict_oldest_parsed_text();
+                }
+                g_parsed_text_cache[requested_font][value] = {parsed, font, ++g_text_clock};
                 ++g_parsed_text_cache_entries;
             }
         }
         if (parsed_ok) {
             const float available_width = (float)std::max<int32_t>(1, text->width - 2);
-            float scale_x = std::max(0.1f, text->font_height / 30.0f);
-            const float scale_y = scale_x;
             auto *font_info = C2D_FontGetInfo(font);
+            const float ref_px = (font == g_system_font && font_info && font_info->lineFeed > 0)
+                ? std::max(16.0f, (float)font_info->lineFeed / 1.15f)
+                : 30.0f;
+            float scale_x = std::max(0.1f, text->font_height / ref_px);
+            float scale_y = scale_x;
             const auto original_line_feed = font_info->lineFeed;
             if (text->leading != 0.0f) {
                 const int line_feed = std::max(1, std::min(
@@ -1253,9 +1353,12 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             float measured_height = 0.0f;
             C2D_TextGetDimensions(&parsed, scale_x, scale_y,
                                   &measured_width, &measured_height);
-            if (!(text->flags & 4) && measured_width > available_width) {
-                scale_x *= available_width / measured_width;
+            if (!(text->flags & 4) && measured_width > available_width && measured_width > 0.0f) {
+                const float shrink = available_width / measured_width;
+                scale_x *= shrink;
+                scale_y *= shrink;
                 measured_width = available_width;
+                measured_height *= shrink;
             }
 
             const bool previous_clip_enabled = g_clip_enabled;
@@ -1290,7 +1393,7 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             if (text->align == 1) draw_flags |= C2D_AlignRight;
             else if (text->align == 2) draw_flags |= C2D_AlignCenter;
             if (text->flags & 4) draw_flags |= C2D_WordWrap;
-            const float wrap_width = available_width / scale_x;
+            const float wrap_width = available_width;
             auto draw_text = [&](float x_offset) {
                 if (text->flags & 4) {
                     C2D_DrawText(&parsed, draw_flags, x + x_offset, y, 0.5f,
@@ -1302,10 +1405,11 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             };
             C3D_Mtx previous_view;
             if (text->italic) {
+                const float pivot_y = y + text->font_height;
                 C2D_ViewSave(&previous_view);
-                C2D_ViewTranslate((float)text->x, (float)text->y);
+                C2D_ViewTranslate(x, pivot_y);
                 C2D_ViewShear(-0.2f, 0.0f);
-                C2D_ViewTranslate((float)-text->x, (float)-text->y);
+                C2D_ViewTranslate(-x, -pivot_y);
             }
             draw_text(0.0f);
             if (text->bold) draw_text(0.5f);
@@ -1322,8 +1426,8 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         }
     }
 
-    const float scale_y = std::max(0.8f, text->font_height / 8.0f);
-    const float scale_x = std::max(0.8f, text->font_height * 0.55f / 6.0f);
+    const float scale_y = std::max(0.5f, text->font_height / 8.0f);
+    const float scale_x = scale_y;
     const int max_chars = std::max(1, (int)((text->width - 2) / (6.0f * scale_x)));
     const float line_step = 9.0f * scale_y;
     const int first_line = std::max<int32_t>(0, text->scroll_v - 1);

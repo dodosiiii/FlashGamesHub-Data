@@ -46,10 +46,10 @@ BITMAP_TEXTURES := $(patsubst %.png,%.t3x,$(BITMAP_PNGS)) $(patsubst %.jpg,%.t3x
 _3DSXDEPS += $(BITMAP_TEXTURES)
 
 $(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.png
-	@$(TEX3DS) -o $@ $<
+	@$(TEX3DS) -f auto-etc1 -o $@ $<
 
 $(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.jpg
-	@$(TEX3DS) -o $@ $<
+	@$(TEX3DS) -f auto-etc1 -o $@ $<
 
 ifneq ($(notdir $(CURDIR)),$(GAME))
 
