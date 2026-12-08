@@ -26,6 +26,7 @@ std::string g_last_text_font;
 float g_last_text_leading = 0.0f;
 std::vector<std::string> g_drawn_texts;
 int g_shutdown_calls = 0;
+int g_test_poll_count = 0;
 int g_sound_calls = 0;
 bool g_headless_playback = false;
 bool g_headless_click_seen = false;
@@ -367,6 +368,7 @@ void f3d_platform_learn_key(uint8_t)
 int f3d_platform_init(const F3DConfig *config)
 {
     g_platform_config = *config;
+    g_test_poll_count = 0;
     return 0;
 }
 
@@ -390,12 +392,21 @@ void f3d_platform_sleep(uint32_t)
 {
 }
 
+bool f3d_platform_is_paused(void)
+{
+    return false;
+}
+
+void f3d_platform_set_runtime_timings(uint32_t, uint32_t)
+{
+}
+
 void f3d_platform_poll(F3DPlatformInput *input)
 {
     memset(input, 0, sizeof(*input));
     g_time += 35;
     if (g_headless_playback) {
-        input->quit = ++g_headless_poll_count >= g_headless_poll_limit;
+        input->quit = ++g_headless_poll_count > g_headless_poll_limit;
         if (g_headless_poll_count == 1) {
             input->pointer_pressed = true;
             input->pointer_down = true;
@@ -426,7 +437,7 @@ void f3d_platform_poll(F3DPlatformInput *input)
         }
         return;
     }
-    input->quit = true;
+    input->quit = ++g_test_poll_count > 1;
     input->pointer_pressed = true;
     input->pointer_down = true;
     input->pointer_x = 12;
@@ -567,7 +578,7 @@ int run_headless_game_playback(const char *games_root)
         {"corpus-game10", F3D_CURSOR_TOUCH, 13},
         {"engine-smoke", F3D_CURSOR_TOUCH, 13},
         {"test-rectangle", F3D_CURSOR_STICK, 13},
-        {"swf10", F3D_CURSOR_STICK, 13},
+        {"10", F3D_CURSOR_DPAD, 13},
     };
     std::ofstream compat_summary("compat-summary.tsv", std::ios::trunc);
     if (!compat_summary) {
@@ -620,7 +631,7 @@ int run_headless_game_playback(const char *games_root)
                     profile.name, f3d_last_error());
             return 63;
         }
-        if (strcmp(profile.name, "swf10") == 0 &&
+        if (strcmp(profile.name, "10") == 0 &&
             std::find(g_drawn_bitmap_ids.begin(), g_drawn_bitmap_ids.end(), 289) ==
                 g_drawn_bitmap_ids.end()) {
             fprintf(stderr, "SWF10 startup did not draw the SMASH logo bitmap.\n");
@@ -662,9 +673,9 @@ int run_headless_game_playback(const char *games_root)
     char name_ini_path[1024];
     char name_movie_path[1024];
     const int name_ini_length = snprintf(name_ini_path, sizeof(name_ini_path),
-                                         "%s\\swf10\\romfs\\game.ini", games_root);
+                                         "%s\\10\\romfs\\game.ini", games_root);
     const int name_movie_length = snprintf(name_movie_path, sizeof(name_movie_path),
-                                           "%s\\swf10\\romfs\\timeline.bin", games_root);
+                                           "%s\\10\\romfs\\timeline.bin", games_root);
     F3DConfig name_config = {};
     if (name_ini_length <= 0 || (size_t)name_ini_length >= sizeof(name_ini_path) ||
         name_movie_length <= 0 || (size_t)name_movie_length >= sizeof(name_movie_path) ||
@@ -672,7 +683,7 @@ int run_headless_game_playback(const char *games_root)
         fprintf(stderr, "Could not load SWF10 test profile: %s\n", f3d_last_error());
         return 68;
     }
-    if (name_config.cursor_mode != F3D_CURSOR_STICK ||
+    if (name_config.cursor_mode != F3D_CURSOR_DPAD ||
         name_config.key_codes[F3D_KEYMAP_DPAD_UP] != 38 ||
         name_config.key_codes[F3D_KEYMAP_DPAD_DOWN] != 40 ||
         name_config.key_codes[F3D_KEYMAP_DPAD_LEFT] != 37 ||
@@ -681,7 +692,7 @@ int run_headless_game_playback(const char *games_root)
         name_config.key_codes[F3D_KEYMAP_CIRCLE_DOWN] != 0 ||
         name_config.key_codes[F3D_KEYMAP_CIRCLE_LEFT] != 0 ||
         name_config.key_codes[F3D_KEYMAP_CIRCLE_RIGHT] != 0) {
-        fprintf(stderr, "SWF10 controls must use the D-pad for arrows and Circle Pad for cursor.\n");
+        fprintf(stderr, "SWF10 controls must use the D-pad for arrows and pointer.\n");
         return 68;
     }
 
@@ -841,7 +852,7 @@ int main(int argc, char **argv)
     if (!config_file) return 1;
     fputs("[display]\nwidth=320\nheight=200\nfps=25\nscreen=bottom\n"
           "[input]\ncursor=dpad\n[keys]\nA=space\nL=q\nDPAD_LEFT=a\n"
-          "ZL=tab\nCSTICK_UP=i\nCSTICK_RIGHT=l\n"
+          "ZL=tab\nCSTICK_UP=i\nCSTICK_RIGHT=l\nSELECT=keycode-112\n"
           "[game]\nid=core-test\n", config_file);
     if (fclose(config_file) != 0 ||
         !write_timeline("test-timeline-v1.bin", 1, 0) ||
@@ -859,6 +870,7 @@ int main(int argc, char **argv)
         config.key_codes[F3D_KEYMAP_ZL] != 9 ||
         config.key_codes[F3D_KEYMAP_CSTICK_UP] != 'I' ||
         config.key_codes[F3D_KEYMAP_CSTICK_RIGHT] != 'L' ||
+        config.key_codes[F3D_KEYMAP_SELECT] != 112 ||
         strcmp(config.game_id, "core-test") != 0) return 3;
 
     FILE *override_base = fopen("test-user-base.ini", "wb");

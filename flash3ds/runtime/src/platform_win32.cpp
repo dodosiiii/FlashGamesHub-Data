@@ -877,6 +877,15 @@ void f3d_platform_sleep(uint32_t milliseconds)
     Sleep(milliseconds);
 }
 
+bool f3d_platform_is_paused(void)
+{
+    return false;
+}
+
+void f3d_platform_set_runtime_timings(uint32_t, uint32_t)
+{
+}
+
 void f3d_platform_poll(F3DPlatformInput *input)
 {
     reclaim_audio_voices();

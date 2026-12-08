@@ -50,7 +50,7 @@ try {
         throw 'Le rapport agrege de compatibilite est absent.'
     }
     $compatRows = @(Import-Csv -LiteralPath $compatSummary -Delimiter "`t")
-    $expectedGames = @('age-of-war', 'corpus-game1', 'corpus-game10', 'engine-smoke', 'test-rectangle', 'swf10')
+    $expectedGames = @('age-of-war', 'corpus-game1', 'corpus-game10', 'engine-smoke', 'test-rectangle', '10')
     foreach ($game in $expectedGames) {
         if (-not ($compatRows.game -contains $game)) {
             throw "Le rapport agrege ne contient pas le profil $game."

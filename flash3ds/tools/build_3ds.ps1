@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Game
+    [string]$Game,
+    [switch]$BuildCIA
 )
 
 $ErrorActionPreference = 'Stop'
@@ -152,14 +153,17 @@ if ($fontFiles.Count -gt 0 -or $neededFontFamilies.Count -gt 0) {
         }
     }
     foreach ($fontEntry in $fontEntries) {
-        $bcfnt = Join-Path $fontDir ($fontEntry.Stem + '.bcfnt')
-        if ($fontPackAvailable) {
-            & $fontCompiler -s 30 -w $whitelistPath -o $bcfnt $fontEntry.File.FullName
-        } else {
-            & $fontCompiler -s 30 -o $bcfnt $fontEntry.File.FullName
-        }
-        if ($LASTEXITCODE -ne 0) {
-            throw "Conversion BCFNT échouée pour $($fontEntry.File.Name) (code $LASTEXITCODE)."
+        foreach ($fontSize in @(12, 20, 30)) {
+            $bcfnt = Join-Path $fontDir ($fontEntry.Stem + "_$fontSize.bcfnt")
+            if ($fontPackAvailable) {
+                & $fontCompiler -s $fontSize -w $whitelistPath `
+                    -o $bcfnt $fontEntry.File.FullName
+            } else {
+                & $fontCompiler -s $fontSize -o $bcfnt $fontEntry.File.FullName
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "Conversion BCFNT échouée pour $($fontEntry.File.Name) en taille $fontSize (code $LASTEXITCODE)."
+            }
         }
     }
 }
@@ -229,18 +233,19 @@ foreach ($image in $images) {
     $t3x = [IO.Path]::ChangeExtension($image.FullName, '.t3x')
     $relativeImagePath = $image.FullName.Substring($romfsRoot.Length).Replace('\', '/')
     $useRgba8 = $highQualityTexturePaths.Contains($relativeImagePath)
-    $fullyTransparent = $image.Extension -ieq '.png' -and
-        (Test-FullyTransparentPng $image.FullName)
     $t3xFile = Get-Item -LiteralPath $t3x -ErrorAction SilentlyContinue
     if ($t3xFile -and
         $t3xFile.LastWriteTimeUtc -ge $image.LastWriteTimeUtc -and
         $t3xFile.LastWriteTimeUtc -ge $converterLastWriteTimeUtc -and
-        -not $textureFormatsChanged -and
-        -not $fullyTransparent) { continue }
+        -not $textureFormatsChanged) { continue }
+    $fullyTransparent = $image.Extension -ieq '.png' -and
+        (Test-FullyTransparentPng $image.FullName)
     if ($fullyTransparent) {
         $textureFormat = 'etc1a4'
     } elseif ($useRgba8) {
         $textureFormat = 'rgba8'
+    } elseif ($image.Extension -ieq '.png') {
+        $textureFormat = 'rgba5551'
     } else {
         $textureFormat = 'auto-etc1'
     }
@@ -266,4 +271,80 @@ $command = 'cd "$1" && export DEVKITPRO="$2" DEVKITARM="$3" PATH="$3/bin:$PATH" 
 & $bash -lc $command build $unixBuildDir $unixDevkitPro $unixDevkitArm $unixMake $Game $unixRoot
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation 3DS échouée (code $LASTEXITCODE)."
+}
+
+if ($BuildCIA) {
+    $icon = Join-Path $gameDir 'icon.png'
+    $banner = Join-Path $gameDir 'banner.png'
+    $bannerAudio = Join-Path (Split-Path -Parent $root) 'assets\silence.wav'
+    foreach ($asset in @($icon, $banner, $bannerAudio)) {
+        if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
+            throw "Fichier de paquet CIA introuvable : $asset"
+        }
+    }
+
+    $toolsDir = Join-Path $devkitPro 'tools\bin'
+    $bannerTool = Join-Path $toolsDir 'bannertool.exe'
+    $makerom = Join-Path $toolsDir 'makerom.exe'
+    foreach ($tool in @($bannerTool, $makerom)) {
+        if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
+            throw "Outil de paquet CIA introuvable : $tool"
+        }
+    }
+
+    $hashProvider = [Security.Cryptography.SHA256]::Create()
+    try {
+        $gameHash = [BitConverter]::ToString(
+            $hashProvider.ComputeHash(
+                [Text.Encoding]::UTF8.GetBytes($Game.ToLowerInvariant())
+            )
+        ).Replace('-', '')
+    } finally {
+        $hashProvider.Dispose()
+    }
+    $productCode = $gameHash.Substring(0, 4)
+    $uniqueId = 0xE0000 +
+        ([Convert]::ToInt32($gameHash.Substring(4, 4), 16) % 0x1FFF)
+    $uniqueIdText = '0x{0:x5}' -f $uniqueId
+    $iconOutput = Join-Path $buildDir "$Game.icn"
+    $bannerOutput = Join-Path $buildDir "$Game.bnr"
+    $rsfTemplate = Join-Path (Split-Path -Parent $root) 'cia.rsf'
+    $rsfOutput = Join-Path $buildDir "$Game.rsf"
+    $ciaOutput = Join-Path $buildDir "$Game.cia"
+    if (-not (Test-Path -LiteralPath $rsfTemplate -PathType Leaf)) {
+        throw "Modèle CIA introuvable : $rsfTemplate"
+    }
+
+    & $bannerTool makesmdh -s "Flash3DS $Game" `
+        -l "Flash3DS runtime game" -p "FlashGamesHub" `
+        -i $icon -f visible,nosavebackups -o $iconOutput
+    if ($LASTEXITCODE -ne 0 -or
+        -not (Test-Path -LiteralPath $iconOutput -PathType Leaf)) {
+        throw "Création de l'icône CIA échouée (code $LASTEXITCODE)."
+    }
+    & $bannerTool makebanner -i $banner -a $bannerAudio -o $bannerOutput
+    if ($LASTEXITCODE -ne 0 -or
+        -not (Test-Path -LiteralPath $bannerOutput -PathType Leaf)) {
+        throw "Création de la bannière CIA échouée (code $LASTEXITCODE)."
+    }
+
+    $rsfText = [IO.File]::ReadAllText($rsfTemplate)
+    $rsfText = $rsfText.Replace('"Flash Games Hub"', "`"Flash3DS $Game`"")
+    $rsfText = $rsfText.Replace('CTR-P-FGHU', "CTR-P-$productCode")
+    $rsfText = $rsfText.Replace('0xf64b0', $uniqueIdText)
+    [IO.File]::WriteAllText($rsfOutput, $rsfText, [Text.Encoding]::UTF8)
+
+    Push-Location $gameDir
+    try {
+        & $makerom -f cia -o $ciaOutput -target t `
+            -elf (Join-Path $buildDir "$Game.elf") `
+            -icon $iconOutput -banner $bannerOutput -rsf $rsfOutput
+        if ($LASTEXITCODE -ne 0 -or
+            -not (Test-Path -LiteralPath $ciaOutput -PathType Leaf)) {
+            throw "Compilation CIA échouée (code $LASTEXITCODE)."
+        }
+    } finally {
+        Pop-Location
+    }
+    Write-Host "CIA prêt : $ciaOutput"
 }

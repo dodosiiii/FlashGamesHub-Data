@@ -306,6 +306,8 @@ void f3d_platform_set_stage_size(int width, int height);
 void f3d_platform_shutdown(void);
 uint32_t f3d_platform_milliseconds(void);
 void f3d_platform_sleep(uint32_t milliseconds);
+bool f3d_platform_is_paused(void);
+void f3d_platform_set_runtime_timings(uint32_t action_ms, uint32_t render_ms);
 void f3d_platform_poll(F3DPlatformInput *input);
 void f3d_platform_learn_key(uint8_t code);
 int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
