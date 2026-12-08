@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory = $true)]
     [string]$Game
 )
@@ -163,6 +163,99 @@ if ($fontFiles.Count -gt 0 -or $neededFontFamilies.Count -gt 0) {
         }
     }
 }
+
+# Conversion PNG/JPG -> T3X : la 3DS ne lit que les .t3x
+$tex3ds = Join-Path $devkitPro 'tools\bin\tex3ds.exe'
+if (-not (Test-Path -LiteralPath $tex3ds -PathType Leaf)) {
+    throw "tex3ds introuvable : $tex3ds (installer le groupe 3ds-dev de devkitPro)"
+}
+$images = @(Get-ChildItem -LiteralPath $romfs -Recurse -File |
+    Where-Object { $_.Extension -match '^\.(png|jpg)$' })
+$textureFormatManifest = Join-Path $romfs 'rgba8-textures.txt'
+$romfsRoot = [IO.Path]::GetFullPath($romfs).TrimEnd('\') + '\'
+$textureFormatStamp = Join-Path $buildDir 'rgba8-textures.sha256'
+$highQualityTexturePaths = [System.Collections.Generic.HashSet[string]]::new(
+    [System.StringComparer]::OrdinalIgnoreCase)
+if (Test-Path -LiteralPath $textureFormatManifest -PathType Leaf) {
+    foreach ($line in [IO.File]::ReadAllLines($textureFormatManifest, [Text.Encoding]::UTF8)) {
+        $relativePath = $line.Trim()
+        if (-not $relativePath -or $relativePath.StartsWith('#')) { continue }
+        if ([IO.Path]::IsPathRooted($relativePath) -or
+            $relativePath -match '(^|[\\/])\.\.([\\/]|$)') {
+            throw "Chemin de texture RGBA8 hors de romfs : $relativePath"
+        }
+        $texturePath = [IO.Path]::GetFullPath(
+            (Join-Path $romfs ($relativePath -replace '/', '\')))
+        if (-not $texturePath.StartsWith($romfsRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Chemin de texture RGBA8 hors de romfs : $relativePath"
+        }
+        if ([IO.Path]::GetExtension($texturePath) -notmatch '^\.(png|jpg)$' -or
+            -not (Test-Path -LiteralPath $texturePath -PathType Leaf)) {
+            throw "Texture RGBA8 introuvable ou non-image : $relativePath"
+        }
+        $normalizedPath = $texturePath.Substring($romfsRoot.Length).Replace('\', '/')
+        [void]$highQualityTexturePaths.Add($normalizedPath)
+    }
+}
+$textureFormatSignature = if (Test-Path -LiteralPath $textureFormatManifest -PathType Leaf) {
+    (Get-FileHash -LiteralPath $textureFormatManifest -Algorithm SHA256).Hash
+} else {
+    ''
+}
+$previousTextureFormatSignature = if (Test-Path -LiteralPath $textureFormatStamp -PathType Leaf) {
+    [IO.File]::ReadAllText($textureFormatStamp, [Text.Encoding]::ASCII)
+} else {
+    ''
+}
+$textureFormatsChanged = $textureFormatSignature -ne $previousTextureFormatSignature
+$converterLastWriteTimeUtc = (Get-Item -LiteralPath $PSCommandPath).LastWriteTimeUtc
+if (@($images | Where-Object { $_.Extension -ieq '.png' }).Count -gt 0) {
+    Add-Type -AssemblyName System.Drawing
+}
+function Test-FullyTransparentPng([string]$Path) {
+    $bitmap = [System.Drawing.Bitmap]::FromFile($Path)
+    try {
+        for ($y = 0; $y -lt $bitmap.Height; $y++) {
+            for ($x = 0; $x -lt $bitmap.Width; $x++) {
+                if ($bitmap.GetPixel($x, $y).A -ne 0) { return $false }
+            }
+        }
+        return $true
+    } finally {
+        $bitmap.Dispose()
+    }
+}
+foreach ($image in $images) {
+    $t3x = [IO.Path]::ChangeExtension($image.FullName, '.t3x')
+    $relativeImagePath = $image.FullName.Substring($romfsRoot.Length).Replace('\', '/')
+    $useRgba8 = $highQualityTexturePaths.Contains($relativeImagePath)
+    $fullyTransparent = $image.Extension -ieq '.png' -and
+        (Test-FullyTransparentPng $image.FullName)
+    $t3xFile = Get-Item -LiteralPath $t3x -ErrorAction SilentlyContinue
+    if ($t3xFile -and
+        $t3xFile.LastWriteTimeUtc -ge $image.LastWriteTimeUtc -and
+        $t3xFile.LastWriteTimeUtc -ge $converterLastWriteTimeUtc -and
+        -not $textureFormatsChanged -and
+        -not $fullyTransparent) { continue }
+    if ($fullyTransparent) {
+        $textureFormat = 'etc1a4'
+    } elseif ($useRgba8) {
+        $textureFormat = 'rgba8'
+    } else {
+        $textureFormat = 'auto-etc1'
+    }
+    & $tex3ds -q high -f $textureFormat -o $t3x $image.FullName
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $t3x -PathType Leaf)) {
+        throw "Conversion T3X impossible pour $($image.FullName) (code $LASTEXITCODE)."
+    }
+}
+[IO.File]::WriteAllText(
+    $textureFormatStamp, $textureFormatSignature, [Text.Encoding]::ASCII)
+Write-Host "Textures T3X pretes : $($images.Count) image(s)."
+
+# Force le reempaquetage pour que le .3dsx contienne les textures
+$output3dsx = Join-Path $buildDir "$Game.3dsx"
+if (Test-Path -LiteralPath $output3dsx) { Remove-Item -LiteralPath $output3dsx -Force }
 
 $unixRoot = (& $cygpath -u $root).Trim()
 $unixBuildDir = (& $cygpath -u $buildDir).Trim()

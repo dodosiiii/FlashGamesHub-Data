@@ -9,7 +9,7 @@ GAME ?=
 help:
 	@echo "Flash3DS v0.12 - runtime 2D / AVM1 expérimental"
 	@echo "  make new-game GAME=nom"
-	@echo "  make convert GAME=nom SWF=chemin/jeu.swf"
+	@echo "  make convert GAME=nom SWF=chemin/jeu.swf (analyse et applique les commandes)"
 	@echo "  make analyze-controls GAME=nom SWF=chemin/jeu.swf"
 	@echo "      (optionnel : APPLY=1 met à jour game.ini)"
 	@echo "  make analyze-all-controls SWF_DIR=\"../game swf\""
@@ -36,11 +36,7 @@ else ifeq ($(strip $(SWF)),)
 	@exit 1
 else
 	$(PYTHON) tools/swf2f3d.py "$(SWF)" "games/$(GAME)/romfs" --font-dir "games/$(GAME)/romfs/fonts"
-ifeq ($(APPLY),1)
 	$(PYTHON) -m tools.analyze_controls "$(GAME)" "$(SWF)" --apply
-else
-	$(PYTHON) -m tools.analyze_controls "$(GAME)" "$(SWF)"
-endif
 endif
 
 analyze-controls:

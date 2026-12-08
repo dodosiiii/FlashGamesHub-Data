@@ -40,16 +40,17 @@ LD := $(CXX)
 _3DSXFLAGS += --smdh=$(OUTPUT).smdh --romfs=$(GAME_DIR)/romfs
 _3DSXDEPS := $(OUTPUT).smdh $(shell find $(GAME_DIR)/romfs -type f)
 TEX3DS ?= $(DEVKITPRO)/tools/bin/tex3ds
+TEX3DS_QUALITY ?= high
 BITMAP_PNGS := $(shell find $(GAME_DIR)/romfs -type f -name '*.png')
 BITMAP_JPEGS := $(shell find $(GAME_DIR)/romfs -type f -name '*.jpg')
 BITMAP_TEXTURES := $(patsubst %.png,%.t3x,$(BITMAP_PNGS)) $(patsubst %.jpg,%.t3x,$(BITMAP_JPEGS))
 _3DSXDEPS += $(BITMAP_TEXTURES)
 
-$(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.png
-	@$(TEX3DS) -f auto-etc1 -o $@ $<
+$(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.png $(ROOT)/Makefile.3ds
+	@$(TEX3DS) -q $(TEX3DS_QUALITY) -f etc1a4 -o $@ $<
 
-$(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.jpg
-	@$(TEX3DS) -f auto-etc1 -o $@ $<
+$(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.jpg $(ROOT)/Makefile.3ds
+	@$(TEX3DS) -q $(TEX3DS_QUALITY) -f auto-etc1 -o $@ $<
 
 ifneq ($(notdir $(CURDIR)),$(GAME))
 

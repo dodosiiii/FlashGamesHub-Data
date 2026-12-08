@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <errno.h>
 #include <deque>
 #include <ctype.h>
 #include <math.h>
@@ -141,6 +142,8 @@ struct AVM1XMLNode {
 };
 
 struct AVM1Object {
+    bool allocated = true;
+    bool gc_marked = false;
     bool is_array = false;
     bool is_math = false;
     uint32_t array_length = 0;
@@ -290,6 +293,9 @@ struct RuntimeState {
     uint8_t swf_version = 10;
     std::vector<AVM1Variable> avm1_variables;
     std::deque<AVM1Object> avm1_objects;
+    std::vector<uint32_t> avm1_free_object_ids;
+    size_t avm1_live_object_count = 0;
+    size_t avm1_execution_depth = 0;
     std::deque<AVM1Function> avm1_functions;
     uint32_t avm1_global_object_id = UINT32_MAX;
     std::vector<std::shared_ptr<AVM1Scope>> avm1_local_scopes;
@@ -413,6 +419,7 @@ int parse_key_map_control(const char *name)
     static const char *const names[F3D_KEYMAP_COUNT] = {
         "A", "B", "X", "Y", "L", "R", "START", "SELECT",
         "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT",
+        "CIRCLE_UP", "CIRCLE_DOWN", "CIRCLE_LEFT", "CIRCLE_RIGHT",
         "ZL", "ZR", "CSTICK_UP", "CSTICK_DOWN", "CSTICK_LEFT", "CSTICK_RIGHT"
     };
     for (int i = 0; i < F3D_KEYMAP_COUNT; ++i) {
@@ -2100,15 +2107,22 @@ AVM1Value avm1_resolve_movieclip(const std::string &path)
 
 bool avm1_create_object(bool is_array, AVM1Value *value)
 {
-    if (g_state.avm1_objects.size() >= kMaxAVM1Objects) {
+    uint32_t object_id;
+    if (!g_state.avm1_free_object_ids.empty()) {
+        object_id = g_state.avm1_free_object_ids.back();
+        g_state.avm1_free_object_ids.pop_back();
+        g_state.avm1_objects[object_id] = AVM1Object();
+    } else if (g_state.avm1_objects.size() < kMaxAVM1Objects) {
+        object_id = (uint32_t)g_state.avm1_objects.size();
+        g_state.avm1_objects.emplace_back();
+    } else {
         set_error("Trop d'objets AVM1 dans le film");
         return false;
     }
-    AVM1Object object;
-    object.is_array = is_array;
-    g_state.avm1_objects.push_back(std::move(object));
+    g_state.avm1_objects[object_id].is_array = is_array;
+    ++g_state.avm1_live_object_count;
     value->type = AVM1ValueType::Object;
-    value->object_id = (uint32_t)(g_state.avm1_objects.size() - 1);
+    value->object_id = object_id;
     return true;
 }
 
@@ -2137,6 +2151,190 @@ size_t avm1_property_bytes(
 {
     return name.size() +
            (value.type == AVM1ValueType::String ? value.string.size() : 0);
+}
+
+struct AVM1GarbageCollector {
+    std::vector<uint8_t> function_marks;
+    std::vector<uint8_t> clip_marks;
+    std::vector<uint32_t> pending_functions;
+    std::vector<uint32_t> pending_objects;
+    std::vector<uint32_t> pending_clips;
+
+    void mark_value(const AVM1Value &value)
+    {
+        if (value.type == AVM1ValueType::Object) {
+            mark_object(value.object_id);
+        } else if (value.type == AVM1ValueType::Function) {
+            mark_function(value.object_id);
+        } else if (value.type == AVM1ValueType::MovieClip) {
+            mark_clip(value.object_id);
+        }
+    }
+
+    void mark_scope(const std::shared_ptr<AVM1Scope> &scope)
+    {
+        if (!scope) return;
+        for (const AVM1Variable &variable : scope->variables) {
+            mark_value(variable.value);
+        }
+    }
+
+    void mark_function(uint32_t id)
+    {
+        if (id >= g_state.avm1_functions.size() || function_marks[id]) return;
+        function_marks[id] = 1;
+        pending_functions.push_back(id);
+    }
+
+    void mark_object(uint32_t id)
+    {
+        if (id >= g_state.avm1_objects.size()) return;
+        AVM1Object &object = g_state.avm1_objects[id];
+        if (!object.allocated || object.gc_marked) return;
+        object.gc_marked = true;
+        pending_objects.push_back(id);
+    }
+
+    void mark_clip(uint32_t id)
+    {
+        if (id >= g_state.avm1_movieclips.size() || clip_marks[id]) return;
+        clip_marks[id] = 1;
+        pending_clips.push_back(id);
+    }
+
+    void drain()
+    {
+        while (!pending_objects.empty() || !pending_functions.empty() ||
+               !pending_clips.empty()) {
+            while (!pending_objects.empty()) {
+                const uint32_t id = pending_objects.back();
+                pending_objects.pop_back();
+                const AVM1Object &object = g_state.avm1_objects[id];
+                mark_object(object.prototype_id);
+                mark_function(object.constructor_id);
+                for (const auto &property : object.properties) mark_value(property.second);
+                for (const auto &accessor : object.accessors) {
+                    mark_value(accessor.second.getter);
+                    mark_value(accessor.second.setter);
+                }
+                for (const auto &watch : object.watchers) {
+                    mark_value(watch.second.handler);
+                    mark_value(watch.second.user_data);
+                }
+                for (const AVM1Value &listener : object.native_listeners) mark_value(listener);
+                for (const AVM1Value &listener : object.broadcaster_listeners) mark_value(listener);
+                mark_value(object.native_target);
+                if (object.native_class == "SuperProxy" && object.native_int >= 0) {
+                    mark_function((uint32_t)object.native_int);
+                }
+            }
+            while (!pending_functions.empty()) {
+                const uint32_t id = pending_functions.back();
+                pending_functions.pop_back();
+                const AVM1Function &function = g_state.avm1_functions[id];
+                mark_object(function.prototype_id);
+                for (const auto &scope : function.captured_scopes) mark_scope(scope);
+                for (uint32_t interface_id : function.implemented_interfaces)
+                    mark_function(interface_id);
+            }
+            while (!pending_clips.empty()) {
+                const uint32_t id = pending_clips.back();
+                pending_clips.pop_back();
+                const AVM1MovieClip &clip = g_state.avm1_movieclips[id];
+                for (const auto &property : clip.properties) mark_value(property.second);
+                for (const auto &accessor : clip.accessors) {
+                    mark_value(accessor.second.getter);
+                    mark_value(accessor.second.setter);
+                }
+                for (const auto &watch : clip.watchers) {
+                    mark_value(watch.second.handler);
+                    mark_value(watch.second.user_data);
+                }
+                for (const AVM1Value &listener : clip.broadcaster_listeners)
+                    mark_value(listener);
+                mark_value(clip.text_props.new_text_format);
+                mark_value(clip.attached_bitmap);
+                for (const auto &child : clip.timeline_children) mark_clip(child.second);
+            }
+        }
+    }
+};
+
+void avm1_collect_garbage(
+    const std::vector<AVM1Value> *arguments, const AVM1Value *this_value,
+    const AVM1Function *function, const std::vector<AVM1Value> *shared_registers)
+{
+    AVM1GarbageCollector collector;
+    collector.function_marks.resize(g_state.avm1_functions.size(), 0);
+    collector.clip_marks.resize(g_state.avm1_movieclips.size(), 0);
+    if (function) {
+        for (size_t id = 0; id < g_state.avm1_functions.size(); ++id) {
+            if (&g_state.avm1_functions[id] == function) {
+                collector.mark_function((uint32_t)id);
+                break;
+            }
+        }
+    }
+    collector.mark_object(g_state.avm1_global_object_id);
+    collector.mark_object(g_state.avm1_math_object_id);
+    for (const AVM1Variable &variable : g_state.avm1_variables)
+        collector.mark_value(variable.value);
+    for (const auto &entry : g_state.native_globals) collector.mark_object(entry.second);
+    for (const auto &scope : g_state.avm1_local_scopes) collector.mark_scope(scope);
+    for (const AVM1Value &scope : g_state.avm1_with_scopes) collector.mark_value(scope);
+    for (uint32_t function_id : g_state.avm1_call_stack)
+        collector.mark_function(function_id);
+    collector.mark_value(g_state.current_this);
+    collector.mark_value(g_state.selection_focus);
+    collector.mark_value(g_state.pending_exception);
+    if (this_value) collector.mark_value(*this_value);
+    if (arguments) {
+        for (const AVM1Value &argument : *arguments) collector.mark_value(argument);
+    }
+    if (shared_registers) {
+        for (const AVM1Value &value : *shared_registers) collector.mark_value(value);
+    }
+    for (const AVM1Value &listener : g_state.key_listeners) collector.mark_value(listener);
+    for (const AVM1Value &listener : g_state.mouse_listeners) collector.mark_value(listener);
+    for (const AVM1Value &listener : g_state.selection_listeners) collector.mark_value(listener);
+    for (const AVM1Timer &timer : g_state.timers) {
+        collector.mark_value(timer.target);
+        collector.mark_value(timer.function);
+        for (const AVM1Value &argument : timer.arguments) collector.mark_value(argument);
+    }
+    for (uint32_t object_id : g_state.shared_objects) collector.mark_object(object_id);
+    for (const auto &connection : g_state.local_connections)
+        collector.mark_object(connection.second);
+    for (size_t id = 0; id < g_state.avm1_movieclips.size(); ++id) {
+        if (id == 0 || !g_state.avm1_movieclips[id].removed)
+            collector.mark_clip((uint32_t)id);
+    }
+    for (const AVM1XMLNode &node : g_state.xml_nodes)
+        collector.mark_object(node.attributes_obj_id);
+    collector.drain();
+
+    for (size_t id = 0; id < g_state.avm1_objects.size(); ++id) {
+        AVM1Object &object = g_state.avm1_objects[id];
+        if (!object.allocated) continue;
+        if (!object.gc_marked) {
+            object = AVM1Object();
+            object.allocated = false;
+            g_state.avm1_free_object_ids.push_back((uint32_t)id);
+            --g_state.avm1_live_object_count;
+        } else {
+            object.gc_marked = false;
+        }
+    }
+
+    g_state.avm1_object_property_count = 0;
+    g_state.avm1_object_bytes = 0;
+    for (const AVM1Object &object : g_state.avm1_objects) {
+        if (!object.allocated) continue;
+        g_state.avm1_object_property_count += object.properties.size();
+        for (const auto &property : object.properties) {
+            g_state.avm1_object_bytes += avm1_property_bytes(property.first, property.second);
+        }
+    }
 }
 
 void avm1_erase_property(
@@ -3667,8 +3865,14 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
     if (kind == "Key") {
         if (method == "isDown") {
             const double code = args.empty() ? -1 : avm1_to_number(args[0]);
+            if (code >= 1 && code < 256) {
+                f3d_platform_learn_key((uint8_t)code);
+            }
             *result = avm1_boolean(code >= 0 && code < 256 && g_state.keys_down[(int)code]);
         } else if (method == "getCode") {
+            if (g_state.last_key_code) {
+                f3d_platform_learn_key(g_state.last_key_code);
+            }
             *result = avm1_number(g_state.last_key_code);
         } else if (method == "getAscii") {
             const int code = g_state.last_key_code;
@@ -6888,6 +7092,16 @@ int execute_avm1_action_script(
     std::vector<AVM1Value> *shared_registers = NULL,
     const std::vector<std::string> *shared_constants = NULL)
 {
+    if (g_state.avm1_execution_depth == 0 &&
+        (g_state.avm1_live_object_count >= kMaxAVM1Objects * 3 / 4 ||
+         g_state.avm1_object_property_count >= kMaxAVM1ObjectProperties * 3 / 4 ||
+         g_state.avm1_object_bytes >= kMaxAVM1ObjectBytes * 3 / 4)) {
+        avm1_collect_garbage(arguments, this_value, function, shared_registers);
+    }
+    ++g_state.avm1_execution_depth;
+    struct ExecutionGuard {
+        ~ExecutionGuard() { --g_state.avm1_execution_depth; }
+    } execution_guard;
     struct TraceGuard {
         bool active;
         size_t offset;
@@ -10557,6 +10771,11 @@ int dispatch_clip_events(uint32_t event_mask, const std::vector<uint16_t> *only_
             if (!event.executable || !(event.event_flags & event_mask)) continue;
             if ((event.event_flags & F3D_CLIP_EVENT_KEY_PRESS) &&
                 (!key_code || event.key_code != key_code)) continue;
+            if (key_code && (event.event_flags &
+                (F3D_CLIP_EVENT_KEY_DOWN | F3D_CLIP_EVENT_KEY_UP |
+                 F3D_CLIP_EVENT_KEY_PRESS))) {
+                f3d_platform_learn_key(key_code);
+            }
             if (hit && !save_pressed_contexts &&
                 std::find(hit_contexts.begin(), hit_contexts.end(), context_id) == hit_contexts.end())
                 hit_contexts.push_back(context_id);
@@ -10615,7 +10834,7 @@ extern "C" int f3d_load_ini(const char *path, F3DConfig *config)
     parsed.cursor_mode = F3D_CURSOR_TOUCH;
     const uint8_t default_key_codes[F3D_KEYMAP_COUNT] = {
         13, 27, 32, 8, 0, 0, 13, 16, 38, 40, 37, 39,
-        0, 0, 0, 0, 0, 0
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
     memcpy(parsed.key_codes, default_key_codes, sizeof(default_key_codes));
     snprintf(parsed.game_id, sizeof(parsed.game_id), "%s", "default");
@@ -10724,6 +10943,79 @@ extern "C" int f3d_load_ini(const char *path, F3DConfig *config)
         return -1;
     }
     fclose(file);
+    char user_ini_path[256];
+    const int user_ini_status =
+        f3d_platform_user_ini_path(&parsed, user_ini_path, sizeof(user_ini_path));
+    if (user_ini_status < 0) {
+        set_error("Impossible de déterminer le chemin du game.ini utilisateur");
+        return -1;
+    }
+    if (user_ini_status == 0) {
+        errno = 0;
+        FILE *user_ini = fopen(user_ini_path, "rb");
+        if (!user_ini && errno != ENOENT) {
+            set_error("Impossible de lire le game.ini utilisateur");
+            return -1;
+        }
+        if (user_ini) {
+            std::vector<char> user_buffer(64 * 1024);
+            setvbuf(user_ini, user_buffer.data(), _IOFBF, user_buffer.size());
+            char user_section[32] = {};
+            unsigned user_line_number = 0;
+            while (fgets(line, sizeof(line), user_ini)) {
+                ++user_line_number;
+                char *entry = trim(line);
+                if (!*entry || *entry == ';' || *entry == '#') continue;
+                const size_t length = strlen(entry);
+                if (entry[0] == '[' && length > 2 && entry[length - 1] == ']') {
+                    entry[length - 1] = '\0';
+                    snprintf(user_section, sizeof(user_section), "%s", trim(entry + 1));
+                    continue;
+                }
+                char *separator = strchr(entry, '=');
+                if (!separator) {
+                    fclose(user_ini);
+                    char message[128];
+                    snprintf(message, sizeof(message),
+                             "game.ini utilisateur : ligne %u invalide", user_line_number);
+                    set_error(message);
+                    return -1;
+                }
+                *separator = '\0';
+                char *key = trim(entry);
+                char *value = trim(separator + 1);
+                if (strcmp(user_section, "keys") == 0) {
+                    const int control = parse_key_map_control(key);
+                    uint8_t key_code = 0;
+                    if (control < 0 || !parse_flash_key_code(value, &key_code)) {
+                        fclose(user_ini);
+                        set_error("game.ini utilisateur : mappage de touche invalide");
+                        return -1;
+                    }
+                    parsed.key_codes[control] = key_code;
+                } else if (strcmp(user_section, "input") == 0 &&
+                           strcmp(key, "cursor") == 0) {
+                    if (strcmp(value, "touch") == 0) {
+                        parsed.cursor_mode = F3D_CURSOR_TOUCH;
+                    } else if (strcmp(value, "stick") == 0) {
+                        parsed.cursor_mode = F3D_CURSOR_STICK;
+                    } else if (strcmp(value, "dpad") == 0) {
+                        parsed.cursor_mode = F3D_CURSOR_DPAD;
+                    } else {
+                        fclose(user_ini);
+                        set_error("game.ini utilisateur : input.cursor invalide");
+                        return -1;
+                    }
+                }
+            }
+            if (ferror(user_ini)) {
+                fclose(user_ini);
+                set_error("Erreur de lecture du game.ini utilisateur");
+                return -1;
+            }
+            fclose(user_ini);
+        }
+    }
     *config = parsed;
     g_last_error[0] = '\0';
     return 0;
@@ -11515,6 +11807,9 @@ static int load_movie_impl(const char *path)
     g_state.current_frame = 0;
     g_state.avm1_variables.clear();
     g_state.avm1_objects.clear();
+    g_state.avm1_free_object_ids.clear();
+    g_state.avm1_live_object_count = 0;
+    g_state.avm1_execution_depth = 0;
     g_state.avm1_global_object_id = UINT32_MAX;
     g_state.avm1_functions.clear();
     g_state.avm1_closure_scope_references = 0;
@@ -11705,10 +12000,22 @@ extern "C" int f3d_save_read(
         set_error("Impossible de construire le chemin de sauvegarde");
         return -1;
     }
-    std::vector<char> io_buffer(256 * 1024);
-    FILE *file = open_required(path, "rb");
-    if (!file) {
+    char backup_path[520];
+    int backup_length = snprintf(backup_path, sizeof(backup_path), "%s.bak", path);
+    if (backup_length <= 0 || (size_t)backup_length >= sizeof(backup_path)) {
+        set_error("Chemin de sauvegarde trop long");
         return -1;
+    }
+    std::vector<char> io_buffer(256 * 1024);
+    errno = 0;
+    FILE *file = f3d_platform_open(path, "rb");
+    if (!file && errno == ENOENT) {
+        errno = 0;
+        file = f3d_platform_open(backup_path, "rb");
+    }
+    if (!file) {
+        file = open_required(path, "rb");
+        if (!file) return -1;
     }
     setvbuf(file, io_buffer.data(), _IOFBF, io_buffer.size());
     size_t read_count = fread(buffer, 1, capacity, file);
@@ -11740,8 +12047,24 @@ extern "C" int f3d_save_write(const char *key, const void *data, size_t size)
         set_error("Impossible de construire le chemin de sauvegarde");
         return -1;
     }
-    FILE *file = open_required(path, "wb");
+    char temporary_path[1024];
+    char backup_path[1024];
+    char backup_temporary_path[1024];
+    int temporary_length = snprintf(temporary_path, sizeof(temporary_path), "%s.tmp", path);
+    int backup_length = snprintf(backup_path, sizeof(backup_path), "%s.bak", path);
+    int backup_temporary_length = snprintf(
+        backup_temporary_path, sizeof(backup_temporary_path), "%s.bak.tmp", path);
+    if (temporary_length <= 0 || (size_t)temporary_length >= sizeof(temporary_path) ||
+        backup_length <= 0 || (size_t)backup_length >= sizeof(backup_path) ||
+        backup_temporary_length <= 0 ||
+        (size_t)backup_temporary_length >= sizeof(backup_temporary_path)) {
+        set_error("Chemin de sauvegarde trop long");
+        return -1;
+    }
+
+    FILE *file = fopen(temporary_path, "wb");
     if (!file) {
+        set_error("Impossible d'ouvrir le fichier temporaire de sauvegarde");
         return -1;
     }
     bool success = size == 0 || fwrite(data, 1, size, file) == size;
@@ -11749,7 +12072,51 @@ extern "C" int f3d_save_write(const char *key, const void *data, size_t size)
         success = false;
     }
     if (!success) {
+        remove(temporary_path);
         set_error("Erreur d'écriture de la sauvegarde");
+        return -1;
+    }
+
+    errno = 0;
+    FILE *original = fopen(path, "rb");
+    if (original) {
+        FILE *backup_temporary = fopen(backup_temporary_path, "wb");
+        if (!backup_temporary) {
+            fclose(original);
+            remove(temporary_path);
+            set_error("Impossible de créer la copie de secours");
+            return -1;
+        }
+        char buffer[8192];
+        bool backup_ok = true;
+        while (true) {
+            size_t bytes = fread(buffer, 1, sizeof(buffer), original);
+            if (bytes && fwrite(buffer, 1, bytes, backup_temporary) != bytes) {
+                backup_ok = false;
+                break;
+            }
+            if (bytes < sizeof(buffer)) {
+                if (ferror(original)) backup_ok = false;
+                break;
+            }
+        }
+        if (fclose(original) != 0) backup_ok = false;
+        if (fclose(backup_temporary) != 0) backup_ok = false;
+        if (!backup_ok ||
+            f3d_platform_replace_file(backup_temporary_path, backup_path) != 0) {
+            remove(backup_temporary_path);
+            remove(temporary_path);
+            set_error("Impossible de conserver la copie de secours");
+            return -1;
+        }
+    } else if (errno != ENOENT) {
+        remove(temporary_path);
+        set_error("Impossible de lire la sauvegarde existante");
+        return -1;
+    }
+    if (f3d_platform_replace_file(temporary_path, path) != 0) {
+        remove(temporary_path);
+        set_error("Impossible de remplacer la sauvegarde");
         return -1;
     }
     return 0;
@@ -11794,12 +12161,14 @@ int dispatch_input_listeners()
         g_state.keys_down[code] = input.key_down[code] != 0;
         if (input.key_released[code]) {
             g_state.last_key_code = (uint8_t)code;
+            if (!g_state.key_listeners.empty()) f3d_platform_learn_key((uint8_t)code);
             if (!avm1_broadcast(g_state.key_listeners, "onKeyUp", {})) return -1;
         }
     }
     for (unsigned code = 1; code < 256; ++code) {
         if (input.key_pressed[code]) {
             g_state.last_key_code = (uint8_t)code;
+            if (!g_state.key_listeners.empty()) f3d_platform_learn_key((uint8_t)code);
             if (!avm1_broadcast(g_state.key_listeners, "onKeyDown", {})) return -1;
         }
     }
@@ -12864,6 +13233,7 @@ static int run_impl(void)
 
         const F3DFrame &frame = g_state.frames[g_state.current_frame];
         f3d_platform_begin_frame(frame.background_color);
+        auto render_scene = [&]() {
         if (g_state.has_v14_tree) {
             v14_render_tree();
         } else {
@@ -13295,6 +13665,11 @@ static int run_impl(void)
                 self(self, child_id);
         };
         draw_dynamic_tree(draw_dynamic_tree, 0);
+        }
+        };
+        render_scene();
+        if (f3d_platform_begin_zoom_pass(frame.background_color)) {
+            render_scene();
         }
         f3d_platform_end_frame();
         f3d_platform_sleep(1);

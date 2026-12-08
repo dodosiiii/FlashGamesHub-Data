@@ -3,6 +3,9 @@
 
 #include "flash3ds.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdint.h>
 #include <stdio.h>
 #include <string>
@@ -151,6 +154,37 @@ struct F3DTextDraw {
     const char *text;
 };
 
+inline float f3d_fit_text_scale(float current_scale, float min_screen_px,
+                                float screen_scale, float reference_px,
+                                float width_at_unit_scale,
+                                float height_at_unit_scale,
+                                float available_width, float available_height)
+{
+    if (!std::isfinite(current_scale) || current_scale <= 0.0f ||
+        !std::isfinite(min_screen_px) || min_screen_px <= 0.0f ||
+        !std::isfinite(screen_scale) || screen_scale <= 0.0f ||
+        !std::isfinite(reference_px) || reference_px <= 0.0f ||
+        !std::isfinite(available_width) || available_width <= 0.0f ||
+        !std::isfinite(available_height) || available_height <= 0.0f) {
+        return current_scale;
+    }
+
+    float max_fit_scale = std::numeric_limits<float>::max();
+    if (std::isfinite(width_at_unit_scale) && width_at_unit_scale > 0.0f) {
+        max_fit_scale = std::min(max_fit_scale,
+                                 available_width / width_at_unit_scale);
+    }
+    if (std::isfinite(height_at_unit_scale) && height_at_unit_scale > 0.0f) {
+        max_fit_scale = std::min(max_fit_scale,
+                                 available_height / height_at_unit_scale);
+    }
+    if (max_fit_scale == std::numeric_limits<float>::max()) return current_scale;
+
+    const float minimum_scale = min_screen_px / (screen_scale * reference_px);
+    return std::max(0.01f, std::min(std::max(current_scale, minimum_scale),
+                                    max_fit_scale));
+}
+
 struct F3DMatrix2D {
     float a;
     float b;
@@ -248,18 +282,37 @@ inline bool f3d_pointer_released(bool was_down, const F3DPlatformInput &input)
     return !input.pointer_down && (was_down || input.pointer_pressed);
 }
 
+inline int f3d_map_touch_coordinate(int touch_coordinate, int touch_extent,
+                                    int target_extent, float view_offset,
+                                    float view_scale, int stage_extent)
+{
+    if (touch_extent <= 0 || target_extent <= 0 || stage_extent <= 0 ||
+        !std::isfinite(view_scale) || view_scale <= 0.0f) {
+        return 0;
+    }
+    const float target_coordinate =
+        (float)touch_coordinate * (float)target_extent / (float)touch_extent;
+    const int stage_coordinate =
+        (int)std::floor((target_coordinate - view_offset) / view_scale);
+    return std::max(0, std::min(stage_extent - 1, stage_coordinate));
+}
+
 FILE *f3d_platform_open(const char *path, const char *mode);
 int f3d_platform_save_path(const F3DConfig *config, const char *key, char *out, size_t capacity);
+int f3d_platform_replace_file(const char *source, const char *destination);
+int f3d_platform_user_ini_path(const F3DConfig *config, char *out, size_t capacity);
 int f3d_platform_init(const F3DConfig *config);
 void f3d_platform_set_stage_size(int width, int height);
 void f3d_platform_shutdown(void);
 uint32_t f3d_platform_milliseconds(void);
 void f3d_platform_sleep(uint32_t milliseconds);
 void f3d_platform_poll(F3DPlatformInput *input);
+void f3d_platform_learn_key(uint8_t code);
 int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
                             bool multiline, bool password);
 void f3d_platform_set_hand_cursor(bool enabled);
 void f3d_platform_begin_frame(uint32_t background_color);
+bool f3d_platform_begin_zoom_pass(uint32_t background_color);
 void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
                                 int32_t width, int32_t height);
 // loops : 1 = une lecture, 2..65534 = répétitions, 65535 = en boucle infinie.
