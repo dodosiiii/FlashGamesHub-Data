@@ -1,13 +1,19 @@
+import json
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.analyze_controls import (
+    _flash_key_code,
     _keys_from_labels,
     _merge_ini_recommendation,
+    _recommendation,
     analyze_swf,
+    main,
 )
 
 
@@ -110,6 +116,70 @@ class ControlAnalysisTests(unittest.TestCase):
         ])
 
         self.assertEqual(keys, {"LEFT", "RIGHT", "SPACE"})
+
+    def test_maps_arrow_and_wasd_sets_to_separate_controls(self):
+        recommendation = _recommendation(
+            {"UP", "DOWN", "LEFT", "RIGHT", "W", "A", "S", "D", "SPACE"},
+            set(),
+            [],
+            False,
+            0,
+        )
+
+        self.assertEqual(recommendation["keys"]["DPAD_UP"], "UP")
+        self.assertEqual(recommendation["keys"]["CIRCLE_UP"], "W")
+        self.assertEqual(recommendation["keys"]["A"], "SPACE")
+        self.assertEqual(recommendation["action_key_codes"][0], 32)
+
+    def test_pause_keys_and_overflow_are_not_assigned_as_actions(self):
+        recommendation = _recommendation(
+            {"ESCAPE", "P", "ENTER", "SPACE", "Z", "X", "C", "V", "B", "Q",
+             "R", "T", "U", "I", "O"},
+            set(),
+            [],
+            False,
+            0,
+        )
+
+        self.assertEqual(recommendation["keys"]["START"], "ESCAPE")
+        self.assertEqual(recommendation["keys"]["SELECT"], "P")
+        self.assertNotEqual(recommendation["keys"].get("A"), "ENTER")
+        self.assertIn("ENTER", recommendation["unmapped_keys"])
+        self.assertTrue(recommendation["unmapped_key_codes"])
+        self.assertEqual(_flash_key_code("SPACE"), 32)
+        self.assertEqual(_flash_key_code("Q"), ord("Q"))
+
+    def test_detects_non_default_script_letters_and_exports_their_codes(self):
+        report = analyze_swf(
+            make_swf(push_strings("Key", "isDown", "Q"), False),
+            "sample",
+            "sample.swf",
+        )
+
+        self.assertEqual(report["observed"]["detected_keys"], ["Q"])
+        self.assertEqual(report["observed"]["detected_key_codes"], [ord("Q")])
+
+    def test_apply_writes_report_to_game_and_romfs_and_merges_both_configs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            game = root / "games" / "demo"
+            romfs = game / "romfs"
+            romfs.mkdir(parents=True)
+            (game / "game.ini").write_text("[game]\nid=demo\n", encoding="utf-8")
+            (romfs / "game.ini").write_text("[input]\ncursor=stick\n", encoding="utf-8")
+            swf = root / "demo.swf"
+            swf.write_bytes(make_swf(push_strings("Key", "isDown", "Q"), False))
+
+            with mock.patch("tools.analyze_controls.ROOT", root), mock.patch.object(
+                sys, "argv", ["analyze_controls.py", "demo", str(swf), "--apply"]
+            ):
+                self.assertEqual(main(), 0)
+
+            for path in (game / "game.ini", romfs / "game.ini"):
+                self.assertIn("L=q", path.read_text(encoding="utf-8"))
+            for path in (game / "controls.json", romfs / "controls.json"):
+                report = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(report["observed"]["detected_key_codes"], [ord("Q")])
 
 
 if __name__ == "__main__":

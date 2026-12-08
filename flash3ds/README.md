@@ -33,7 +33,7 @@ The checked-in `games/test-rectangle/` project is a generated smoke-test movie:
 run `make host GAME=test-rectangle` to verify the desktop player. In stick mode,
 use the arrow keys to move the cursor and `Z` to click; `X`, `C`, `V`, Enter and
 Shift map to B, X, Y, Start and Select. Mouse input is also available.
-The `swf10` profile uses stick mode so its on-screen pointer and editable name
+The `10` profile uses stick mode so its crosshair pointer and editable name
 field can be selected while the game stays visible on the top screen; on 3DS,
 move with the Circle Pad and press A to click. The virtual keyboard opens after
 selecting the name field.
@@ -67,10 +67,14 @@ place its `TTF` or `OTF` file in `games/<game>/romfs/fonts/`; the filename can
 differ from the family name because Flash3DS reads the font's internal family
 metadata. On Windows, the converter and host can also use matching installed
 system families. Provide one source file per family:
-`make 3dsx GAME=<game>` compiles bundled fonts to family-named BCFNT files for
-the 3DS export; Windows system fonts are not copied automatically, so bundle
-the source font when the 3DS game needs it. If the requested family is neither
-installed nor bundled, rendering falls back to another available font.
+`make 3dsx GAME=<game>` compiles bundled and extracted TTF/OTF fonts to
+family-named BCFNT files for the 3DS export; Windows system fonts are not copied
+automatically, so bundle the source font when the 3DS game needs it. If the
+requested family is neither installed nor bundled, rendering falls back to
+another available font.
+On 3DS, editable text is enlarged toward a 9-pixel screen height when its
+existing text field has room; wrapped text keeps its original sizing to preserve
+line layout, and drawing remains clipped to the field.
 The host can also load the shared, private font pack in `assets/fonts/` without
 installing any fonts in Windows. Its alias table applies the substitutions
 listed in the supplied pack notes, plus approximate replacements for Verdana,
@@ -93,28 +97,50 @@ during conversion and written as bitmap assets alongside the generated
 `timeline.bin`.
 
 `make convert` also scans SWF button tags, static text, keyboard scripts and
-pointer events. It writes `games/<game>/controls-report.json` with a proposed
-touch/stick mode, detected keys and a `[keys]` INI snippet. Review the report
-and, once satisfied, rerun with `APPLY=1` (or use
-`make analyze-controls GAME=demo SWF="path/to/game.swf" APPLY=1`) to merge the
-proposal into `game.ini` and `romfs/game.ini`. The runtime
+pointer events. It writes `games/<game>/controls.json` and copies the report
+into the ROMFS, then merges the recommended input mapping into
+`game.ini` and `romfs/game.ini`. Use
+`make analyze-controls GAME=demo SWF="path/to/game.swf"` to review a report
+without applying it, or add `APPLY=1` to merge the recommendation. The runtime
 accepts mappings such as `A=space`, `DPAD_LEFT=a`, `START=enter`, and `B=escape`.
-`[keys]` also accepts `ZL`, `ZR`, and `CSTICK_UP/DOWN/LEFT/RIGHT`. The Windows
-host maps Z/X/C/V, Q/E, Enter/Shift and the arrow keys to the same configured
-controls as the 3DS; 1/3 and I/K/J/L stand in for ZL/ZR and the C-stick.
+`[keys]` also accepts `CIRCLE_UP/DOWN/LEFT/RIGHT`, `ZL`, `ZR`, and
+`CSTICK_UP/DOWN/LEFT/RIGHT`. The Windows host maps Z/X/C/V, Q/E, Enter/Shift
+and the arrow keys to the same configured controls as the 3DS; 1/3 and I/K/J/L
+stand in for ZL/ZR and the C-stick.
 Simultaneously held keys and multiple press/release events are preserved.
 Static analysis cannot see text baked into images or guarantee that a suggested
-key has the expected in-game action, so verify each proposed layout in the host.
+key has the expected in-game action, so verify each proposed layout in the game.
 To scan a directory of source movies in one pass, use
 `make analyze-all-controls SWF_DIR="../game swf"`. It creates one JSON report
 per SWF and an `index.json` summary in `controls-reports/`; duplicate-numbered
 files such as `3 (1).swf` are named `3-1.json`.
+On 3DS, the lower screen shows the active mapping and touch buttons for
+unmapped controls; tap its header to edit mappings. Press SELECT for the debug
+panel. Runtime-observed key codes are learned in `learned_keys.json` under
+`sdmc:/3ds/flash3ds/<game>/`, and any manual mapping is saved in that same
+directory's `game.ini`, which overrides the read-only ROMFS configuration.
+ZL/ZR and C-stick mappings use physical inputs only on New 3DS; other models
+expose those keys as touch buttons.
+When the game is on the upper screen, tap ZOOM at the right of the lower-screen
+header for a 1.6x view of the same scene. Tap the zoom header to return; hold L
+and move the Circle Pad to pan. This does not move or resize game elements.
+The magnifier is unavailable when the game itself uses the lower screen.
+Detailed diagnostics are hidden until SELECT is pressed.
+
+Texture conversion uses ETC1 by default. To keep selected sharp-edged images
+uncompressed, create `romfs/rgba8-textures.txt` with one PNG/JPG path per line,
+relative to `romfs` (for example `images/menu.png`). Those files use RGBA8 and
+consume substantially more memory; add only textures that need it. Editing or
+removing the manifest triggers reconversion on the next build.
 
 ## Runtime API
 
 `runtime/include/flash3ds.h` exposes config loading, initialization, movie
 loading, hooks, timeline controls, input queries, and save read/write. Game
-specific behavior can be added in `hooks.cpp`.
+specific behavior can be added in `hooks.cpp`. Save writes are staged through
+a temporary file; replacing an existing save keeps its previous contents in a
+sibling `.bak` file. If the primary save is missing, reads fall back to that
+backup.
 
 The runtime currently supports:
 
@@ -266,8 +292,9 @@ The runtime currently supports:
 - `DefineEditText` fields preserve their SWF font family, fractional font size,
   bounds, paragraph leading and AVM1 variable names. Variable-bound fields read
   and update their AVM1 variables, and empty fields remain available for runtime
-  text updates. Optional matching TTF/OTF files support non-installed families;
-  embedded SWF font outlines and advanced HTML styling are not supported.
+  text updates. Supported `DefineFont2`/`DefineFont3` outlines are exported as
+  TTFs and compiled to BCFNT for 3DS; other embedded-font tags, missing glyphs
+  and advanced HTML styling can still fall back or be approximated.
 - `DefineText`/`DefineText2` glyph codes are resolved through `DefineFont2`/
   `DefineFont3` code tables and rasterized into texture assets with a system font.
   Embedded glyph outlines, per-glyph positioning, and exact font metrics are

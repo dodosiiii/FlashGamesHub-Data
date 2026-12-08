@@ -3,7 +3,9 @@
 #include <3ds.h>
 #include <citro2d.h>
 
+#include <algorithm>
 #include <math.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +19,9 @@
 namespace {
 const int kAudioChannelCount = 24;
 const size_t kMaxSoundDataBytes = 8 * 1024 * 1024;
+const float kMinReadableTextPixels = 9.0f;
+const int kZoomHeaderHeight = 18;
+const float kZoomFactor = 1.6f;
 bool g_is_new_3ds = false;
 size_t g_max_parsed_text_cache_entries = 512;
 size_t g_bitmap_cache_limit = 12 * 1024 * 1024;
@@ -38,6 +43,7 @@ struct CachedParsedText {
 };
 
 C3D_RenderTarget *g_target = NULL;
+C3D_RenderTarget *g_hud_target = NULL;
 F3DConfig g_config = {};
 bool g_graphics_ready = false;
 bool g_romfs_ready = false;
@@ -54,18 +60,47 @@ std::map<std::string, std::string> g_font_aliases;
 bool g_font_aliases_loaded = false;
 uint8_t g_master_volume = 100;
 bool g_remap_open = false;
-bool g_remap_chord_was_down = false;
 size_t g_remap_selection = 0;
 u32 g_last_held_keys = 0;
+u32 g_last_circle_mask = 0;
 uint8_t g_default_key_codes[F3D_KEYMAP_COUNT] = {};
+bool g_learned_keys[256] = {};
+uint32_t g_learned_key_uses[256] = {};
+bool g_learned_keys_dirty = false;
+bool g_manual_keymap = false;
+uint64_t g_last_learned_save_ms = 0;
+bool g_detected_keys[256] = {};
+uint8_t g_static_action_key_codes[256] = {};
+size_t g_static_action_key_count = 0;
+uint8_t g_virtual_key_codes[256] = {};
+size_t g_virtual_key_count = 0;
+uint8_t g_virtual_previous_codes[6] = {};
+size_t g_virtual_key_page = 0;
+uint64_t g_fps_window_start_ms = 0;
+uint32_t g_fps_frame_count = 0;
+uint32_t g_current_fps = 0;
+uint64_t g_last_frame_start_ms = 0;
+uint32_t g_frame_duration_ms = 0;
+bool g_debug_overlay = false;
+uint8_t g_last_key_code = 0;
+uint32_t g_frame_clip_count = 0;
+// DIAG temporaire : compteurs de dessin de la frame courante.
+uint32_t g_diag_bitmaps = 0, g_diag_rects = 0, g_diag_texts = 0;
+int32_t g_diag_x = 0, g_diag_y = 0, g_diag_w = 0, g_diag_h = 0, g_diag_alpha = 0;
 AudioVoice g_audio_voices[kAudioChannelCount] = {};
 int g_pointer_x = 200;
 int g_pointer_y = 120;
 int g_stage_width = 400;
 int g_stage_height = 240;
 float g_view_scale = 1.0f;
+float g_fit_view_scale = 1.0f;
 float g_view_offset_x = 0.0f;
 float g_view_offset_y = 0.0f;
+float g_zoom_camera_x = 0.0f;
+float g_zoom_camera_y = 0.0f;
+int g_pass_width = 400;
+bool g_zoom_active = false;
+bool g_zoom_pass_rendered = false;
 bool g_touch_was_down = false;
 bool g_clip_enabled = false;
 int32_t g_clip_x = 0;
@@ -97,9 +132,27 @@ void update_view_transform()
     const float screen_width = g_config.use_bottom_screen ? 320.0f : 400.0f;
     const float stage_width = (float)std::max(1, g_stage_width);
     const float stage_height = (float)std::max(1, g_stage_height);
-    g_view_scale = std::min(screen_width / stage_width, 240.0f / stage_height);
-    g_view_offset_x = (screen_width - stage_width * g_view_scale) * 0.5f;
-    g_view_offset_y = (240.0f - stage_height * g_view_scale) * 0.5f;
+    g_fit_view_scale = std::min(screen_width / stage_width, 240.0f / stage_height);
+    g_view_scale = g_fit_view_scale;
+    g_view_offset_x = (screen_width - stage_width * g_fit_view_scale) * 0.5f;
+    g_view_offset_y = (240.0f - stage_height * g_fit_view_scale) * 0.5f;
+}
+
+float zoom_view_scale()
+{
+    return std::max(0.01f, g_fit_view_scale * kZoomFactor);
+}
+
+void clamp_zoom_camera()
+{
+    const float scale = zoom_view_scale();
+    const float visible_width = 320.0f / scale;
+    const float visible_height =
+        (240.0f - (float)kZoomHeaderHeight) / scale;
+    g_zoom_camera_x = std::max(0.0f, std::min(
+        g_zoom_camera_x, (float)g_stage_width - visible_width));
+    g_zoom_camera_y = std::max(0.0f, std::min(
+        g_zoom_camera_y, (float)g_stage_height - visible_height));
 }
 
 void free_deferred_sheets()
@@ -244,7 +297,7 @@ void load_font_aliases()
     fclose(file);
 }
 
-C2D_Font load_font_stem(const std::string &stem)
+C2D_Font load_font_stem(const std::string &stem, const std::string &requested_face)
 {
     std::map<std::string, C2D_Font>::const_iterator cached = g_custom_fonts.find(stem);
     if (cached != g_custom_fonts.end()) return cached->second;
@@ -252,10 +305,13 @@ C2D_Font load_font_stem(const std::string &stem)
     char path[256];
     const int written = snprintf(path, sizeof(path), "romfs:/fonts/%s.bcfnt", stem.c_str());
     if (written <= 0 || (size_t)written >= sizeof(path)) {
-        fprintf(stderr, "Flash3DS: chemin de police personnalisee trop long\n");
+        fprintf(stderr, "Flash3DS: police demandee=\"%s\" chemin essaye trop long\n",
+                requested_face.c_str());
         return NULL;
     }
     C2D_Font font = C2D_FontLoad(path);
+    fprintf(stderr, "Flash3DS: police demandee=\"%s\" chemin essaye=\"%s\" resultat=%s\n",
+            requested_face.c_str(), path, font ? "chargee" : "absente");
     g_custom_fonts[stem] = font;
     if (font) C2D_FontSetFilter(font, g_texture_filter, g_texture_filter);
     return font;
@@ -264,6 +320,7 @@ C2D_Font load_font_stem(const std::string &stem)
 C2D_Font font_for_face(const char *font_face)
 {
     const std::string face = font_face ? font_face : "Arial";
+    fprintf(stderr, "Flash3DS: police demandee=\"%s\"\n", face.c_str());
     const std::string stem = safe_font_stem(face.c_str());
     if (stem.empty()) return g_system_font;
     std::map<std::string, C2D_Font>::const_iterator cached = g_custom_fonts.find(stem);
@@ -271,7 +328,7 @@ C2D_Font font_for_face(const char *font_face)
         return cached->second ? cached->second : g_system_font;
     }
 
-    C2D_Font font = load_font_stem(stem);
+    C2D_Font font = load_font_stem(stem, face);
     if (font) return font;
 
     load_font_aliases();
@@ -280,14 +337,14 @@ C2D_Font font_for_face(const char *font_face)
     if (alias != g_font_aliases.end()) {
         const std::string alias_stem = safe_font_stem(alias->second.c_str());
         if (alias_stem != stem) {
-            font = load_font_stem(alias_stem);
+            font = load_font_stem(alias_stem, face);
             if (font) {
                 g_custom_fonts[stem] = font;
                 return font;
             }
         }
     }
-    fprintf(stderr, "Flash3DS: police personnalisee absente ou illisible: %s\n",
+    fprintf(stderr, "Flash3DS: police demandee=\"%s\" resultat=police_systeme\n",
             face.c_str());
     return g_system_font;
 }
@@ -341,7 +398,9 @@ const char *keymap_slot_name(size_t slot)
 {
     static const char *const names[F3D_KEYMAP_COUNT] = {
         "A", "B", "X", "Y", "L", "R", "START", "SELECT",
-        "UP", "DOWN", "LEFT", "RIGHT", "ZL", "ZR",
+        "DPAD-UP", "DPAD-DOWN", "DPAD-LEFT", "DPAD-RIGHT",
+        "CIRCLE-UP", "CIRCLE-DOWN", "CIRCLE-LEFT", "CIRCLE-RIGHT",
+        "ZL", "ZR",
         "C-UP", "C-DOWN", "C-LEFT", "C-RIGHT"
     };
     return slot < F3D_KEYMAP_COUNT ? names[slot] : "?";
@@ -377,11 +436,284 @@ const char *flash_key_name(uint8_t code)
 void persist_keymap(void)
 {
     char path[256];
-    if (f3d_platform_save_path(&g_config, "keymap", path, sizeof(path)) != 0) return;
+    if (f3d_platform_save_path(&g_config, "keymap", path, sizeof(path)) == 0) {
+        FILE *legacy = fopen(path, "wb");
+        if (legacy) {
+            fwrite(g_config.key_codes, 1, F3D_KEYMAP_COUNT, legacy);
+            fclose(legacy);
+        }
+    }
+
+    static const char *const names[F3D_KEYMAP_COUNT] = {
+        "A", "B", "X", "Y", "L", "R", "START", "SELECT",
+        "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT",
+        "CIRCLE_UP", "CIRCLE_DOWN", "CIRCLE_LEFT", "CIRCLE_RIGHT",
+        "ZL", "ZR", "CSTICK_UP", "CSTICK_DOWN", "CSTICK_LEFT", "CSTICK_RIGHT"
+    };
+    char ini_path[256];
+    if (f3d_platform_user_ini_path(&g_config, ini_path, sizeof(ini_path)) != 0) {
+        fprintf(stderr, "Flash3DS: impossible de créer le chemin du game.ini utilisateur\n");
+        return;
+    }
+    std::string preserved;
+    FILE *existing = fopen(ini_path, "rb");
+    if (existing) {
+        char line[256];
+        bool in_keys = false;
+        while (fgets(line, sizeof(line), existing)) {
+            char *header = line;
+            while (isspace((unsigned char)*header)) ++header;
+            if (*header == '[') {
+                char *end = strchr(header, ']');
+                if (end) {
+                    const size_t section_length = (size_t)(end - header - 1);
+                    in_keys = section_length == 4 &&
+                        memcmp(header + 1, "keys", 4) == 0;
+                }
+            }
+            if (!in_keys) preserved += line;
+        }
+        if (ferror(existing)) {
+            fclose(existing);
+            fprintf(stderr, "Flash3DS: erreur de lecture de %s\n", ini_path);
+            return;
+        }
+        fclose(existing);
+    }
+    FILE *file = fopen(ini_path, "wb");
+    if (!file) {
+        fprintf(stderr, "Flash3DS: impossible d'écrire %s\n", ini_path);
+        return;
+    }
+    bool ok = preserved.empty() ||
+        fwrite(preserved.data(), 1, preserved.size(), file) == preserved.size();
+    if (ok && !preserved.empty() && preserved.back() != '\n')
+        ok = fputc('\n', file) != EOF;
+    if (ok) ok = fprintf(file, "[keys]\n") > 0;
+    for (size_t i = 0; ok && i < F3D_KEYMAP_COUNT; ++i) {
+        const uint8_t code = g_config.key_codes[i];
+        char value[2] = {};
+        const char *key_name = flash_key_name(code);
+        if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
+            value[0] = (char)code;
+            key_name = value;
+        } else if (code == 0) {
+            key_name = "none";
+        } else if (code == 8) {
+            key_name = "backspace";
+        } else if (code == 9) {
+            key_name = "tab";
+        } else if (code == 13) {
+            key_name = "enter";
+        } else if (code == 16) {
+            key_name = "shift";
+        } else if (code == 17) {
+            key_name = "control";
+        } else if (code == 27) {
+            key_name = "escape";
+        } else if (code == 32) {
+            key_name = "space";
+        } else if (code == 37) {
+            key_name = "left";
+        } else if (code == 38) {
+            key_name = "up";
+        } else if (code == 39) {
+            key_name = "right";
+        } else if (code == 40) {
+            key_name = "down";
+        }
+        ok = fprintf(file, "%s=%s\n", names[i], key_name) > 0;
+    }
+    if (fclose(file) != 0) ok = false;
+    if (!ok) fprintf(stderr, "Flash3DS: erreur d'écriture de %s\n", ini_path);
+}
+
+void persist_learned_keys(void)
+{
+    if (!g_learned_keys_dirty) return;
+    char path[256];
+    if (f3d_platform_save_path(&g_config, "learned_keys.json", path, sizeof(path)) != 0) {
+        fprintf(stderr, "Flash3DS: chemin de learned_keys.json invalide\n");
+        return;
+    }
     FILE *file = fopen(path, "wb");
+    if (!file) {
+        fprintf(stderr, "Flash3DS: impossible d'écrire %s\n", path);
+        return;
+    }
+    bool ok = fprintf(file, "{\n  \"schema_version\": 1,\n  \"keys\": [\n") > 0;
+    bool first = true;
+    for (unsigned code = 1; ok && code < 256; ++code) {
+        if (!g_learned_keys[code]) continue;
+        ok = fprintf(file, "%s    {\"code\": %u, \"uses\": %lu}",
+                     first ? "" : ",\n", code,
+                     (unsigned long)g_learned_key_uses[code]) > 0;
+        first = false;
+    }
+    if (ok) ok = fprintf(file, "\n  ]\n}\n") > 0;
+    if (fclose(file) != 0) ok = false;
+    if (!ok) {
+        fprintf(stderr, "Flash3DS: erreur d'écriture de %s\n", path);
+        return;
+    }
+    g_learned_keys_dirty = false;
+    g_last_learned_save_ms = osGetTime();
+}
+
+bool keymap_slot_available(size_t slot)
+{
+    return slot < F3D_KEYMAP_ZL || g_is_new_3ds;
+}
+
+void rebuild_virtual_keys(void)
+{
+    bool assigned[256] = {};
+    for (size_t slot = 0; slot < F3D_KEYMAP_COUNT; ++slot) {
+        const uint8_t code = g_config.key_codes[slot];
+        if (code) g_detected_keys[code] = true;
+        if (code && keymap_slot_available(slot)) assigned[code] = true;
+    }
+    g_virtual_key_count = 0;
+    for (unsigned code = 1; code < 256; ++code) {
+        if (g_detected_keys[code] && !assigned[code]) {
+            g_virtual_key_codes[g_virtual_key_count++] = (uint8_t)code;
+        }
+    }
+    if (g_virtual_key_page * 6 >= g_virtual_key_count) g_virtual_key_page = 0;
+}
+
+void load_static_key_codes(const char *property, bool mark_detected)
+{
+    FILE *file = f3d_platform_open("romfs:/controls.json", "rb");
     if (!file) return;
-    fwrite(g_config.key_codes, 1, F3D_KEYMAP_COUNT, file);
+    char line[2048];
+    bool reading_codes = false;
+    while (fgets(line, sizeof(line), file)) {
+        if (!reading_codes) {
+            char property_name[64];
+            snprintf(property_name, sizeof(property_name), "\"%s\"", property);
+            char *array = strstr(line, property_name);
+            if (!array) continue;
+            array = strchr(array, '[');
+            if (!array) continue;
+            reading_codes = true;
+            line[sizeof(line) - 1] = '\0';
+            char *cursor = array + 1;
+            while (*cursor && *cursor != ']') {
+                if (*cursor == ',' || isspace((unsigned char)*cursor)) {
+                    ++cursor;
+                    continue;
+                }
+                char *end = NULL;
+                long code = strtol(cursor, &end, 10);
+                if (end == cursor) break;
+                if (code > 0 && code < 256) {
+                    if (mark_detected) g_detected_keys[code] = true;
+                    else if (g_static_action_key_count < 256) {
+                        g_static_action_key_codes[g_static_action_key_count++] =
+                            (uint8_t)code;
+                    }
+                }
+                cursor = end;
+            }
+            if (strchr(array, ']')) break;
+        } else {
+            char *cursor = line;
+            while (*cursor && *cursor != ']') {
+                if (*cursor == ',' || isspace((unsigned char)*cursor)) {
+                    ++cursor;
+                    continue;
+                }
+                char *end = NULL;
+                long code = strtol(cursor, &end, 10);
+                if (end == cursor) break;
+                if (code > 0 && code < 256) {
+                    if (mark_detected) g_detected_keys[code] = true;
+                    else if (g_static_action_key_count < 256) {
+                        g_static_action_key_codes[g_static_action_key_count++] =
+                            (uint8_t)code;
+                    }
+                }
+                cursor = end;
+            }
+            if (strchr(line, ']')) break;
+        }
+    }
     fclose(file);
+}
+
+void load_static_detected_keys(void)
+{
+    g_static_action_key_count = 0;
+    load_static_key_codes("detected_key_codes", true);
+    load_static_key_codes("action_key_codes", false);
+}
+
+void apply_learned_action_priority(void)
+{
+    if (g_static_action_key_count == 0) return;
+    std::vector<uint8_t> action_codes(
+        g_static_action_key_codes,
+        g_static_action_key_codes + g_static_action_key_count);
+    std::stable_sort(action_codes.begin(), action_codes.end(),
+        [](uint8_t left, uint8_t right) {
+            return g_learned_key_uses[left] > g_learned_key_uses[right];
+        });
+    const size_t action_slots[] = {
+        F3D_KEYMAP_A, F3D_KEYMAP_B, F3D_KEYMAP_X, F3D_KEYMAP_Y
+    };
+    const size_t mapped = std::min(action_codes.size(),
+                                   sizeof(action_slots) / sizeof(action_slots[0]));
+    for (size_t i = 0; i < mapped; ++i) {
+        g_config.key_codes[action_slots[i]] = action_codes[i];
+    }
+}
+
+void load_learned_keys(void)
+{
+    char path[256];
+    if (f3d_platform_save_path(&g_config, "learned_keys.json", path, sizeof(path)) != 0)
+        return;
+    FILE *file = fopen(path, "rb");
+    if (!file) return;
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        char *code_field = strstr(line, "\"code\"");
+        if (!code_field) continue;
+        code_field = strchr(code_field, ':');
+        if (!code_field) continue;
+        char *end = NULL;
+        long code = strtol(code_field + 1, &end, 10);
+        if (end == code_field + 1 || code <= 0 || code >= 256) continue;
+        g_learned_keys[code] = true;
+        g_detected_keys[code] = true;
+        char *uses_field = strstr(end, "\"uses\"");
+        if (uses_field && (uses_field = strchr(uses_field, ':')) != NULL) {
+            unsigned long uses = strtoul(uses_field + 1, NULL, 10);
+            g_learned_key_uses[code] = uses > UINT32_MAX
+                ? UINT32_MAX : (uint32_t)uses;
+        }
+    }
+    fclose(file);
+}
+
+void map_learned_key(uint8_t code)
+{
+    for (size_t slot = 0; slot < F3D_KEYMAP_COUNT; ++slot) {
+        if (g_config.key_codes[slot] == code) return;
+    }
+    const size_t candidates[] = {
+        F3D_KEYMAP_L, F3D_KEYMAP_R, F3D_KEYMAP_ZL, F3D_KEYMAP_ZR,
+        F3D_KEYMAP_CSTICK_UP, F3D_KEYMAP_CSTICK_DOWN,
+        F3D_KEYMAP_CSTICK_LEFT, F3D_KEYMAP_CSTICK_RIGHT
+    };
+    for (size_t slot : candidates) {
+        if (keymap_slot_available(slot) && g_config.key_codes[slot] == 0) {
+            g_config.key_codes[slot] = code;
+            rebuild_virtual_keys();
+            return;
+        }
+    }
 }
 
 uint8_t bitmap_glyph_column(char character, int column)
@@ -468,33 +800,167 @@ void draw_bitmap_text(const char *text, float x, float y, uint32_t color)
     }
 }
 
-void draw_keymap_overlay(void)
+void draw_flash_key_label(uint8_t code, float x, float y, uint32_t color)
 {
-    if (!g_remap_open || !g_graphics_ready) return;
-    C2D_DrawRectSolid(24.0f, 12.0f, 0.85f, 352.0f, 216.0f,
-                      C2D_Color32(12, 16, 28, 245));
-    draw_bitmap_text("FLASH3DS CONTROLS", 38.0f, 20.0f, C2D_Color32(255, 230, 120, 255));
-    char row[96];
-    for (size_t i = 0; i < F3D_KEYMAP_COUNT; ++i) {
-        char key_label[2] = {};
-        const uint8_t code = g_config.key_codes[i];
-        const char *mapped = flash_key_name(code);
-        if (code >= 33 && code <= 126) {
-            key_label[0] = (char)code;
-            mapped = key_label;
-        }
-        const size_t row_index = i % 9;
-        const float x = i < 9 ? 38.0f : 202.0f;
-        snprintf(row, sizeof(row), "%c %-8s>%s",
-                 i == g_remap_selection ? '>' : ' ', keymap_slot_name(i), mapped);
-        draw_bitmap_text(row, x, 38.0f + 16.0f * (float)row_index,
-                         i == g_remap_selection ? C2D_Color32(120, 220, 255, 255)
-                                                : C2D_Color32(240, 240, 240, 255));
+    char label[32];
+    if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
+        snprintf(label, sizeof(label), "%c", toupper(code));
+    } else {
+        const char *name = code == 0 ? "---" : flash_key_name(code);
+        snprintf(label, sizeof(label), "%s", name);
     }
-    draw_bitmap_text("UP/DOWN SELECT  LEFT/RIGHT CHANGE", 30.0f, 198.0f,
-                     C2D_Color32(255, 255, 255, 255));
-    draw_bitmap_text("START RESET  SELECT/B EXIT", 30.0f, 212.0f,
-                     C2D_Color32(255, 255, 255, 255));
+    draw_bitmap_text(label, x, y, color);
+}
+
+void draw_hud_screen(void)
+{
+    if (!g_hud_target || !g_graphics_ready) return;
+    C2D_TargetClear(g_hud_target, C2D_Color32(9, 14, 25, 255));
+    C2D_SceneBegin(g_hud_target);
+    C2D_ViewReset();
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, 320);
+    C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 320.0f, 240.0f,
+                      C2D_Color32(9, 14, 25, 255));
+    C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 320.0f, 18.0f,
+                      C2D_Color32(27, 38, 57, 255));
+    draw_bitmap_text(g_remap_open ? "CONTROLS  TOUCH HEADER TO CLOSE" :
+                     "FLASH3DS  SELECT=DEBUG",
+                     7.0f, 6.0f, C2D_Color32(255, 226, 130, 255));
+    if (!g_remap_open && !g_config.use_bottom_screen) {
+        C2D_DrawRectSolid(270.0f, 2.0f, 0.5f, 44.0f, 14.0f,
+                          C2D_Color32(54, 78, 105, 255));
+        draw_bitmap_text("ZOOM", 276.0f, 6.0f,
+                         C2D_Color32(255, 255, 255, 255));
+    }
+
+    if (g_remap_open) {
+        char row[48];
+        for (size_t i = 0; i < F3D_KEYMAP_COUNT; ++i) {
+            const size_t row_index = i % 11;
+            const float x = i < 11 ? 7.0f : 165.0f;
+            const uint32_t color = i == g_remap_selection
+                ? C2D_Color32(100, 220, 255, 255)
+                : C2D_Color32(235, 239, 248, 255);
+            snprintf(row, sizeof(row), "%c %-10s=", i == g_remap_selection ? '>' : ' ',
+                     keymap_slot_name(i));
+            draw_bitmap_text(row, x, 27.0f + row_index * 13.0f, color);
+            draw_flash_key_label(g_config.key_codes[i], x + 72.0f,
+                                 27.0f + row_index * 13.0f, color);
+        }
+        draw_bitmap_text("UP/DOWN SELECT  LEFT/RIGHT CHANGE",
+                         8.0f, 179.0f, C2D_Color32(220, 228, 240, 255));
+        draw_bitmap_text("START RESET  B CLOSE  SAVE: SDMC",
+                         8.0f, 194.0f, C2D_Color32(220, 228, 240, 255));
+        return;
+    }
+
+    if (g_debug_overlay) {
+        const struct mallinfo heap = mallinfo();
+        char line[96];
+        snprintf(line, sizeof(line), "FPS %lu  FRAME %lu MS",
+                 (unsigned long)g_current_fps, (unsigned long)g_frame_duration_ms);
+        draw_bitmap_text(line, 8.0f, 30.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "LINEAR FREE %lu KB",
+                 (unsigned long)(linearSpaceFree() / 1024));
+        draw_bitmap_text(line, 8.0f, 49.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "HEAP USED %lu KB FREE %lu KB",
+                 (unsigned long)(heap.uordblks / 1024),
+                 (unsigned long)(heap.fordblks / 1024));
+        draw_bitmap_text(line, 8.0f, 68.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "GAME %s", g_config.game_id);
+        draw_bitmap_text(line, 8.0f, 87.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "CURSOR %s  MODEL %s",
+                 g_config.cursor_mode == F3D_CURSOR_TOUCH ? "TOUCH" :
+                 g_config.cursor_mode == F3D_CURSOR_STICK ? "STICK" : "DPAD",
+                 g_is_new_3ds ? "NEW3DS" : "3DS");
+        draw_bitmap_text(line, 8.0f, 106.0f, C2D_Color32(235, 239, 248, 255));
+        size_t learned_count = 0;
+        for (unsigned code = 1; code < 256; ++code)
+            if (g_learned_keys[code]) ++learned_count;
+        snprintf(line, sizeof(line), "LEARNED %lu  VIRTUAL %lu",
+                 (unsigned long)learned_count,
+                 (unsigned long)g_virtual_key_count);
+        draw_bitmap_text(line, 8.0f, 125.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "STAGE %dx%d  SCALE %.3f",
+                 g_stage_width, g_stage_height, g_view_scale);
+        draw_bitmap_text(line, 8.0f, 144.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "LAST KEY %s  CLIP SETS %lu",
+                 flash_key_name(g_last_key_code),
+                 (unsigned long)g_frame_clip_count);
+        draw_bitmap_text(line, 8.0f, 163.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text("TOUCH HEADER FOR CONTROLS",
+                         8.0f, 182.0f, C2D_Color32(255, 226, 130, 255));
+        return;
+    }
+
+    char row[48];
+    for (size_t i = 0; i < F3D_KEYMAP_COUNT; ++i) {
+        if (!g_config.key_codes[i]) continue;
+        const size_t row_index = i % 11;
+        const float x = i < 11 ? 7.0f : 165.0f;
+        snprintf(row, sizeof(row), "%-10s=", keymap_slot_name(i));
+        draw_bitmap_text(row, x, 25.0f + row_index * 12.0f,
+                         C2D_Color32(170, 192, 220, 255));
+        draw_flash_key_label(g_config.key_codes[i], x + 72.0f,
+                             25.0f + row_index * 12.0f,
+                             C2D_Color32(248, 248, 255, 255));
+    }
+    if (g_virtual_key_count == 0) {
+        draw_bitmap_text("ALL DETECTED KEYS ARE MAPPED",
+                         8.0f, 177.0f, C2D_Color32(125, 135, 150, 255));
+    } else {
+        const size_t page_count = (g_virtual_key_count + 5) / 6;
+        const size_t first = g_virtual_key_page * 6;
+        for (size_t i = 0; i < 6 && first + i < g_virtual_key_count; ++i) {
+            const float x = 7.0f + (float)i * 51.0f;
+            const uint32_t color = C2D_Color32(92, 102, 119, 255);
+            C2D_DrawRectSolid(x, 176.0f, 0.5f, 47.0f, 43.0f, color);
+            draw_flash_key_label(g_virtual_key_codes[first + i],
+                                 x + 7.0f, 184.0f,
+                                 C2D_Color32(220, 224, 232, 255));
+            draw_bitmap_text("TOUCH", x + 6.0f, 201.0f,
+                             C2D_Color32(220, 224, 232, 255));
+        }
+        if (page_count > 1) {
+            char page[40];
+            snprintf(page, sizeof(page), "PAGE %u/%u TOUCH L/R",
+                     (unsigned)(g_virtual_key_page + 1),
+                     (unsigned)page_count);
+            draw_bitmap_text(page, 8.0f, 224.0f,
+                             C2D_Color32(220, 228, 240, 255));
+        }
+    }
+}
+
+void draw_zoom_overlay()
+{
+    C2D_DrawRectSolid(0.0f, 0.0f, 1.0f, 320.0f,
+                      (float)kZoomHeaderHeight,
+                      C2D_Color32(18, 27, 43, 235));
+    draw_bitmap_text("ZOOM  L+CIRCLE MOVE  TAP TO CLOSE",
+                     6.0f, 6.0f, C2D_Color32(255, 226, 130, 255));
+}
+
+void draw_pointer_cursor()
+{
+    if (g_config.cursor_mode == F3D_CURSOR_TOUCH) return;
+    f3d_platform_set_clip_rect(false, 0, 0, 0, 0);
+    const float scale = std::max(g_view_scale, 0.01f);
+    const float x = (float)g_pointer_x + 0.5f;
+    const float y = (float)g_pointer_y + 0.5f;
+    const float arm = 8.0f / scale;
+    const float outline = 3.0f / scale;
+    const float stroke = 1.5f / scale;
+    const uint32_t black = C2D_Color32(0, 0, 0, 220);
+    const uint32_t white = C2D_Color32(255, 255, 255, 255);
+    C2D_DrawRectSolid(x - arm, y - outline * 0.5f, 0.1f,
+                      arm * 2.0f, outline, black);
+    C2D_DrawRectSolid(x - outline * 0.5f, y - arm, 0.1f,
+                      outline, arm * 2.0f, black);
+    C2D_DrawRectSolid(x - arm + outline, y - stroke * 0.5f, 0.0f,
+                      (arm - outline) * 2.0f, stroke, white);
+    C2D_DrawRectSolid(x - stroke * 0.5f, y - arm + outline, 0.0f,
+                      stroke, (arm - outline) * 2.0f, white);
 }
 
 void cycle_keymap_value(size_t slot, int direction)
@@ -512,7 +978,9 @@ void cycle_keymap_value(size_t slot, int direction)
     const int count = (int)sizeof(values);
     index = (size_t)((int)index + direction + count) % (size_t)count;
     g_config.key_codes[slot] = values[index];
+    g_manual_keymap = true;
     persist_keymap();
+    rebuild_virtual_keys();
 }
 }
 
@@ -534,12 +1002,31 @@ int f3d_platform_save_path(
         return -1;
     }
     char directory[192];
-    snprintf(directory, sizeof(directory), "sdmc:/3ds/Flash3DS/saves/%s", config->game_id);
+    snprintf(directory, sizeof(directory), "sdmc:/3ds/flash3ds/%s", config->game_id);
     mkdir("sdmc:/3ds", 0777);
-    mkdir("sdmc:/3ds/Flash3DS", 0777);
-    mkdir("sdmc:/3ds/Flash3DS/saves", 0777);
+    mkdir("sdmc:/3ds/flash3ds", 0777);
     mkdir(directory, 0777);
-    int written = snprintf(out, capacity, "%s/%s.sav", directory, key);
+    int written = strcmp(key, "game.ini") == 0 ||
+                  strcmp(key, "learned_keys.json") == 0
+        ? snprintf(out, capacity, "%s/%s", directory, key)
+        : snprintf(out, capacity, "%s/%s.sav", directory, key);
+    return written > 0 && (size_t)written < capacity ? 0 : -1;
+}
+
+int f3d_platform_replace_file(const char *source, const char *destination)
+{
+    return source && destination && rename(source, destination) == 0 ? 0 : -1;
+}
+
+int f3d_platform_user_ini_path(const F3DConfig *config, char *out, size_t capacity)
+{
+    if (!config || !out || capacity == 0) return -1;
+    char directory[192];
+    snprintf(directory, sizeof(directory), "sdmc:/3ds/flash3ds/%s", config->game_id);
+    mkdir("sdmc:/3ds", 0777);
+    mkdir("sdmc:/3ds/flash3ds", 0777);
+    mkdir(directory, 0777);
+    int written = snprintf(out, capacity, "%s/game.ini", directory);
     return written > 0 && (size_t)written < capacity ? 0 : -1;
 }
 
@@ -551,14 +1038,47 @@ int f3d_platform_init(const F3DConfig *config)
     g_config = *config;
     memcpy(g_default_key_codes, config->key_codes, sizeof(g_default_key_codes));
     g_last_held_keys = 0;
+    g_last_circle_mask = 0;
+    g_last_key_code = 0;
+    g_frame_clip_count = 0;
+    memset(g_learned_keys, 0, sizeof(g_learned_keys));
+    memset(g_learned_key_uses, 0, sizeof(g_learned_key_uses));
+    memset(g_detected_keys, 0, sizeof(g_detected_keys));
+    g_learned_keys_dirty = false;
+    g_manual_keymap = false;
+    memset(g_virtual_previous_codes, 0, sizeof(g_virtual_previous_codes));
+    g_virtual_key_page = 0;
+    g_remap_open = false;
+    g_debug_overlay = false;
+    g_zoom_active = false;
+    g_zoom_pass_rendered = false;
+    g_zoom_camera_x = 0.0f;
+    g_zoom_camera_y = 0.0f;
+    char user_ini_path[256];
+    bool has_user_ini = false;
+    if (f3d_platform_user_ini_path(config, user_ini_path, sizeof(user_ini_path)) == 0) {
+        FILE *user_ini = fopen(user_ini_path, "rb");
+        if (user_ini) {
+            has_user_ini = true;
+            fclose(user_ini);
+        }
+    }
     char keymap_path[256];
-    if (f3d_platform_save_path(config, "keymap", keymap_path, sizeof(keymap_path)) == 0) {
+    bool has_saved_keymap = false;
+    if (!has_user_ini &&
+        f3d_platform_save_path(config, "keymap", keymap_path, sizeof(keymap_path)) == 0) {
         FILE *keymap = fopen(keymap_path, "rb");
         if (keymap) {
             uint8_t saved[F3D_KEYMAP_COUNT];
             size_t saved_size = fread(saved, 1, sizeof(saved), keymap);
-            if (saved_size == sizeof(saved) || saved_size == 12)
+            if (saved_size == sizeof(saved) || saved_size == 12) {
                 memcpy(g_config.key_codes, saved, saved_size);
+                has_saved_keymap = true;
+            } else if (saved_size == 18) {
+                memcpy(g_config.key_codes, saved, 12);
+                memcpy(g_config.key_codes + F3D_KEYMAP_ZL, saved + 12, 6);
+                has_saved_keymap = true;
+            }
             fclose(keymap);
         }
     }
@@ -568,11 +1088,26 @@ int f3d_platform_init(const F3DConfig *config)
     bool is_new_3ds = false;
     APT_CheckNew3DS(&is_new_3ds);
     g_is_new_3ds = is_new_3ds;
+    load_static_detected_keys();
+    load_learned_keys();
+    g_manual_keymap = has_user_ini || has_saved_keymap;
+    if (!g_manual_keymap) apply_learned_action_priority();
+    std::vector<uint8_t> learned_codes;
+    for (unsigned code = 1; code < 256; ++code) {
+        if (g_learned_keys[code]) learned_codes.push_back((uint8_t)code);
+    }
+    std::sort(learned_codes.begin(), learned_codes.end(), [](uint8_t left, uint8_t right) {
+        return g_learned_key_uses[left] != g_learned_key_uses[right]
+            ? g_learned_key_uses[left] > g_learned_key_uses[right] : left < right;
+    });
+    for (uint8_t code : learned_codes) map_learned_key(code);
+    rebuild_virtual_keys();
+    g_last_learned_save_ms = osGetTime();
     osSetSpeedupEnable(is_new_3ds);
     g_bitmap_cache_limit = is_new_3ds ? (36 * 1024 * 1024) : (12 * 1024 * 1024);
     g_preload_budget_bytes = is_new_3ds ? (12 * 1024 * 1024) : (4 * 1024 * 1024);
     g_max_parsed_text_cache_entries = is_new_3ds ? 1536 : 512;
-    g_texture_filter = GPU_NEAREST;
+    g_texture_filter = GPU_LINEAR;
 
     g_cfgu_ready = R_SUCCEEDED(cfguInit());
     gfxInitDefault();
@@ -599,20 +1134,26 @@ int f3d_platform_init(const F3DConfig *config)
     }
     if (g_system_font) {
         C2D_FontSetFilter(g_system_font, g_texture_filter, g_texture_filter);
-        g_text_buffer_capacity = g_is_new_3ds ? 32768 : 16384;
-        g_text_buffer = C2D_TextBufNew(g_text_buffer_capacity);
-        if (!g_text_buffer) {
-            g_text_buffer_capacity = 0;
+    }
+    g_text_buffer_capacity = g_is_new_3ds ? 32768 : 16384;
+    g_text_buffer = C2D_TextBufNew(g_text_buffer_capacity);
+    if (!g_text_buffer) {
+        g_text_buffer_capacity = 0;
+        if (g_system_font) {
             C2D_FontFree(g_system_font);
             g_system_font = NULL;
         }
-    }
-    if (!g_system_font || !g_text_buffer) {
-        fprintf(stderr, "Flash3DS: police système 3DS indisponible; police bitmap de secours utilisée.\n");
+        fprintf(stderr, "Flash3DS: impossible de creer le tampon de texte.\n");
     }
     g_target = C2D_CreateScreenTarget(
         config->use_bottom_screen ? GFX_BOTTOM : GFX_TOP, GFX_LEFT);
-    if (!g_target) {
+    g_hud_target = C2D_CreateScreenTarget(
+        config->use_bottom_screen ? GFX_TOP : GFX_BOTTOM, GFX_LEFT);
+    if (!g_target || !g_hud_target) {
+        if (g_target) C3D_RenderTargetDelete(g_target);
+        if (g_hud_target) C3D_RenderTargetDelete(g_hud_target);
+        g_target = NULL;
+        g_hud_target = NULL;
         if (g_text_buffer) {
             C2D_TextBufDelete(g_text_buffer);
             g_text_buffer = NULL;
@@ -654,12 +1195,14 @@ void f3d_platform_set_stage_size(int width, int height)
     g_stage_width = width;
     g_stage_height = height;
     update_view_transform();
+    clamp_zoom_camera();
     g_pointer_x = width / 2;
     g_pointer_y = height / 2;
 }
 
 void f3d_platform_shutdown(void)
 {
+    persist_learned_keys();
     if (g_graphics_ready) C3D_FrameSync();
     free_deferred_sheets();
     for (std::map<uint16_t, BitmapSheetEntry>::iterator it = g_bitmap_sheets.begin();
@@ -693,6 +1236,7 @@ void f3d_platform_shutdown(void)
     }
     if (g_graphics_ready) {
         C3D_RenderTargetDelete(g_target);
+        if (g_hud_target) C3D_RenderTargetDelete(g_hud_target);
         if (g_text_buffer) {
             C2D_TextBufDelete(g_text_buffer);
             g_text_buffer = NULL;
@@ -706,6 +1250,7 @@ void f3d_platform_shutdown(void)
         C3D_Fini();
         gfxExit();
         g_target = NULL;
+        g_hud_target = NULL;
         g_graphics_ready = false;
     }
     if (g_cfgu_ready) {
@@ -729,6 +1274,20 @@ void f3d_platform_sleep(uint32_t milliseconds)
     svcSleepThread((int64_t)milliseconds * 1000000);
 }
 
+void f3d_platform_learn_key(uint8_t code)
+{
+    if (code == 0) return;
+    g_learned_keys[code] = true;
+    g_detected_keys[code] = true;
+    if (g_learned_key_uses[code] < UINT32_MAX) ++g_learned_key_uses[code];
+    g_learned_keys_dirty = true;
+    if (!g_manual_keymap) {
+        apply_learned_action_priority();
+        rebuild_virtual_keys();
+    }
+    map_learned_key(code);
+}
+
 void f3d_platform_poll(F3DPlatformInput *input)
 {
     if (!input) return;
@@ -738,15 +1297,41 @@ void f3d_platform_poll(F3DPlatformInput *input)
     u32 held = hidKeysHeld();
     u32 down = hidKeysDown();
     input->quit = !aptMainLoop();
-    const bool select_down = (held & KEY_SELECT) != 0;
     const u32 previous_held = g_last_held_keys;
+    const u32 previous_circle_mask = g_last_circle_mask;
     g_last_held_keys = held;
-    const bool opening_remap = !g_remap_open && (down & KEY_SELECT) != 0;
-    if (opening_remap) {
-        g_remap_open = true;
-        g_remap_selection = 0;
+    circlePosition circle;
+    hidCircleRead(&circle);
+    const u32 circle_mask =
+        (circle.dy > 60 ? 1u : 0u) |
+        (circle.dy < -60 ? 2u : 0u) |
+        (circle.dx < -60 ? 4u : 0u) |
+        (circle.dx > 60 ? 8u : 0u);
+    g_last_circle_mask = circle_mask;
+    const bool touching = (held & KEY_TOUCH) != 0;
+    touchPosition touch = {};
+    if (touching) hidTouchRead(&touch);
+    const bool touch_started = touching && !g_touch_was_down;
+    bool ui_touch = false;
+    if (!g_remap_open && (down & KEY_SELECT)) {
+        g_debug_overlay = !g_debug_overlay;
     }
-    g_remap_chord_was_down = select_down;
+    if (touch_started && !g_config.use_bottom_screen && touch.py < 20) {
+        if (g_zoom_active) {
+            g_zoom_active = false;
+        } else if (!g_remap_open && touch.px >= 270) {
+            g_zoom_active = true;
+            clamp_zoom_camera();
+        } else {
+            g_remap_open = !g_remap_open;
+            if (g_remap_open) {
+                g_zoom_active = false;
+                g_debug_overlay = false;
+                g_remap_selection = 0;
+            }
+        }
+        ui_touch = true;
+    }
     if (g_remap_open) {
         if (down & KEY_UP) g_remap_selection = (g_remap_selection + F3D_KEYMAP_COUNT - 1) % F3D_KEYMAP_COUNT;
         if (down & KEY_DOWN) g_remap_selection = (g_remap_selection + 1) % F3D_KEYMAP_COUNT;
@@ -754,32 +1339,109 @@ void f3d_platform_poll(F3DPlatformInput *input)
         if (down & KEY_RIGHT) cycle_keymap_value(g_remap_selection, 1);
         if (down & KEY_START) {
             memcpy(g_config.key_codes, g_default_key_codes, sizeof(g_default_key_codes));
+            g_manual_keymap = true;
             persist_keymap();
+            rebuild_virtual_keys();
         }
-        if ((down & KEY_B) || ((down & KEY_SELECT) && !opening_remap))
+        if (down & KEY_B)
             g_remap_open = false;
+        if (touch_started && !ui_touch && touch.py >= 24 && touch.py < 168) {
+            const size_t column = touch.px < 160 ? 0 : 1;
+            const size_t row = (size_t)(touch.py - 24) / 13;
+            const size_t selection = column * 11 + row;
+            if (selection < F3D_KEYMAP_COUNT) g_remap_selection = selection;
+            ui_touch = true;
+        }
+        if (touch_started) ui_touch = true;
+        for (uint8_t code : g_virtual_previous_codes) {
+            if (code) input->key_released[code] = 1;
+        }
+        memset(g_virtual_previous_codes, 0, sizeof(g_virtual_previous_codes));
+        input->pointer_x = g_pointer_x;
+        input->pointer_y = g_pointer_y;
+        g_touch_was_down = touching;
+        persist_learned_keys();
         return;
+    }
+    const bool zoom_pan = g_zoom_active && (held & KEY_L) != 0;
+    if (zoom_pan) {
+        const float scale = zoom_view_scale();
+        g_zoom_camera_x += (float)circle.dx * 0.08f / scale;
+        g_zoom_camera_y -= (float)circle.dy * 0.08f / scale;
+        clamp_zoom_camera();
     }
     const u32 key_masks[F3D_KEYMAP_COUNT] = {
         KEY_A, KEY_B, KEY_X, KEY_Y, KEY_L, KEY_R, KEY_START, KEY_SELECT,
         KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT,
+        0, 0, 0, 0,
         KEY_ZL, KEY_ZR, KEY_CSTICK_UP, KEY_CSTICK_DOWN,
         KEY_CSTICK_LEFT, KEY_CSTICK_RIGHT
     };
     uint8_t was_down[256] = {};
     uint8_t is_down[256] = {};
+    uint8_t pressed[256] = {};
     for (size_t i = 0; i < F3D_KEYMAP_COUNT; ++i) {
+        if (zoom_pan && (i == F3D_KEYMAP_L || i >= F3D_KEYMAP_CIRCLE_UP)) {
+            continue;
+        }
         const uint8_t code = g_config.key_codes[i];
-        if (!code) continue;
-        if (previous_held & key_masks[i]) was_down[code] = 1;
-        if (held & key_masks[i]) is_down[code] = 1;
+        if (!code || !keymap_slot_available(i)) continue;
+        bool was_held = key_masks[i] && (previous_held & key_masks[i]);
+        bool is_held = key_masks[i] && (held & key_masks[i]);
+        bool pressed_now = key_masks[i] && (down & key_masks[i]);
+        if (i >= F3D_KEYMAP_CIRCLE_UP && i <= F3D_KEYMAP_CIRCLE_RIGHT) {
+            const u32 bit = 1u << (i - F3D_KEYMAP_CIRCLE_UP);
+            was_held = (previous_circle_mask & bit) != 0;
+            is_held = (circle_mask & bit) != 0;
+            pressed_now = !was_held && is_held;
+        }
+        if (was_held) was_down[code] = 1;
+        if (is_held) is_down[code] = 1;
+        if (pressed_now) pressed[code] = 1;
+    }
+    uint8_t virtual_mask = 0;
+    bool virtual_touch = false;
+    if (!g_zoom_active && !g_config.use_bottom_screen && touching &&
+        !ui_touch && touch.py >= 176 && touch.py < 219) {
+        const size_t button = touch.px / 51;
+        const size_t index = g_virtual_key_page * 6 + button;
+        if (button < 6 && touch.px < 312 && index < g_virtual_key_count) {
+            virtual_mask = (uint8_t)(1u << button);
+            virtual_touch = true;
+        }
+    } else if (!g_zoom_active && !g_config.use_bottom_screen &&
+               touch_started && !ui_touch && touch.py >= 220 &&
+               g_virtual_key_count > 6 && touch.px < 160) {
+        const size_t pages = (g_virtual_key_count + 5) / 6;
+        if (g_virtual_key_page > 0) --g_virtual_key_page;
+        else g_virtual_key_page = pages - 1;
+        ui_touch = true;
+    } else if (!g_zoom_active && !g_config.use_bottom_screen &&
+               touch_started && !ui_touch && touch.py >= 220 &&
+               g_virtual_key_count > 6 && touch.px >= 160) {
+        const size_t pages = (g_virtual_key_count + 5) / 6;
+        g_virtual_key_page = (g_virtual_key_page + 1) % pages;
+        ui_touch = true;
+    }
+    for (size_t button = 0; button < 6; ++button) {
+        const size_t index = g_virtual_key_page * 6 + button;
+        const bool current = (virtual_mask & (1u << button)) != 0;
+        const uint8_t code = index < g_virtual_key_count
+            ? g_virtual_key_codes[index] : 0;
+        const uint8_t previous_code = g_virtual_previous_codes[button];
+        if (current && code) is_down[code] = 1;
+        if (current && code && previous_code != code) pressed[code] = 1;
+        if (previous_code) was_down[previous_code] = 1;
+        g_virtual_previous_codes[button] = current ? code : 0;
     }
     for (unsigned code = 1; code < 256; ++code) {
         input->key_down[code] = is_down[code];
-        input->key_pressed[code] = is_down[code] && !was_down[code];
+        input->key_pressed[code] = pressed[code] ||
+            (is_down[code] && !was_down[code]);
         input->key_released[code] = was_down[code] && !is_down[code];
+        if (input->key_pressed[code]) g_last_key_code = (uint8_t)code;
     }
-    input->buttons[F3D_BUTTON_L] = (held & KEY_L) != 0;
+    input->buttons[F3D_BUTTON_L] = (held & KEY_L) != 0 && !zoom_pan;
     input->buttons[F3D_BUTTON_R] = (held & KEY_R) != 0;
     input->buttons[F3D_BUTTON_ZL] = (held & KEY_ZL) != 0;
     input->buttons[F3D_BUTTON_ZR] = (held & KEY_ZR) != 0;
@@ -795,22 +1457,37 @@ void f3d_platform_poll(F3DPlatformInput *input)
     input->buttons[F3D_BUTTON_SELECT] = (held & KEY_SELECT) != 0;
 
     input->pointer_pressed = false;
-    if (g_config.cursor_mode == F3D_CURSOR_TOUCH) {
-        touchPosition touch;
-        bool touching = (held & KEY_TOUCH) != 0;
+    if (virtual_touch || ui_touch) {
+        input->pointer_down = false;
+        input->pointer_pressed = false;
+    } else if (g_config.cursor_mode == F3D_CURSOR_TOUCH) {
         if (touching) {
-            hidTouchRead(&touch);
-            g_pointer_x = (int)floor((touch.px - g_view_offset_x) / g_view_scale);
-            g_pointer_y = (int)floor((touch.py - g_view_offset_y) / g_view_scale);
+            if (g_zoom_active) {
+                const float scale = zoom_view_scale();
+                g_pointer_x = f3d_map_touch_coordinate(
+                    touch.px, 320, 320, -g_zoom_camera_x * scale,
+                    scale, g_stage_width);
+                g_pointer_y = f3d_map_touch_coordinate(
+                    touch.py, 240, 240,
+                    (float)kZoomHeaderHeight - g_zoom_camera_y * scale,
+                    scale, g_stage_height);
+            } else {
+                const int target_width = g_config.use_bottom_screen ? 320 : 400;
+                g_pointer_x = f3d_map_touch_coordinate(
+                    touch.px, 320, target_width, g_view_offset_x,
+                    g_view_scale, g_stage_width);
+                g_pointer_y = f3d_map_touch_coordinate(
+                    touch.py, 240, 240, g_view_offset_y,
+                    g_view_scale, g_stage_height);
+            }
         }
         input->pointer_pressed = touching && !g_touch_was_down;
         input->pointer_down = touching;
-        g_touch_was_down = touching;
     } else if (g_config.cursor_mode == F3D_CURSOR_STICK) {
-        circlePosition circle;
-        hidCircleRead(&circle);
-        g_pointer_x += circle.dx / 32;
-        g_pointer_y -= circle.dy / 32;
+        if (!zoom_pan) {
+            g_pointer_x += circle.dx / 32;
+            g_pointer_y -= circle.dy / 32;
+        }
         if (held & KEY_A) {
             input->pointer_pressed = (down & KEY_A) != 0;
             input->pointer_down = true;
@@ -832,6 +1509,11 @@ void f3d_platform_poll(F3DPlatformInput *input)
     if (g_pointer_y >= g_stage_height) g_pointer_y = g_stage_height - 1;
     input->pointer_x = g_pointer_x;
     input->pointer_y = g_pointer_y;
+    g_touch_was_down = touching;
+    const uint64_t now = osGetTime();
+    if (g_learned_keys_dirty && now - g_last_learned_save_ms >= 2000) {
+        persist_learned_keys();
+    }
 }
 
 int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
@@ -857,7 +1539,14 @@ void f3d_platform_begin_frame(uint32_t background_color)
     if (!g_graphics_ready) {
         return;
     }
+    update_view_transform();
+    g_pass_width = g_config.use_bottom_screen ? 320 : 400;
+    g_zoom_pass_rendered = false;
+    g_last_frame_start_ms = osGetTime();
+    g_diag_bitmaps = g_diag_rects = g_diag_texts = 0;
+    g_diag_x = g_diag_y = g_diag_w = g_diag_h = g_diag_alpha = 0;
     g_clip_enabled = false;
+    g_frame_clip_count = 0;
     g_failed_bitmap_sheets_this_frame.clear();
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     free_deferred_sheets();
@@ -870,11 +1559,10 @@ void f3d_platform_begin_frame(uint32_t background_color)
     }
     C2D_TargetClear(g_target, C2D_Color32(0, 0, 0, 255));
     C2D_SceneBegin(g_target);
-    const float target_width = g_config.use_bottom_screen ? 320.0f : 400.0f;
     C2D_ViewReset();
     C2D_ViewTranslate(g_view_offset_x, g_view_offset_y);
     C2D_ViewScale(g_view_scale, g_view_scale);
-    C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, (u32)target_width);
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, (u32)g_pass_width);
     C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, (float)g_stage_width,
                       (float)g_stage_height, swf_color_to_c2d(background_color));
 }
@@ -888,12 +1576,13 @@ void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
          g_clip_w == width && g_clip_h == height)) {
         return;
     }
-    const int32_t screen_width = g_config.use_bottom_screen ? 320 : 400;
+    const int32_t screen_width = g_pass_width;
     g_clip_enabled = enabled;
     g_clip_x = x;
     g_clip_y = y;
     g_clip_w = width;
     g_clip_h = height;
+    if (enabled) ++g_frame_clip_count;
     C2D_Flush();
     if (!enabled) {
         C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, (u32)screen_width);
@@ -904,20 +1593,48 @@ void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
     const double screen_right = g_view_offset_x + (double)(x + width) * g_view_scale;
     const double screen_bottom = g_view_offset_y + (double)(y + height) * g_view_scale;
     int32_t left = (int32_t)floor(240.0 - screen_bottom);
-    int32_t top = (int32_t)floor(screen_left);
+    int32_t top = (int32_t)floor(screen_width - screen_right);
     int32_t right = (int32_t)ceil(240.0 - screen_top);
-    int32_t bottom = (int32_t)ceil(screen_right);
+    int32_t bottom = (int32_t)ceil(screen_width - screen_left);
     left = std::max<int32_t>(0, std::min<int32_t>(240, left));
     right = std::max<int32_t>(left, std::min<int32_t>(240, right));
     top = std::max<int32_t>(0, std::min<int32_t>(screen_width, top));
     bottom = std::max<int32_t>(top, std::min<int32_t>(screen_width, bottom));
-    if (right == left || bottom == top) {
-        C3D_SetScissor(GPU_SCISSOR_NORMAL, 240, (u32)screen_width,
-                       240, (u32)screen_width);
+    if (right <= left || bottom <= top) {
+        C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 1, 1);
         return;
     }
     C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)left, (u32)top,
                    (u32)right, (u32)bottom);
+}
+
+bool f3d_platform_begin_zoom_pass(uint32_t background_color)
+{
+    if (!g_graphics_ready || !g_zoom_active || g_remap_open ||
+        g_config.use_bottom_screen || !g_hud_target) {
+        return false;
+    }
+
+    draw_pointer_cursor();
+    C2D_Flush();
+    g_pass_width = 320;
+    g_view_scale = zoom_view_scale();
+    clamp_zoom_camera();
+    g_view_offset_x = -g_zoom_camera_x * g_view_scale;
+    g_view_offset_y = (float)kZoomHeaderHeight -
+        g_zoom_camera_y * g_view_scale;
+    g_clip_enabled = false;
+    g_zoom_pass_rendered = true;
+
+    C2D_TargetClear(g_hud_target, C2D_Color32(0, 0, 0, 255));
+    C2D_SceneBegin(g_hud_target);
+    C2D_ViewReset();
+    C2D_ViewTranslate(g_view_offset_x, g_view_offset_y);
+    C2D_ViewScale(g_view_scale, g_view_scale);
+    C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, 320);
+    C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, (float)g_stage_width,
+                      (float)g_stage_height, swf_color_to_c2d(background_color));
+    return true;
 }
 
 int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
@@ -1130,6 +1847,7 @@ void f3d_platform_draw_rect(const F3DRect *rect)
     if (!g_graphics_ready || !rect) {
         return;
     }
+    ++g_diag_rects;
     u32 color = swf_color_to_c2d(rect->color);
     if (rect->is_polygon) {
         C2D_DrawTriangle(rect->points[0], rect->points[1], color,
@@ -1260,7 +1978,17 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
                               uint16_t asset_file_id)
 {
     (void)bitmap_format;
-    if (!g_graphics_ready || !rect || (rect->color & 0xFF) == 0) return;
+    if (!g_graphics_ready || !rect) return;
+    ++g_diag_bitmaps;
+    // Garde la plus grande image demandee pendant cette frame.
+    if ((int64_t)rect->width * rect->height > (int64_t)g_diag_w * g_diag_h) {
+        g_diag_x = rect->x;
+        g_diag_y = rect->y;
+        g_diag_w = rect->width;
+        g_diag_h = rect->height;
+        g_diag_alpha = (int32_t)(rect->color & 0xFF);
+    }
+    if ((rect->color & 0xFF) == 0) return;
     bool defer_sheet_free = false;
     C2D_SpriteSheet sheet = acquire_bitmap_sheet(
         bitmap_id, asset_directory, asset_file_id, &defer_sheet_free);
@@ -1283,9 +2011,13 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         const float center_y = (rect->points[1] + rect->points[3] + rect->points[5] + rect->points[7]) * 0.25f;
         const float det = dx * ey - dy * ex;
         const float angle = det < 0.0f ? atan2f(-dy, -dx) : atan2f(dy, dx);
-        const float sx = (det < 0.0f ? -1.0f : 1.0f) * image_width / image.subtex->width;
-        const float sy = image_height / image.subtex->height;
-        C2D_DrawImageAtRotated(image, center_x, center_y, 0.5f, angle, &tint, sx, sy);
+        // Largeur negative = miroir, mais le centre de rotation doit rester positif.
+        const C2D_DrawParams params = {
+            {center_x, center_y, det < 0.0f ? -image_width : image_width, image_height},
+            {image_width * 0.5f, image_height * 0.5f},
+            0.5f, angle
+        };
+        C2D_DrawImage(image, &params, &tint);
     } else {
         C2D_DrawImageAt(image, (float)rect->x, (float)rect->y, 0.5f, &tint,
             (float)rect->width / image.subtex->width,
@@ -1302,6 +2034,7 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
 void f3d_platform_draw_text(const F3DTextDraw *text)
 {
     if (!g_graphics_ready || !text || !text->text || (text->color & 0xFF) == 0) return;
+    ++g_diag_texts;
     u32 color = swf_color_to_c2d(text->color);
     if ((text->flags & 1) || text->focused) {
         const u32 border = text->focused
@@ -1312,7 +2045,7 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         C2D_DrawRectSolid((float)(text->x + text->width - 1), (float)text->y, 0.5f, 1.0f, (float)text->height, border);
     }
     if (!*text->text) return;
-    if (g_system_font && g_text_buffer) {
+    if (g_text_buffer) {
         std::string value(text->text);
         if (!(text->flags & 2)) {
             for (char &character : value) {
@@ -1336,6 +2069,7 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
         }
         if (parsed_ok) {
             const float available_width = (float)std::max<int32_t>(1, text->width - 2);
+            const float available_height = (float)std::max<int32_t>(1, text->height - 2);
             auto *font_info = C2D_FontGetInfo(font);
             const float ref_px = (font == g_system_font && font_info && font_info->lineFeed > 0)
                 ? std::max(16.0f, (float)font_info->lineFeed / 1.15f)
@@ -1343,6 +2077,18 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             float scale_x = std::max(0.1f, text->font_height / ref_px);
             float scale_y = scale_x;
             const auto original_line_feed = font_info->lineFeed;
+            float unit_width = 0.0f;
+            float unit_height = 0.0f;
+            C2D_TextGetDimensions(&parsed, 1.0f, 1.0f, &unit_width, &unit_height);
+            if (!(text->flags & 4) && text->leading >= 0.0f) {
+                const float leading_room =
+                    text->leading * (float)std::max<u32>(1, parsed.lines);
+                scale_x = f3d_fit_text_scale(
+                    scale_x, kMinReadableTextPixels, g_fit_view_scale, ref_px,
+                    unit_width, unit_height, available_width,
+                    std::max(1.0f, available_height - leading_room));
+                scale_y = scale_x;
+            }
             if (text->leading != 0.0f) {
                 const int line_feed = std::max(1, std::min(
                     65535, (int)lroundf((float)original_line_feed +
@@ -1491,7 +2237,26 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
 void f3d_platform_end_frame(void)
 {
     if (g_graphics_ready) {
-        draw_keymap_overlay();
+        const uint64_t now = osGetTime();
+        g_frame_duration_ms = (uint32_t)std::min<uint64_t>(
+            now - g_last_frame_start_ms, UINT32_MAX);
+        if (!g_fps_window_start_ms) g_fps_window_start_ms = now;
+        ++g_fps_frame_count;
+        if (now - g_fps_window_start_ms >= 1000) {
+            g_current_fps = (uint32_t)(
+                (uint64_t)g_fps_frame_count * 1000 /
+                (now - g_fps_window_start_ms));
+            g_fps_frame_count = 0;
+            g_fps_window_start_ms = now;
+        }
+        draw_pointer_cursor();
+        if (g_zoom_pass_rendered) {
+            f3d_platform_set_clip_rect(false, 0, 0, 0, 0);
+            draw_zoom_overlay();
+        } else {
+            draw_hud_screen();
+        }
         C3D_FrameEnd(0);
+        g_zoom_pass_rendered = false;
     }
 }

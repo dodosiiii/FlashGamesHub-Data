@@ -288,6 +288,42 @@ bool write_action_timeline(
     if (fclose(file) != 0) ok = false;
     return ok;
 }
+
+bool write_garbage_collection_timeline(const char *path)
+{
+    FILE *file = fopen(path, "wb");
+    if (!file) return false;
+    const uint8_t magic[] = {'F', '3', 'D', 'T'};
+    std::vector<uint8_t> script;
+    script.reserve(13000 * 10 + 1);
+    for (size_t i = 0; i < 13000; ++i) {
+        const uint8_t create_and_discard[] = {
+            0x96, 5, 0, 7, 0, 0, 0, 0, 0x42, 0x17
+        };
+        script.insert(script.end(), create_and_discard,
+                      create_and_discard + sizeof(create_and_discard));
+    }
+    script.push_back(0);
+    bool ok = fwrite(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+              write_u16(file, 4) &&
+              write_u16(file, 640) &&
+              write_u16(file, 480) &&
+              write_u16(file, 30) &&
+              write_u16(file, 1) &&
+              write_u32(file, 2);
+    for (int frame = 0; ok && frame < 2; ++frame) {
+        const uint8_t executable = 1;
+        ok = write_u32(file, 0x111111FF) &&
+             write_u16(file, 0) &&
+             write_u16(file, 1) &&
+             fwrite(&executable, 1, sizeof(executable), file) == sizeof(executable) &&
+             write_u32(file, (uint32_t)script.size()) &&
+             fwrite(script.data(), 1, script.size(), file) == script.size() &&
+             write_u16(file, 0);
+    }
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
 }
 
 FILE *f3d_platform_open(const char *path, const char *mode)
@@ -307,6 +343,25 @@ int f3d_platform_save_path(
         ? key : g_test_save_namespace + "-" + key;
     int written = snprintf(out, capacity, "%s.sav", name.c_str());
     return written > 0 && (size_t)written < capacity ? 0 : -1;
+}
+
+int f3d_platform_replace_file(const char *source, const char *destination)
+{
+    if (!source || !destination) return -1;
+    remove(destination);
+    return rename(source, destination) == 0 ? 0 : -1;
+}
+
+int f3d_platform_user_ini_path(
+    const F3DConfig *config, char *out, size_t capacity)
+{
+    if (!config || !out || capacity == 0) return -1;
+    int written = snprintf(out, capacity, "user-%s.ini", config->game_id);
+    return written > 0 && (size_t)written < capacity ? 0 : -1;
+}
+
+void f3d_platform_learn_key(uint8_t)
+{
 }
 
 int f3d_platform_init(const F3DConfig *config)
@@ -401,6 +456,11 @@ void f3d_platform_set_hand_cursor(bool)
 void f3d_platform_begin_frame(uint32_t background_color)
 {
     g_last_background = background_color;
+}
+
+bool f3d_platform_begin_zoom_pass(uint32_t)
+{
+    return false;
 }
 
 void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
@@ -612,6 +672,18 @@ int run_headless_game_playback(const char *games_root)
         fprintf(stderr, "Could not load SWF10 test profile: %s\n", f3d_last_error());
         return 68;
     }
+    if (name_config.cursor_mode != F3D_CURSOR_STICK ||
+        name_config.key_codes[F3D_KEYMAP_DPAD_UP] != 38 ||
+        name_config.key_codes[F3D_KEYMAP_DPAD_DOWN] != 40 ||
+        name_config.key_codes[F3D_KEYMAP_DPAD_LEFT] != 37 ||
+        name_config.key_codes[F3D_KEYMAP_DPAD_RIGHT] != 39 ||
+        name_config.key_codes[F3D_KEYMAP_CIRCLE_UP] != 0 ||
+        name_config.key_codes[F3D_KEYMAP_CIRCLE_DOWN] != 0 ||
+        name_config.key_codes[F3D_KEYMAP_CIRCLE_LEFT] != 0 ||
+        name_config.key_codes[F3D_KEYMAP_CIRCLE_RIGHT] != 0) {
+        fprintf(stderr, "SWF10 controls must use the D-pad for arrows and Circle Pad for cursor.\n");
+        return 68;
+    }
 
     g_drawn_texts.clear();
     g_name_draw_positions.clear();
@@ -731,6 +803,27 @@ int main(int argc, char **argv)
     }
     if (argc != 1) return 64;
 
+    if (f3d_map_touch_coordinate(0, 320, 400, 0.0f, 0.5f, 800) != 0 ||
+        f3d_map_touch_coordinate(160, 320, 400, 0.0f, 0.5f, 800) != 400 ||
+        f3d_map_touch_coordinate(319, 320, 400, 0.0f, 0.5f, 800) != 797 ||
+        f3d_map_touch_coordinate(319, 320, 320, 0.0f, 1.0f, 320) != 319 ||
+        f3d_map_touch_coordinate(160, 320, 320, -80.0f, 0.8f, 650) != 300 ||
+        f3d_map_touch_coordinate(0, 320, 320, 0.0f, 1.0f, 10) != 0) return 72;
+
+    const float enlarged_scale = f3d_fit_text_scale(
+        0.2f, 9.0f, 0.571f, 30.0f, 100.0f, 30.0f, 150.0f, 40.0f);
+    if (fabsf(enlarged_scale - (9.0f / (0.571f * 30.0f))) > 0.001f) {
+        fprintf(stderr, "Readable text was not enlarged when its field had room.\n");
+        return 70;
+    }
+    const float constrained_scale = f3d_fit_text_scale(
+        0.2f, 9.0f, 0.571f, 30.0f, 100.0f, 30.0f, 40.0f, 10.0f);
+    if (constrained_scale > 10.0f / 30.0f ||
+        constrained_scale > 40.0f / 100.0f) {
+        fprintf(stderr, "Readable text exceeded its field bounds.\n");
+        return 71;
+    }
+
     if (F3D_CLIP_EVENT_KEY_DOWN != 0x00000002 ||
         F3D_CLIP_EVENT_MOUSE_UP != 0x00000004 ||
         F3D_CLIP_EVENT_MOUSE_DOWN != 0x00000008 ||
@@ -767,6 +860,28 @@ int main(int argc, char **argv)
         config.key_codes[F3D_KEYMAP_CSTICK_UP] != 'I' ||
         config.key_codes[F3D_KEYMAP_CSTICK_RIGHT] != 'L' ||
         strcmp(config.game_id, "core-test") != 0) return 3;
+
+    FILE *override_base = fopen("test-user-base.ini", "wb");
+    if (!override_base) return 60;
+    fputs("[input]\ncursor=touch\n[keys]\nA=space\n"
+          "[game]\nid=override-test\n", override_base);
+    if (fclose(override_base) != 0) return 61;
+    F3DConfig override_config = {};
+    char override_path[512];
+    if (f3d_load_ini("test-user-base.ini", &override_config) != 0 ||
+        f3d_platform_user_ini_path(&override_config, override_path,
+                                   sizeof(override_path)) != 0) return 62;
+    FILE *override_file = fopen(override_path, "wb");
+    if (!override_file) return 63;
+    fputs("[input]\ncursor=dpad\n[keys]\nA=z\nDPAD_UP=w\n", override_file);
+    if (fclose(override_file) != 0 ||
+        f3d_load_ini("test-user-base.ini", &override_config) != 0 ||
+        override_config.cursor_mode != F3D_CURSOR_DPAD ||
+        override_config.key_codes[F3D_KEYMAP_A] != 'Z' ||
+        override_config.key_codes[F3D_KEYMAP_DPAD_UP] != 'W') return 64;
+    remove(override_path);
+    remove("test-user-base.ini");
+
     if (f3d_init(&config) != 0 ||
         g_platform_config.screen_width != 320 ||
         f3d_load_movie("test-timeline-v1.bin") != 0 ||
@@ -776,12 +891,37 @@ int main(int argc, char **argv)
     const F3DGameHooks hooks = {on_init, on_frame, on_click};
     f3d_set_hooks(&hooks);
     const char save_data[] = "save-data";
-    if (f3d_save_write("slot1", save_data, sizeof(save_data)) != 0) return 5;
-    char loaded[sizeof(save_data)] = {};
+    char save_path[512];
+    if (f3d_platform_save_path(&config, "slot1", save_path, sizeof(save_path)) != 0)
+        return 5;
+    char backup_path[520];
+    snprintf(backup_path, sizeof(backup_path), "%s.bak", save_path);
+    remove(save_path);
+    remove(backup_path);
+    const char updated_save_data[] = "updated-save";
+    const char latest_save_data[] = "latest-save";
+    if (f3d_save_write("slot1", save_data, sizeof(save_data)) != 0 ||
+        f3d_save_write("slot1", updated_save_data, sizeof(updated_save_data)) != 0 ||
+        f3d_save_write("slot1", latest_save_data, sizeof(latest_save_data)) != 0)
+        return 5;
+    FILE *backup_file = fopen(backup_path, "rb");
+    char backup_data[sizeof(updated_save_data)] = {};
+    if (!backup_file) return 65;
+    const size_t backup_size = fread(backup_data, 1, sizeof(backup_data), backup_file);
+    const int backup_close_status = fclose(backup_file);
+    if (backup_size != sizeof(backup_data) || backup_close_status != 0 ||
+        memcmp(backup_data, updated_save_data, sizeof(updated_save_data)) != 0) return 65;
+    char loaded[sizeof(latest_save_data)] = {};
     size_t loaded_size = 0;
     if (f3d_save_read("slot1", loaded, sizeof(loaded), &loaded_size) != 0 ||
-        loaded_size != sizeof(save_data) ||
-        memcmp(loaded, save_data, sizeof(save_data)) != 0) return 6;
+        loaded_size != sizeof(latest_save_data) ||
+        memcmp(loaded, latest_save_data, sizeof(latest_save_data)) != 0) return 6;
+    remove(save_path);
+    char recovered[sizeof(updated_save_data)] = {};
+    if (f3d_save_read("slot1", recovered, sizeof(recovered), &loaded_size) != 0 ||
+        loaded_size != sizeof(updated_save_data) ||
+        memcmp(recovered, updated_save_data, sizeof(updated_save_data)) != 0) return 73;
+    remove(backup_path);
     if (f3d_save_write("../escape", save_data, sizeof(save_data)) == 0) return 7;
     if (f3d_goto_and_play(0) == 0 || f3d_goto_and_play(2) == 0 ||
         f3d_goto_and_play(1) != 0) return 8;
@@ -2088,6 +2228,20 @@ int main(int argc, char **argv)
         memset(g_test_key_down, 0, sizeof(g_test_key_down));
         memset(g_test_key_pressed, 0, sizeof(g_test_key_pressed));
         memset(g_test_key_released, 0, sizeof(g_test_key_released));
+    }
+
+    if (!write_garbage_collection_timeline("test-timeline-gc.bin") ||
+        f3d_init(&config) != 0 ||
+        f3d_load_movie("test-timeline-gc.bin") != 0) return 59;
+    g_headless_poll_count = 0;
+    g_headless_poll_limit = 3;
+    g_headless_playback = true;
+    const int garbage_collection_result = f3d_run();
+    g_headless_playback = false;
+    remove("test-timeline-gc.bin");
+    if (garbage_collection_result != 0) {
+        fprintf(stderr, "AVM1 garbage collection failed: %s\n", f3d_last_error());
+        return 59;
     }
 
     // Test 31: Missing opcodes (0x8F Try, 0x2B CastOp, 0x2C ImplementsOp, 0x24 CloneSprite,

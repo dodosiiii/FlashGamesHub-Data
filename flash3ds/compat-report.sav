@@ -1,0 +1,17 @@
+3	appel sur undefined/null : .()
+2	Number.charCodeAt()
+2	membre lu sur undefined/null : .length
+1	BlurFilter: filter rendering unavailable
+1	ExternalInterface.call: host bridge unavailable
+1	LocalConnection.send: destination unavailable
+1	NetConnection.connect: streaming unavailable
+1	XMLSocket.connect: network sockets unavailable
+1	appel sur undefined/null : .addListener()
+1	appel sur undefined/null : .broadcastMessage()
+1	appel sur undefined/null : .concat()
+1	appel sur undefined/null : .lastIndexOf()
+1	fonction globale : counterFn()
+1	fonction globale : counterFn2()
+1	loadMovie: invalid target or non-local F3DT path
+1	loadMovie: local F3DT load failed
+1	membre écrit sur undefined/null : .42

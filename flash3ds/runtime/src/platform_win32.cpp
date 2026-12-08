@@ -784,6 +784,28 @@ int f3d_platform_save_path(
     return written > 0 && (size_t)written < capacity ? 0 : -1;
 }
 
+int f3d_platform_replace_file(const char *source, const char *destination)
+{
+    if (!source || !destination) return -1;
+    return MoveFileExA(source, destination,
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ? 0 : -1;
+}
+
+int f3d_platform_user_ini_path(const F3DConfig *config, char *out, size_t capacity)
+{
+    if (!config || !out || capacity == 0) return -1;
+    std::string root = env_or("F3D_SAVE_ROOT", "saves");
+    CreateDirectoryA(root.c_str(), NULL);
+    std::string game_dir = root + "\\" + config->game_id;
+    CreateDirectoryA(game_dir.c_str(), NULL);
+    int written = snprintf(out, capacity, "%s\\game.ini", game_dir.c_str());
+    return written > 0 && (size_t)written < capacity ? 0 : -1;
+}
+
+void f3d_platform_learn_key(uint8_t)
+{
+}
+
 int f3d_platform_init(const F3DConfig *config)
 {
     if (!config || !register_window_class()) {
@@ -984,6 +1006,11 @@ void f3d_platform_begin_frame(uint32_t background_color)
         }
         release_frame_dc(device);
     }
+}
+
+bool f3d_platform_begin_zoom_pass(uint32_t)
+{
+    return false;
 }
 
 void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,

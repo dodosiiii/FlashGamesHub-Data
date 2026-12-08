@@ -33,9 +33,10 @@ KEY_ALIASES = {
     "CTRL": "CONTROL",
     "SPACEBAR": "SPACE",
 }
-ACTION_KEYS = ("SPACE", "ENTER", "Z", "X", "C", "V", "A", "B", "SHIFT", "CONTROL")
+ACTION_KEYS = ("SPACE", "Z", "X", "C", "ENTER", "V", "B", "A", "SHIFT", "CONTROL")
 SCRIPT_KEY_NAMES = {
     "UP", "DOWN", "LEFT", "RIGHT", "SPACE", "ENTER", "ESCAPE", "SHIFT", "CONTROL",
+    *tuple("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
 }
 
 
@@ -214,6 +215,7 @@ def _normalize_key(value: str) -> str | None:
     if token in {
         "UP", "DOWN", "LEFT", "RIGHT", "W", "A", "S", "D",
         "SPACE", "ENTER", "ESCAPE", "SHIFT", "CONTROL", "Z", "X", "C", "V",
+        *tuple("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
     }:
         return token
     return None
@@ -239,48 +241,82 @@ def _keys_from_labels(labels: list[str]) -> set[str]:
                 lower,
             ):
                 keys.add(KEY_ALIASES.get(key.upper(), key.upper()))
-        for key in "zxcvab":
+        for key in "abcdefghijklmnopqrstuvwxyz":
             if re.search(
                 rf"\b(?:press|hold|use|hit)\s+(?:(?:the|your)\s+)?(?:key\s+)?{key}\b"
-                rf"|\b{key}\s+(?:key|button)\b",
+                rf"|\b{key}\s+(?:key|button)\b"
+                rf"|\b{key}\s+to\s+(?:pause|resume|continue|start|select|move|jump|fire)\b",
                 lower,
             ):
                 keys.add(key.upper())
+        if re.search(r"\b(?:pause|resume)\b", lower):
+            keys.add("P")
     return keys
 
 
 def _recommendation(
     keys: set[str],
     label_keys: set[str],
+    labels: list[str],
     has_clickable_ui: bool,
     mouse_events: int,
 ) -> dict:
     found = set(keys)
-    has_directions = bool(found & {"UP", "DOWN", "LEFT", "RIGHT", "W", "A", "S", "D"})
+    arrow_keys = found & {"UP", "DOWN", "LEFT", "RIGHT"}
+    wasd_keys = found & {"W", "A", "S", "D"}
+    has_directions = bool(arrow_keys or wasd_keys)
     cursor = "touch" if has_clickable_ui or mouse_events or not has_directions else "stick"
     mapping = {}
-    direction_source = "arrows" if found & {"UP", "DOWN", "LEFT", "RIGHT"} else "wasd"
-    if has_directions:
-        direction_keys = (
-            ("DPAD_UP", "UP" if direction_source == "arrows" else "W"),
-            ("DPAD_DOWN", "DOWN" if direction_source == "arrows" else "S"),
-            ("DPAD_LEFT", "LEFT" if direction_source == "arrows" else "A"),
-            ("DPAD_RIGHT", "RIGHT" if direction_source == "arrows" else "D"),
+    direction_pairs = (
+        ("UP", "W", "UP"),
+        ("DOWN", "S", "DOWN"),
+        ("LEFT", "A", "LEFT"),
+        ("RIGHT", "D", "RIGHT"),
+    )
+    if arrow_keys:
+        mapping.update(
+            (f"DPAD_{dpad}", arrow)
+            for arrow, _, dpad in direction_pairs if arrow in arrow_keys
         )
-        mapping.update((button, key) for button, key in direction_keys if key in found)
+    elif wasd_keys:
+        mapping.update(
+            (f"DPAD_{dpad}", wasd)
+            for _, wasd, dpad in direction_pairs if wasd in wasd_keys
+        )
+    if arrow_keys and wasd_keys:
+        mapping.update(
+            (f"CIRCLE_{dpad}", wasd)
+            for _, wasd, dpad in direction_pairs if wasd in wasd_keys
+        )
+    elif wasd_keys:
+        mapping.update(
+            (f"CIRCLE_{dpad}", wasd)
+            for _, wasd, dpad in direction_pairs if wasd in wasd_keys
+        )
 
-    is_wasd = {"W", "A", "S", "D"}.issubset(found)
-    primary = next((
+    pause_keys = [key for key in ("ESCAPE", "P", "ENTER") if key in found]
+    for button, key in zip(("START", "SELECT"), pause_keys):
+        mapping[button] = key
+    unassigned_pause_keys = pause_keys[2:]
+
+    occupied = set(mapping.values())
+    action_keys = [
         key for key in ACTION_KEYS
-        if key in found and not (key == "A" and is_wasd)
-    ), None)
-    if primary:
-        mapping["A"] = primary
-    if "ESCAPE" in found:
-        mapping["B"] = "ESCAPE"
-    for button, key in (("X", "X"), ("Y", "C"), ("L", "SHIFT"), ("R", "CONTROL")):
-        if key in found and key not in mapping.values():
-            mapping[button] = key
+        if key in found and key not in occupied and key not in pause_keys
+    ]
+    for button, key in zip(("A", "B", "X", "Y"), action_keys):
+        mapping[button] = key
+        occupied.add(key)
+    remaining = [
+        key for key in sorted(found)
+        if key not in occupied and key not in pause_keys
+        and key not in {"UP", "DOWN", "LEFT", "RIGHT", "W", "A", "S", "D"}
+    ]
+    remaining_buttons = ("L", "R", "ZL", "ZR", "CSTICK_UP", "CSTICK_DOWN",
+                         "CSTICK_LEFT", "CSTICK_RIGHT")
+    for button, key in zip(remaining_buttons, remaining):
+        mapping[button] = key
+    unmapped_keys = unassigned_pause_keys + remaining[len(remaining_buttons):]
 
     confidence = (
         "high" if mouse_events or label_keys
@@ -291,16 +327,24 @@ def _recommendation(
     if has_clickable_ui or mouse_events:
         rationale.append("Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.")
     if has_directions:
-        rationale.append("Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.")
-    if primary:
-        rationale.append(f"La touche d'action détectée {primary} est attribuée à A.")
+        if arrow_keys:
+            rationale.append("Les flèches détectées sont attribuées à la croix directionnelle.")
+        if wasd_keys:
+            rationale.append("WASD est attribué au Circle Pad.")
+    if action_keys:
+        rationale.append(f"La touche d'action prioritaire {action_keys[0]} est attribuée à A.")
     if "ESCAPE" in found:
-        rationale.append("Échap est attribuée à B pour le retour ou l'annulation.")
+        rationale.append("Échap est attribuée à START pour le menu ou la pause.")
     if not rationale:
         rationale.append("Aucune commande explicite n'a été détectée ; le profil reste une proposition prudente.")
     return {
         "cursor": cursor,
         "keys": mapping,
+        "action_key_codes": [
+            code for code in (_flash_key_code(key) for key in action_keys) if code
+        ],
+        "unmapped_keys": unmapped_keys,
+        "unmapped_key_codes": sorted(_flash_key_code(key) for key in unmapped_keys),
         "confidence": confidence,
         "rationale": rationale,
         "ini_snippet": (
@@ -310,6 +354,27 @@ def _recommendation(
                if mapping else "")
         ),
     }
+
+
+def _flash_key_code(key: str) -> int:
+    special_codes = {
+        "BACKSPACE": 8,
+        "TAB": 9,
+        "ENTER": 13,
+        "SHIFT": 16,
+        "CONTROL": 17,
+        "ESCAPE": 27,
+        "SPACE": 32,
+        "LEFT": 37,
+        "UP": 38,
+        "RIGHT": 39,
+        "DOWN": 40,
+    }
+    if key in special_codes:
+        return special_codes[key]
+    if len(key) == 1 and key.isascii() and key.isalnum():
+        return ord(key.upper())
+    return 0
 
 
 def analyze_swf(data: bytes, game_id: str, swf_name: str) -> dict:
@@ -414,7 +479,7 @@ def analyze_swf(data: bytes, game_id: str, swf_name: str) -> dict:
     )
     has_clickable_ui = bool(buttons or pointer_events or mouse_instruction)
     recommendation = _recommendation(
-        detected_keys, label_keys, has_clickable_ui, pointer_events
+        detected_keys, label_keys, labels, has_clickable_ui, pointer_events
     )
 
     prioritized_labels = [
@@ -467,6 +532,9 @@ def analyze_swf(data: bytes, game_id: str, swf_name: str) -> dict:
             "keyboard_keys": sorted(script_keys),
             "label_keys": sorted(label_keys),
             "detected_keys": sorted(detected_keys),
+            "detected_key_codes": sorted(
+                code for code in (_flash_key_code(key) for key in detected_keys) if code
+            ),
         },
         "recommendation": recommendation,
         "warnings": warnings,
@@ -625,7 +693,7 @@ def main() -> int:
 
     try:
         report = analyze_swf(args.swf.read_bytes(), args.game, str(args.swf))
-        output = args.output or ROOT / "games" / args.game / "controls-report.json"
+        output = args.output or ROOT / "games" / args.game / "controls.json"
         if args.apply:
             game_dir = ROOT / "games" / args.game
             config_paths = [game_dir / "game.ini"]
@@ -641,7 +709,11 @@ def main() -> int:
             for path, content in updated_configs:
                 path.write_text(content, encoding="utf-8")
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        serialized_report = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+        output.write_text(serialized_report, encoding="utf-8")
+        romfs_report = ROOT / "games" / args.game / "romfs" / "controls.json"
+        romfs_report.parent.mkdir(parents=True, exist_ok=True)
+        romfs_report.write_text(serialized_report, encoding="utf-8")
     except (OSError, SWFError, struct.error) as exc:
         print(f"Erreur d'analyse des commandes : {exc}", file=sys.stderr)
         return 1
