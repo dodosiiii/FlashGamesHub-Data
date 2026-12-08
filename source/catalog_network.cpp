@@ -40,8 +40,10 @@ constexpr u32 kSocBufferSize = 0x100000;
 constexpr long kPackageTimeoutMs = 1800000L;
 constexpr long kPackageLowSpeedLimit = 1024L;
 constexpr long kPackageLowSpeedTime = 120L;
-constexpr long kPackageBufferSize = 256L * 1024L;
+constexpr long kPackageBufferSize = 384L * 1024L;
 constexpr std::size_t kPackageFileBufferSize = 256 * 1024;
+constexpr std::size_t kPackageWriteBufferSize = 384 * 1024;
+enum class PackageBufferState : u8 { Empty, Ready, Writing };
 
 LightLock gStateLock;
 bool gLockInitialized = false;
@@ -271,7 +273,7 @@ void downloadWorker(void*) {
         curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");  // gzip si disponible : catalogue plus rapide a charger
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveResponse);
         curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -310,23 +312,160 @@ struct GameFileSink {
     mbedtls_sha256_context hash;
     u32 expectedBytes;
     u32 receivedBytes;
+    u32 writtenBytes;
     u32 maxBytes;
     bool hashFailed;
+    bool writerFailed;
+    bool writerStopping;
+    char* writerBuffers;
+    std::size_t writerBufferSizes[2];
+    std::size_t writerBufferUsed;
+    PackageBufferState writerBufferStates[2];
+    u8 writerBufferIndex;
+    LightLock writerLock;
+    CondVar writerWork;
+    CondVar writerSpace;
+    Thread writerThread;
 };
+
+void packageFileWriter(void* userData) {
+    GameFileSink* sink = static_cast<GameFileSink*>(userData);
+    for (;;) {
+        LightLock_Lock(&sink->writerLock);
+        int bufferIndex = -1;
+        while (bufferIndex < 0) {
+            for (int i = 0; i < 2; ++i) {
+                if (sink->writerBufferStates[i] == PackageBufferState::Ready) {
+                    bufferIndex = i;
+                    break;
+                }
+            }
+            if (bufferIndex >= 0) break;
+            if (sink->writerStopping) {
+                LightLock_Unlock(&sink->writerLock);
+                return;
+            }
+            CondVar_Wait(&sink->writerWork, &sink->writerLock);
+        }
+
+        sink->writerBufferStates[bufferIndex] = PackageBufferState::Writing;
+        const std::size_t bytes = sink->writerBufferSizes[bufferIndex];
+        char* buffer = sink->writerBuffers + static_cast<std::size_t>(bufferIndex) * kPackageWriteBufferSize;
+        LightLock_Unlock(&sink->writerLock);
+
+        const std::size_t written = std::fwrite(buffer, 1, bytes, sink->file);
+
+        LightLock_Lock(&sink->writerLock);
+        if (written != bytes) {
+            sink->writerFailed = true;
+            sink->writerStopping = true;
+            for (PackageBufferState& state : sink->writerBufferStates) {
+                if (state == PackageBufferState::Ready) state = PackageBufferState::Empty;
+            }
+        } else {
+            sink->writtenBytes += static_cast<u32>(written);
+        }
+        sink->writerBufferStates[bufferIndex] = PackageBufferState::Empty;
+        CondVar_Broadcast(&sink->writerSpace);
+        CondVar_Broadcast(&sink->writerWork);
+        LightLock_Unlock(&sink->writerLock);
+    }
+}
+
+bool startPackageFileWriter(GameFileSink* sink) {
+    sink->writerBuffers = static_cast<char*>(memalign(0x1000, kPackageWriteBufferSize * 2));
+    if (!sink->writerBuffers) return false;
+    LightLock_Init(&sink->writerLock);
+    CondVar_Init(&sink->writerWork);
+    CondVar_Init(&sink->writerSpace);
+
+    s32 priority = 0x30;
+    svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
+    if (priority > 0x18) --priority;
+    sink->writerThread = threadCreate(packageFileWriter, sink, 0x10000, priority, -2, false);
+    if (!sink->writerThread) {
+        std::free(sink->writerBuffers);
+        sink->writerBuffers = nullptr;
+        return false;
+    }
+    return true;
+}
+
+bool queuePackageFileBytes(GameFileSink* sink, const char* data, std::size_t bytes) {
+    std::size_t copied = 0;
+    while (copied < bytes) {
+        LightLock_Lock(&sink->writerLock);
+        while (sink->writerBufferStates[sink->writerBufferIndex] != PackageBufferState::Empty &&
+               !sink->writerFailed && !gCancel.load()) {
+            CondVar_WaitTimeout(&sink->writerSpace, &sink->writerLock, 100000000LL);
+        }
+        if (sink->writerFailed || gCancel.load()) {
+            LightLock_Unlock(&sink->writerLock);
+            return false;
+        }
+
+        const std::size_t available = kPackageWriteBufferSize - sink->writerBufferUsed;
+        const std::size_t remaining = bytes - copied;
+        const std::size_t count = remaining < available ? remaining : available;
+        char* destination = sink->writerBuffers +
+            static_cast<std::size_t>(sink->writerBufferIndex) * kPackageWriteBufferSize +
+            sink->writerBufferUsed;
+        std::memcpy(destination, data + copied, count);
+        sink->writerBufferUsed += count;
+        copied += count;
+
+        if (sink->writerBufferUsed == kPackageWriteBufferSize) {
+            sink->writerBufferSizes[sink->writerBufferIndex] = sink->writerBufferUsed;
+            sink->writerBufferStates[sink->writerBufferIndex] = PackageBufferState::Ready;
+            sink->writerBufferUsed = 0;
+            sink->writerBufferIndex ^= 1;
+            CondVar_Signal(&sink->writerWork);
+        }
+        LightLock_Unlock(&sink->writerLock);
+    }
+    return true;
+}
+
+bool finishPackageFileWriter(GameFileSink* sink) {
+    LightLock_Lock(&sink->writerLock);
+    if (sink->writerBufferUsed && !sink->writerFailed) {
+        const u8 bufferIndex = sink->writerBufferIndex;
+        while (sink->writerBufferStates[bufferIndex] != PackageBufferState::Empty && !sink->writerFailed) {
+            CondVar_Wait(&sink->writerSpace, &sink->writerLock);
+        }
+        if (!sink->writerFailed) {
+            sink->writerBufferSizes[bufferIndex] = sink->writerBufferUsed;
+            sink->writerBufferStates[bufferIndex] = PackageBufferState::Ready;
+            sink->writerBufferUsed = 0;
+            CondVar_Signal(&sink->writerWork);
+        }
+    }
+    sink->writerStopping = true;
+    CondVar_Broadcast(&sink->writerWork);
+    LightLock_Unlock(&sink->writerLock);
+
+    const Result joined = threadJoin(sink->writerThread, U64_MAX);
+    if (R_FAILED(joined)) return false;
+    threadFree(sink->writerThread);
+    sink->writerThread = nullptr;
+    std::free(sink->writerBuffers);
+    sink->writerBuffers = nullptr;
+    return !sink->writerFailed && sink->writtenBytes == sink->receivedBytes;
+}
 
 std::size_t receiveGamePackage(char* data, std::size_t itemSize, std::size_t itemCount, void* userData) {
     if (itemSize != 0 && itemCount > static_cast<std::size_t>(-1) / itemSize) return 0;
     const std::size_t bytes = itemSize * itemCount;
     GameFileSink* sink = static_cast<GameFileSink*>(userData);
     const u32 limit = sink && sink->expectedBytes ? sink->expectedBytes : (sink ? sink->maxBytes : 0);
-    if (!sink || !sink->file || bytes > limit - sink->receivedBytes) return 0;
+    if (!sink || !sink->file || sink->receivedBytes > limit || bytes > limit - sink->receivedBytes) return 0;
     if (mbedtls_sha256_update_ret(&sink->hash, reinterpret_cast<const unsigned char*>(data), bytes) != 0) {
         sink->hashFailed = true;
         return 0;
     }
-    const std::size_t written = std::fwrite(data, 1, bytes, sink->file);
-    sink->receivedBytes += static_cast<u32>(written);
-    return written;
+    if (!queuePackageFileBytes(sink, data, bytes)) return 0;
+    sink->receivedBytes += static_cast<u32>(bytes);
+    return bytes;
 }
 
 bool digestMatches(const unsigned char digest[32], const char* expected) {
@@ -487,10 +626,17 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
         sink.maxBytes = maxBytes;
         mbedtls_sha256_init(&sink.hash);
         const bool hashStarted = mbedtls_sha256_starts_ret(&sink.hash, 0) == 0;
+        if (!hashStarted || !startPackageFileWriter(&sink)) {
+            mbedtls_sha256_free(&sink.hash);
+            std::fclose(output);
+            std::remove(tempPath);
+            *reason = hashStarted ? "Tampon de téléchargement indisponible" : "Vérification SHA indisponible";
+            return false;
+        }
 
         CURLcode request = CURLE_FAILED_INIT;
         long responseCode = 0;
-        CURL* curl = hashStarted ? curl_easy_init() : nullptr;
+        CURL* curl = curl_easy_init();
         if (curl) {
             curl_easy_setopt(curl, CURLOPT_URL, url);
             curl_easy_setopt(curl, CURLOPT_CAINFO, resolveCaBundlePath());
@@ -507,7 +653,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kPackageLowSpeedTime);
             curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, kPackageBufferSize);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
+            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
             curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveGamePackage);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
@@ -518,6 +664,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &responseCode);
             curl_easy_cleanup(curl);
         }
+        const bool writerFinished = finishPackageFileWriter(&sink);
         unsigned char digest[32]{};
         const bool hashFinished = hashStarted && mbedtls_sha256_finish_ret(&sink.hash, digest) == 0;
         mbedtls_sha256_free(&sink.hash);
@@ -528,7 +675,8 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             *reason = "Annulé";
             return false;
         }
-        if (request == CURLE_OK && responseCode == 200 && !sink.hashFailed && closed && hashFinished) {
+        if (request == CURLE_OK && responseCode == 200 && !sink.hashFailed &&
+            writerFinished && closed && hashFinished) {
             const bool sizeOk = expectedBytes ? sink.receivedBytes == expectedBytes : sink.receivedBytes > 0;
             if (!sizeOk) {
                 std::remove(tempPath);
@@ -553,9 +701,11 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             *reason = "Erreur de certificat HTTPS";
             return false;
         }
-        if (request == CURLE_WRITE_ERROR || request == CURLE_FILESIZE_EXCEEDED || sink.hashFailed || !closed) {
-            *reason = sink.receivedBytes >= (expectedBytes ? expectedBytes : maxBytes) ? "Taille du fichier inattendue"
-                                                                                       : "Écriture SD impossible";
+        if (request == CURLE_WRITE_ERROR || request == CURLE_FILESIZE_EXCEEDED ||
+            sink.hashFailed || sink.writerFailed || !writerFinished || !closed) {
+            *reason = sink.writerFailed || !writerFinished || !closed ||
+                sink.receivedBytes < (expectedBytes ? expectedBytes : maxBytes)
+                ? "Écriture SD impossible" : "Taille du fichier inattendue";
             return false;
         }
         const bool retryable = request == CURLE_OPERATION_TIMEDOUT || request == CURLE_COULDNT_CONNECT ||
@@ -729,7 +879,7 @@ void screenshotWorker(void*) {
                 curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
                 curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
+                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
                 curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
                 curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveScreenshot);
                 curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);

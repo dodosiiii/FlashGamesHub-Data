@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.2.2-dev",
+  "latest_version": "0.2.3-dev",
   "minimum_supported_version": "0.2.0-dev",
-  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.2-dev/FlashGamesHub.cia",
-  "sha256": "c8fb2e3ab84885f86fd36b32fbbf485758ad14148dcf7e88288fe79c8271d5f9",
-  "release_notes": "v0.2.2-dev increases HTTPS and SD write buffering for game downloads. Actual speed depends on the console, SD card, and Wi-Fi network."
+  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.3-dev/FlashGamesHub.cia",
+  "sha256": "787b47b4089a2df159e12fae57b05ebb720a8074617de4ee46f6adc1d9b772a5",
+  "release_notes": "v0.2.3-dev overlaps HTTPS downloads with SD writes using a two-buffer pipeline while retaining SHA-256 verification. Actual speed depends on the console, SD card, and Wi-Fi network."
 }
