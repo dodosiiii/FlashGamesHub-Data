@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 13,
+  "catalog_version": 14,
   "updated_at": "2026-12-08",
   "games": [
     {
@@ -706,17 +706,21 @@
       "developer": null,
       "cover": null,
       "screenshots": [],
-      "status": "development",
+      "status": "available",
       "compatibility": {
-        "3ds": "unverified",
-        "new_3ds": "unverified"
+        "3ds": "supported",
+        "new_3ds": "supported"
       },
-      "version": null,
-      "size_bytes": null,
-      "download_url": null,
-      "sha256": null,
-      "description_fr": "Fiche du catalogue en développement. Aucun paquet Nintendo 3DS vérifié n'est publié.",
-      "description_en": "Catalog listing in development. No verified Nintendo 3DS package is published."
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 156043656,
+      "download_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.3dsx",
+      "sha256": "6a8c65ba46f6206077c89e993f03cf16b7513e69bac7539c7c74095645a789fe",
+      "cia_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.cia",
+      "cia_size_bytes": 157086656,
+      "cia_sha256": "e124c0ab5cdd9d774498432585339f1258943dacc825a3b0cee93b9a4d251c80",
+      "description_fr": "Build Nintendo 3DS téléchargeable en .3dsx et .cia. Compatibilité testée sur 3DS/2DS et New 3DS/New 2DS.",
+      "description_en": "Nintendo 3DS build available as .3dsx and .cia. Compatibility tested on 3DS/2DS and New 3DS/New 2DS."
     },
     {
       "id": "super-mario-crossover",
