@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.2.2-dev",
+  "latest_version": "0.2.3-dev",
   "minimum_supported_version": "0.2.0-dev",
-  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.2-dev/FlashGamesHub.cia",
-  "sha256": "95689472ebd07a58b24ccd102e3bc3028306d1bc885f369116affa6932f66e63",
-  "release_notes": "v0.2.2-dev improves package download throughput with two alternating buffers and a separate SD writer thread while retaining SHA-256 verification. Actual speed depends on the console, SD card, and Wi-Fi network."
+  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.3-dev/FlashGamesHub.cia",
+  "sha256": "e8bfe29c7ab13feb6c5b7d6608e7523d7b5f6f22294a4fa52144f6c246696970",
+  "release_notes": "v0.2.3-dev shows live download speed and estimated remaining time, and offers updates for outdated games. Speed and ETA vary with Wi-Fi and SD performance."
 }

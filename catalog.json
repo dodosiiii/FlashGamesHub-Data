@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 14,
+  "catalog_version": 16,
   "updated_at": "2026-12-08",
   "games": [
     {
@@ -704,23 +704,26 @@
       "name": "Super Smash Flash",
       "genre": "Combat",
       "developer": null,
-      "cover": null,
-      "screenshots": [],
+      "cover": "data/covers/super-smash-flash.t3x",
+      "screenshots": [
+        "data/screenshots/super-smash-flash/gameplay-1.t3x",
+        "data/screenshots/super-smash-flash/gameplay-2.t3x"
+      ],
       "status": "available",
       "compatibility": {
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "1.0.0",
+      "version": "0.2.0",
       "file_type": "3dsx",
-      "size_bytes": 156043656,
+      "size_bytes": 156064636,
       "download_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.3dsx",
-      "sha256": "6a8c65ba46f6206077c89e993f03cf16b7513e69bac7539c7c74095645a789fe",
+      "sha256": "e238f4a8ac2cc43d11ab407a1f5d106b7fe29b5b2f3016d8f8c2b038f8ec173c",
       "cia_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.cia",
-      "cia_size_bytes": 157086656,
-      "cia_sha256": "e124c0ab5cdd9d774498432585339f1258943dacc825a3b0cee93b9a4d251c80",
-      "description_fr": "Build Nintendo 3DS téléchargeable en .3dsx et .cia. Compatibilité testée sur 3DS/2DS et New 3DS/New 2DS.",
-      "description_en": "Nintendo 3DS build available as .3dsx and .cia. Compatibility tested on 3DS/2DS and New 3DS/New 2DS."
+      "cia_size_bytes": 157107136,
+      "cia_sha256": "ad35b67a8dbd681c538dd753393526b3f41bf608d10e0c0f6881caa6a2f409a6",
+      "description_fr": "Jeu de combat de plateforme créé par des fans et inspiré de Super Smash Bros. Choisissez un combattant, enchaînez les attaques et tentez d'éjecter vos adversaires de l'arène. Cette version Flash est compilée pour Nintendo 3DS en .3dsx et .cia.",
+      "description_en": "Fan-made platform fighter inspired by Super Smash Bros. Choose a fighter, chain attacks, and try to knock opponents out of the arena. This Flash build is packaged for Nintendo 3DS as .3dsx and .cia."
     },
     {
       "id": "super-mario-crossover",

@@ -28,7 +28,7 @@ constexpr int kPageCount = 5;
 constexpr std::size_t kMaxFavorites = 64;
 constexpr std::size_t kMaxGenres = 16;
 constexpr float kDepth = 0.5f;
-constexpr const char* kHubVersion = "0.2.2-dev";
+constexpr const char* kHubVersion = "0.2.3-dev";
 constexpr const char* kDataDirectory = "sdmc:/3ds/FlashGamesHub";
 constexpr const char* kFavoritesPath = "sdmc:/3ds/FlashGamesHub/favorites.txt";
 constexpr const char* kFavoritesTempPath = "sdmc:/3ds/FlashGamesHub/favorites.txt.tmp";
@@ -158,6 +158,12 @@ float gLibraryScrollAnim = 0.0f;
 float gStoreSelAnim = 0.0f;
 float gLibrarySelAnim = 0.0f;
 float gProgressAnim = 0.0f;
+u64 gProgressSampleBytes = 0;
+u64 gProgressSampleTime = 0;
+u64 gProgressLastByteTime = 0;
+u64 gDownloadBytesPerSecond = 0;
+u64 gEstimatedSecondsRemaining = 0;
+bool gProgressSampleReady = false;
 unsigned gFrame = 0;
 unsigned gHoldFrames = 0;
 
@@ -315,6 +321,8 @@ constexpr Translation kTranslations[] = {
     {"Clavier de recherche indisponible", "Search keyboard unavailable"},
     {"Téléchargement terminé", "Download complete"},
     {"Téléchargement  %u %%", "Downloading  %u %%"},
+    {"Reste %s", "%s left"},
+    {"Calcul du débit...", "Calculating speed..."},
     {"Jeu déjà installé", "Game already installed"},
     {"Déjà installé", "Already installed"},
     {"Installer", "Install"},
@@ -717,6 +725,19 @@ void formatSize(u64 bytes, char* out, std::size_t capacity) {
         std::snprintf(out, capacity, gLang == 0 ? "%u Ko" : "%u KB", static_cast<unsigned>(bytes / kKi));
     } else {
         std::snprintf(out, capacity, gLang == 0 ? "%u o" : "%u B", static_cast<unsigned>(bytes));
+    }
+}
+
+void formatDuration(u64 seconds, char* out, std::size_t capacity) {
+    const u64 hours = seconds / 3600;
+    const u64 minutes = (seconds / 60) % 60;
+    const u64 remainingSeconds = seconds % 60;
+    if (hours > 0) {
+        std::snprintf(out, capacity, "%u:%02u:%02u", static_cast<unsigned>(hours),
+                      static_cast<unsigned>(minutes), static_cast<unsigned>(remainingSeconds));
+    } else {
+        std::snprintf(out, capacity, "%u:%02u", static_cast<unsigned>(minutes),
+                      static_cast<unsigned>(remainingSeconds));
     }
 }
 
@@ -2299,17 +2320,35 @@ void drawBottomFooter(const char* idleText) {
             u64 total = 0;
             getGamePackageProgress(&downloaded, &total);
             const unsigned percent = total ? static_cast<unsigned>((downloaded * 100) / total) : 0;
-            char progress[64];
+            char progress[160];
+            char fitted[128];
+            char speed[24];
+            char remaining[32];
+            formatSize(gDownloadBytesPerSecond, speed, sizeof(speed));
+            formatDuration(gEstimatedSecondsRemaining, remaining, sizeof(remaining));
+            char estimate[40];
+            if (gDownloadBytesPerSecond > 0 && gEstimatedSecondsRemaining > 0) {
+                std::snprintf(estimate, sizeof(estimate), L("Reste %s"), remaining);
+            } else {
+                std::snprintf(estimate, sizeof(estimate), "%s", L("Calcul du débit..."));
+            }
             if (total > 0) {
                 char dlSize[24];
                 char totSize[24];
                 formatSize(downloaded, dlSize, sizeof(dlSize));
                 formatSize(total, totSize, sizeof(totSize));
-                std::snprintf(progress, sizeof(progress), "%u %%  ·  %s / %s", percent, dlSize, totSize);
+                if (gDownloadBytesPerSecond > 0) {
+                    std::snprintf(progress, sizeof(progress), "%u %% · %s / %s · %s/s · %s",
+                                  percent, dlSize, totSize, speed, estimate);
+                } else {
+                    std::snprintf(progress, sizeof(progress), "%u %% · %s / %s · %s",
+                                  percent, dlSize, totSize, estimate);
+                }
             } else {
                 std::snprintf(progress, sizeof(progress), L("Téléchargement  %u %%"), percent);
             }
-            drawText(progress, 34, 216, 0.33f, kMuted);
+            fitText(progress, 274.0f, 0.29f, fitted, sizeof(fitted));
+            drawText(fitted, 34, 216, 0.29f, kMuted);
             drawCard(12, 234, 296, 4, kSurface2);
             if (gProgressAnim > 0.005f) {
                 float fill = 296.0f * gProgressAnim;
@@ -3080,8 +3119,38 @@ void updateAnimation() {
         getGamePackageProgress(&downloaded, &total);
         const float targetProgress = total > 0 ? static_cast<float>(downloaded) / static_cast<float>(total) : 0.0f;
         gProgressAnim += (targetProgress - gProgressAnim) * 0.25f;
+        const u64 now = osGetTime();
+        if (!gProgressSampleReady) {
+            gProgressSampleBytes = downloaded;
+            gProgressSampleTime = now;
+            gProgressLastByteTime = now;
+            gProgressSampleReady = true;
+        } else if (now > gProgressSampleTime && now - gProgressSampleTime >= 1000) {
+            const u64 elapsed = now - gProgressSampleTime;
+            const u64 received = downloaded > gProgressSampleBytes ? downloaded - gProgressSampleBytes : 0;
+            if (received > 0) {
+                const u64 sampleSpeed = received * 1000 / elapsed;
+                gDownloadBytesPerSecond = gDownloadBytesPerSecond > 0
+                    ? (gDownloadBytesPerSecond * 3 + sampleSpeed) / 4
+                    : sampleSpeed;
+                gProgressLastByteTime = now;
+            } else if (now - gProgressLastByteTime >= 4000) {
+                gDownloadBytesPerSecond = 0;
+            }
+            gProgressSampleBytes = downloaded;
+            gProgressSampleTime = now;
+        }
+        gEstimatedSecondsRemaining = gDownloadBytesPerSecond > 0 && total > downloaded
+            ? (total - downloaded + gDownloadBytesPerSecond - 1) / gDownloadBytesPerSecond
+            : 0;
     } else {
         gProgressAnim = 0.0f;
+        gProgressSampleReady = false;
+        gProgressSampleBytes = 0;
+        gProgressSampleTime = 0;
+        gProgressLastByteTime = 0;
+        gDownloadBytesPerSecond = 0;
+        gEstimatedSecondsRemaining = 0;
     }
 }
 
