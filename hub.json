@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.2.1-dev",
+  "latest_version": "0.2.2-dev",
   "minimum_supported_version": "0.2.0-dev",
-  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.1-dev/FlashGamesHub.cia",
-  "sha256": "5ec4d9b3b654a89b131c67221184fcd95e3724467b211d28281177a5d59df9c8",
-  "release_notes": "v0.2.1-dev improves safe preference and cache updates, shows Hub version requirements in Settings, and adds a Super Smash Flash catalog listing in development. No game package or unlicensed media is included."
+  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.2-dev/FlashGamesHub.cia",
+  "sha256": "c8fb2e3ab84885f86fd36b32fbbf485758ad14148dcf7e88288fe79c8271d5f9",
+  "release_notes": "v0.2.2-dev increases HTTPS and SD write buffering for game downloads. Actual speed depends on the console, SD card, and Wi-Fi network."
 }

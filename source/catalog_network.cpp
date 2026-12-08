@@ -40,7 +40,8 @@ constexpr u32 kSocBufferSize = 0x100000;
 constexpr long kPackageTimeoutMs = 1800000L;
 constexpr long kPackageLowSpeedLimit = 1024L;
 constexpr long kPackageLowSpeedTime = 120L;
-constexpr long kPackageBufferSize = 64L * 1024L;
+constexpr long kPackageBufferSize = 256L * 1024L;
+constexpr std::size_t kPackageFileBufferSize = 256 * 1024;
 
 LightLock gStateLock;
 bool gLockInitialized = false;
@@ -270,7 +271,7 @@ void downloadWorker(void*) {
         curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");  // gzip si disponible : catalogue plus rapide a charger
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.1-dev");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveResponse);
         curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -473,6 +474,13 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             *reason = "Écriture SD impossible";
             return false;
         }
+        static char fileBuffer[kPackageFileBufferSize];
+        if (std::setvbuf(output, fileBuffer, _IOFBF, sizeof(fileBuffer)) != 0) {
+            std::fclose(output);
+            std::remove(tempPath);
+            *reason = "Buffer SD indisponible";
+            return false;
+        }
         GameFileSink sink{};
         sink.file = output;
         sink.expectedBytes = expectedBytes;
@@ -499,7 +507,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kPackageLowSpeedTime);
             curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, kPackageBufferSize);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.1");
+            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
             curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveGamePackage);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
@@ -721,7 +729,7 @@ void screenshotWorker(void*) {
                 curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
                 curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.1");
+                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
                 curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
                 curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveScreenshot);
                 curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
