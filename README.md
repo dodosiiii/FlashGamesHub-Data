@@ -37,7 +37,8 @@ son icône et sa bannière. Lancer `.\build.ps1 clean` pour nettoyer les artefac
 L'interface et les descriptions du catalogue sont disponibles en anglais et
 en français; l'anglais est sélectionné par défaut.
 Pendant un téléchargement, le Hub affiche le débit mesuré et une estimation
-du temps restant; ces valeurs varient selon le Wi-Fi et la carte SD.
+du temps restant; il permet aussi de confirmer la réinstallation d'une
+version catalogue antérieure. Ces valeurs varient selon le Wi-Fi et la carte SD.
 
 Pour une installation CIA, copie `FlashGamesHub.cia` sur la carte SD et
 installe-le avec un gestionnaire CIA compatible. Pour Homebrew Launcher,

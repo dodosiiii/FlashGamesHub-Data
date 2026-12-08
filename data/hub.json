@@ -4,6 +4,6 @@
   "latest_version": "0.2.3-dev",
   "minimum_supported_version": "0.2.0-dev",
   "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.3-dev/FlashGamesHub.cia",
-  "sha256": "e8bfe29c7ab13feb6c5b7d6608e7523d7b5f6f22294a4fa52144f6c246696970",
-  "release_notes": "v0.2.3-dev shows live download speed and estimated remaining time, and offers updates for outdated games. Speed and ETA vary with Wi-Fi and SD performance."
+  "sha256": "643af0d820130783d160db01a1bea5a53a4e67540f82b2cdee2773fd7255a4c1",
+  "release_notes": "v0.2.3-dev shows live download speed and estimated remaining time, and allows confirmed reinstall when the catalog version is older. Speed and ETA vary with Wi-Fi and SD performance."
 }
