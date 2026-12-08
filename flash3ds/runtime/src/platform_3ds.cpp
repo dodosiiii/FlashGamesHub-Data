@@ -4,6 +4,7 @@
 #include <citro2d.h>
 
 #include <algorithm>
+#include <errno.h>
 #include <math.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -19,6 +20,10 @@
 namespace {
 const int kAudioChannelCount = 24;
 const size_t kMaxSoundDataBytes = 8 * 1024 * 1024;
+const size_t kSoundCacheEntryLimit = 256 * 1024;
+const size_t kSoundCacheLimit = 2 * 1024 * 1024;
+const size_t kAudioStreamBufferBytes = 64 * 1024;
+const size_t kAudioStreamThresholdBytes = 512 * 1024;
 const float kMinReadableTextPixels = 9.0f;
 const int kZoomHeaderHeight = 18;
 const float kZoomFactor = 1.6f;
@@ -32,8 +37,31 @@ struct AudioVoice {
     ndspWaveBuf wave;
     void *pcm;
     uint16_t sound_id;
+    uint16_t loops_remaining;
     uint8_t volume;
     uint32_t instance_id;
+    FILE *stream_file;
+    size_t stream_data_offset;
+    size_t stream_data_length;
+    size_t stream_data_remaining;
+    size_t stream_block_size;
+    bool stream_forever;
+};
+
+struct AudioWavHeader {
+    uint16_t format;
+    uint16_t channels;
+    uint16_t bits_per_sample;
+    uint32_t sample_rate;
+    size_t data_offset;
+    size_t data_length;
+};
+
+struct CachedSound {
+    uint8_t *pcm;
+    size_t pcm_length;
+    uint16_t channels;
+    uint32_t sample_rate;
 };
 
 struct CachedParsedText {
@@ -68,7 +96,6 @@ bool g_learned_keys[256] = {};
 uint32_t g_learned_key_uses[256] = {};
 bool g_learned_keys_dirty = false;
 bool g_manual_keymap = false;
-uint64_t g_last_learned_save_ms = 0;
 bool g_detected_keys[256] = {};
 uint8_t g_static_action_key_codes[256] = {};
 size_t g_static_action_key_count = 0;
@@ -82,12 +109,23 @@ uint32_t g_current_fps = 0;
 uint64_t g_last_frame_start_ms = 0;
 uint32_t g_frame_duration_ms = 0;
 bool g_debug_overlay = false;
+bool g_pause_open = false;
+bool g_debug_select_suppressed = false;
+bool g_zoom_close_b_suppressed = false;
+size_t g_pause_selection = 0;
+uint32_t g_action_time_ms = 0;
+uint32_t g_render_time_ms = 0;
 uint8_t g_last_key_code = 0;
 uint32_t g_frame_clip_count = 0;
 // DIAG temporaire : compteurs de dessin de la frame courante.
 uint32_t g_diag_bitmaps = 0, g_diag_rects = 0, g_diag_texts = 0;
 int32_t g_diag_x = 0, g_diag_y = 0, g_diag_w = 0, g_diag_h = 0, g_diag_alpha = 0;
+bool g_drawing_hud = false;
+uint32_t g_hud_draw_failures_current = 0;
+uint32_t g_hud_draw_failures_last = 0;
 AudioVoice g_audio_voices[kAudioChannelCount] = {};
+std::map<std::string, CachedSound> g_audio_sample_cache;
+size_t g_audio_sample_cache_bytes = 0;
 int g_pointer_x = 200;
 int g_pointer_y = 120;
 int g_stage_width = 400;
@@ -297,38 +335,55 @@ void load_font_aliases()
     fclose(file);
 }
 
-C2D_Font load_font_stem(const std::string &stem, const std::string &requested_face)
+C2D_Font load_font_stem(const std::string &stem, const std::string &requested_face,
+                        unsigned int size)
 {
-    std::map<std::string, C2D_Font>::const_iterator cached = g_custom_fonts.find(stem);
+    char size_suffix[16];
+    snprintf(size_suffix, sizeof(size_suffix), "_%u", size);
+    const std::string cache_key = stem + size_suffix;
+    std::map<std::string, C2D_Font>::const_iterator cached =
+        g_custom_fonts.find(cache_key);
     if (cached != g_custom_fonts.end()) return cached->second;
 
     char path[256];
-    const int written = snprintf(path, sizeof(path), "romfs:/fonts/%s.bcfnt", stem.c_str());
+    int written = snprintf(
+        path, sizeof(path), "romfs:/fonts/%s_%u.bcfnt", stem.c_str(), size);
     if (written <= 0 || (size_t)written >= sizeof(path)) {
         fprintf(stderr, "Flash3DS: police demandee=\"%s\" chemin essaye trop long\n",
                 requested_face.c_str());
         return NULL;
     }
     C2D_Font font = C2D_FontLoad(path);
+    if (!font) {
+        written = snprintf(
+            path, sizeof(path), "romfs:/fonts/%s.bcfnt", stem.c_str());
+        if (written > 0 && (size_t)written < sizeof(path))
+            font = C2D_FontLoad(path);
+    }
     fprintf(stderr, "Flash3DS: police demandee=\"%s\" chemin essaye=\"%s\" resultat=%s\n",
             requested_face.c_str(), path, font ? "chargee" : "absente");
-    g_custom_fonts[stem] = font;
+    g_custom_fonts[cache_key] = font;
     if (font) C2D_FontSetFilter(font, g_texture_filter, g_texture_filter);
     return font;
 }
 
-C2D_Font font_for_face(const char *font_face)
+C2D_Font font_for_face(const char *font_face, float requested_height)
 {
     const std::string face = font_face ? font_face : "Arial";
-    fprintf(stderr, "Flash3DS: police demandee=\"%s\"\n", face.c_str());
+    const unsigned int size = requested_height <= 16.0f ? 12
+        : requested_height <= 24.0f ? 20 : 30;
     const std::string stem = safe_font_stem(face.c_str());
     if (stem.empty()) return g_system_font;
-    std::map<std::string, C2D_Font>::const_iterator cached = g_custom_fonts.find(stem);
+    char size_suffix[16];
+    snprintf(size_suffix, sizeof(size_suffix), "_%u", size);
+    const std::string cache_key = stem + size_suffix;
+    std::map<std::string, C2D_Font>::const_iterator cached =
+        g_custom_fonts.find(cache_key);
     if (cached != g_custom_fonts.end()) {
         return cached->second ? cached->second : g_system_font;
     }
 
-    C2D_Font font = load_font_stem(stem, face);
+    C2D_Font font = load_font_stem(stem, face, size);
     if (font) return font;
 
     load_font_aliases();
@@ -337,9 +392,9 @@ C2D_Font font_for_face(const char *font_face)
     if (alias != g_font_aliases.end()) {
         const std::string alias_stem = safe_font_stem(alias->second.c_str());
         if (alias_stem != stem) {
-            font = load_font_stem(alias_stem, face);
+            font = load_font_stem(alias_stem, face, size);
             if (font) {
-                g_custom_fonts[stem] = font;
+                g_custom_fonts[cache_key] = font;
                 return font;
             }
         }
@@ -362,13 +417,83 @@ uint32_t read_u32_le(const uint8_t *data)
            ((uint32_t)data[3] << 24);
 }
 
+bool read_audio_wav_header(FILE *file, size_t file_length, AudioWavHeader *header)
+{
+    uint8_t riff[12];
+    if (fseek(file, 0, SEEK_SET) != 0 ||
+        fread(riff, 1, sizeof(riff), file) != sizeof(riff) ||
+        memcmp(riff, "RIFF", 4) != 0 || memcmp(riff + 8, "WAVE", 4) != 0) {
+        return false;
+    }
+
+    *header = {};
+    size_t offset = 12;
+    while (offset + 8 <= file_length) {
+        uint8_t chunk_header[8];
+        if (fseek(file, (long)offset, SEEK_SET) != 0 ||
+            fread(chunk_header, 1, sizeof(chunk_header), file) != sizeof(chunk_header)) {
+            return false;
+        }
+        const uint32_t chunk_length = read_u32_le(chunk_header + 4);
+        const size_t chunk_data = offset + 8;
+        if ((size_t)chunk_length > file_length - chunk_data) return false;
+        if (memcmp(chunk_header, "fmt ", 4) == 0 && chunk_length >= 16) {
+            uint8_t format[16];
+            if (fread(format, 1, sizeof(format), file) != sizeof(format)) return false;
+            header->format = read_u16_le(format);
+            header->channels = read_u16_le(format + 2);
+            header->sample_rate = read_u32_le(format + 4);
+            header->bits_per_sample = read_u16_le(format + 14);
+        } else if (memcmp(chunk_header, "data", 4) == 0) {
+            header->data_offset = chunk_data;
+            header->data_length = chunk_length;
+        }
+        offset = chunk_data + chunk_length + (chunk_length & 1);
+    }
+    return header->data_length > 0;
+}
+
+bool queue_audio_stream_chunk(AudioVoice &voice, int channel)
+{
+    while (voice.stream_data_remaining == 0) {
+        if (!voice.stream_forever && voice.loops_remaining == 0) return false;
+        if (!voice.stream_forever) --voice.loops_remaining;
+        if (fseek(voice.stream_file, (long)voice.stream_data_offset, SEEK_SET) != 0)
+            return false;
+        voice.stream_data_remaining = voice.stream_data_length;
+    }
+
+    size_t bytes = std::min(kAudioStreamBufferBytes, voice.stream_data_remaining);
+    bytes -= bytes % voice.stream_block_size;
+    if (bytes == 0 ||
+        fread(voice.pcm, 1, bytes, voice.stream_file) != bytes) return false;
+    voice.stream_data_remaining -= bytes;
+    voice.wave.data_vaddr = voice.pcm;
+    voice.wave.nsamples = (uint32_t)(bytes / voice.stream_block_size);
+    voice.wave.looping = false;
+    voice.wave.status = NDSP_WBUF_FREE;
+    DSP_FlushDataCache(voice.pcm, bytes);
+    ndspChnWaveBufAdd(channel, &voice.wave);
+    return true;
+}
+
 void reclaim_audio_voices(void)
 {
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
         AudioVoice &voice = g_audio_voices[channel];
         if (voice.pcm && voice.wave.status == NDSP_WBUF_DONE) {
-            linearFree(voice.pcm);
-            voice = {};
+            if (voice.stream_file && queue_audio_stream_chunk(voice, channel)) {
+                continue;
+            }
+            if (!voice.stream_file && voice.loops_remaining > 0) {
+                --voice.loops_remaining;
+                voice.wave.status = NDSP_WBUF_FREE;
+                ndspChnWaveBufAdd(channel, &voice.wave);
+            } else {
+                if (voice.stream_file) fclose(voice.stream_file);
+                linearFree(voice.pcm);
+                voice = {};
+            }
         }
     }
 }
@@ -492,7 +617,7 @@ void persist_keymap(void)
     if (ok) ok = fprintf(file, "[keys]\n") > 0;
     for (size_t i = 0; ok && i < F3D_KEYMAP_COUNT; ++i) {
         const uint8_t code = g_config.key_codes[i];
-        char value[2] = {};
+        char value[24] = {};
         const char *key_name = flash_key_name(code);
         if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9')) {
             value[0] = (char)code;
@@ -521,6 +646,9 @@ void persist_keymap(void)
             key_name = "right";
         } else if (code == 40) {
             key_name = "down";
+        } else if (strcmp(key_name, "AUTRE") == 0) {
+            snprintf(value, sizeof(value), "keycode-%u", (unsigned)code);
+            key_name = value;
         }
         ok = fprintf(file, "%s=%s\n", names[i], key_name) > 0;
     }
@@ -557,7 +685,7 @@ void persist_learned_keys(void)
         return;
     }
     g_learned_keys_dirty = false;
-    g_last_learned_save_ms = osGetTime();
+
 }
 
 bool keymap_slot_available(size_t slot)
@@ -760,6 +888,33 @@ uint8_t bitmap_glyph_column(char character, int column)
     return 0;
 }
 
+bool draw_ui_rect(float x, float y, float z, float width, float height,
+                  uint32_t color)
+{
+    const bool drawn = C2D_DrawRectSolid(x, y, z, width, height, color);
+    if (g_drawing_hud && !drawn) ++g_hud_draw_failures_current;
+    return drawn;
+}
+
+struct HudDrawScope {
+    HudDrawScope()
+    {
+        g_drawing_hud = true;
+        g_hud_draw_failures_current = 0;
+    }
+
+    ~HudDrawScope()
+    {
+        g_drawing_hud = false;
+        if (g_hud_draw_failures_current &&
+            g_hud_draw_failures_current != g_hud_draw_failures_last) {
+            fprintf(stderr, "Flash3DS: HUD draw failures: %lu\n",
+                    (unsigned long)g_hud_draw_failures_current);
+        }
+        g_hud_draw_failures_last = g_hud_draw_failures_current;
+    }
+};
+
 void draw_bitmap_text_scaled(const char *text, float x, float y,
                              float scale_x, float scale_y, uint32_t color)
 {
@@ -772,7 +927,7 @@ void draw_bitmap_text_scaled(const char *text, float x, float y,
                 bool on = column < 5 && (bitmap_glyph_column(*p, column) & (1u << row));
                 if (on && run_start < 0) run_start = column;
                 if (!on && run_start >= 0) {
-                    C2D_DrawRectSolid(x + (float)run_start * scale_x,
+                    draw_ui_rect(x + (float)run_start * scale_x,
                         y + (float)row * scale_y, 0.5f,
                         (float)(column - run_start) * scale_x, scale_y, color);
                     run_start = -1;
@@ -791,7 +946,7 @@ void draw_bitmap_text(const char *text, float x, float y, uint32_t color)
                 bool on = column < 5 && (bitmap_glyph_column(*p, column) & (1u << row));
                 if (on && run_start < 0) run_start = column;
                 if (!on && run_start >= 0) {
-                    C2D_DrawRectSolid(x + (float)run_start, y + (float)row,
+                    draw_ui_rect(x + (float)run_start, y + (float)row,
                         0.9f, (float)(column - run_start), 1.0f, color);
                     run_start = -1;
                 }
@@ -807,7 +962,10 @@ void draw_flash_key_label(uint8_t code, float x, float y, uint32_t color)
         snprintf(label, sizeof(label), "%c", toupper(code));
     } else {
         const char *name = code == 0 ? "---" : flash_key_name(code);
-        snprintf(label, sizeof(label), "%s", name);
+        if (strcmp(name, "AUTRE") == 0)
+            snprintf(label, sizeof(label), "CODE-%u", (unsigned)code);
+        else
+            snprintf(label, sizeof(label), "%s", name);
     }
     draw_bitmap_text(label, x, y, color);
 }
@@ -815,19 +973,20 @@ void draw_flash_key_label(uint8_t code, float x, float y, uint32_t color)
 void draw_hud_screen(void)
 {
     if (!g_hud_target || !g_graphics_ready) return;
+    HudDrawScope draw_scope;
     C2D_TargetClear(g_hud_target, C2D_Color32(9, 14, 25, 255));
     C2D_SceneBegin(g_hud_target);
     C2D_ViewReset();
     C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, 320);
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 320.0f, 240.0f,
+    draw_ui_rect(0.0f, 0.0f, 0.5f, 320.0f, 240.0f,
                       C2D_Color32(9, 14, 25, 255));
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.5f, 320.0f, 18.0f,
+    draw_ui_rect(0.0f, 0.0f, 0.5f, 320.0f, 18.0f,
                       C2D_Color32(27, 38, 57, 255));
     draw_bitmap_text(g_remap_open ? "CONTROLS  TOUCH HEADER TO CLOSE" :
-                     "FLASH3DS  SELECT=DEBUG",
+                     "FLASH3DS  L+R+SELECT=DEBUG",
                      7.0f, 6.0f, C2D_Color32(255, 226, 130, 255));
     if (!g_remap_open && !g_config.use_bottom_screen) {
-        C2D_DrawRectSolid(270.0f, 2.0f, 0.5f, 44.0f, 14.0f,
+        draw_ui_rect(270.0f, 2.0f, 0.5f, 44.0f, 14.0f,
                           C2D_Color32(54, 78, 105, 255));
         draw_bitmap_text("ZOOM", 276.0f, 6.0f,
                          C2D_Color32(255, 255, 255, 255));
@@ -854,42 +1013,92 @@ void draw_hud_screen(void)
         return;
     }
 
+    if (g_pause_open) {
+        static const char *const labels[] = {
+            "RESUME", "MASTER VOLUME", "ZOOM", "CURSOR MODE", "CONTROLS"
+        };
+        char row[48];
+        for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
+            const uint32_t color = i == g_pause_selection
+                ? C2D_Color32(100, 220, 255, 255)
+                : C2D_Color32(235, 239, 248, 255);
+            if (i == 1) {
+                snprintf(row, sizeof(row), "%c %s  %u%%",
+                         i == g_pause_selection ? '>' : ' ', labels[i],
+                         (unsigned)g_master_volume);
+            } else if (i == 2) {
+                snprintf(row, sizeof(row), "%c %s  %s",
+                         i == g_pause_selection ? '>' : ' ', labels[i],
+                         g_config.use_bottom_screen ? "N/A" :
+                         g_zoom_active ? "ON" : "OFF");
+            } else if (i == 3) {
+                const char *mode = g_config.cursor_mode == F3D_CURSOR_TOUCH
+                    ? "TOUCH" : g_config.cursor_mode == F3D_CURSOR_STICK
+                    ? "STICK" : "DPAD";
+                snprintf(row, sizeof(row), "%c %s  %s",
+                         i == g_pause_selection ? '>' : ' ', labels[i], mode);
+            } else {
+                snprintf(row, sizeof(row), "%c %s",
+                         i == g_pause_selection ? '>' : ' ', labels[i]);
+            }
+            draw_bitmap_text(row, 34.0f, 48.0f + (float)i * 24.0f, color);
+        }
+        draw_bitmap_text("UP/DOWN SELECT  LEFT/RIGHT CHANGE",
+                         8.0f, 190.0f, C2D_Color32(220, 228, 240, 255));
+        draw_bitmap_text("B OR START RESUME",
+                         8.0f, 205.0f, C2D_Color32(220, 228, 240, 255));
+        return;
+    }
+
     if (g_debug_overlay) {
         const struct mallinfo heap = mallinfo();
         char line[96];
         snprintf(line, sizeof(line), "FPS %lu  FRAME %lu MS",
                  (unsigned long)g_current_fps, (unsigned long)g_frame_duration_ms);
         draw_bitmap_text(line, 8.0f, 30.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "AS %lu MS  RENDER %lu MS",
+                 (unsigned long)g_action_time_ms,
+                 (unsigned long)g_render_time_ms);
+        draw_bitmap_text(line, 8.0f, 49.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "LINEAR FREE %lu KB",
                  (unsigned long)(linearSpaceFree() / 1024));
-        draw_bitmap_text(line, 8.0f, 49.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 68.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "HEAP USED %lu KB FREE %lu KB",
                  (unsigned long)(heap.uordblks / 1024),
                  (unsigned long)(heap.fordblks / 1024));
-        draw_bitmap_text(line, 8.0f, 68.0f, C2D_Color32(235, 239, 248, 255));
-        snprintf(line, sizeof(line), "GAME %s", g_config.game_id);
         draw_bitmap_text(line, 8.0f, 87.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "GAME %s", g_config.game_id);
+        draw_bitmap_text(line, 8.0f, 106.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "CURSOR %s  MODEL %s",
                  g_config.cursor_mode == F3D_CURSOR_TOUCH ? "TOUCH" :
                  g_config.cursor_mode == F3D_CURSOR_STICK ? "STICK" : "DPAD",
                  g_is_new_3ds ? "NEW3DS" : "3DS");
-        draw_bitmap_text(line, 8.0f, 106.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 125.0f, C2D_Color32(235, 239, 248, 255));
         size_t learned_count = 0;
         for (unsigned code = 1; code < 256; ++code)
             if (g_learned_keys[code]) ++learned_count;
         snprintf(line, sizeof(line), "LEARNED %lu  VIRTUAL %lu",
                  (unsigned long)learned_count,
                  (unsigned long)g_virtual_key_count);
-        draw_bitmap_text(line, 8.0f, 125.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 144.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "STAGE %dx%d  SCALE %.3f",
                  g_stage_width, g_stage_height, g_view_scale);
-        draw_bitmap_text(line, 8.0f, 144.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 163.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "LAST KEY %s  CLIP SETS %lu",
                  flash_key_name(g_last_key_code),
                  (unsigned long)g_frame_clip_count);
-        draw_bitmap_text(line, 8.0f, 163.0f, C2D_Color32(235, 239, 248, 255));
-        draw_bitmap_text("TOUCH HEADER FOR CONTROLS",
-                         8.0f, 182.0f, C2D_Color32(255, 226, 130, 255));
+        draw_bitmap_text(line, 8.0f, 182.0f, C2D_Color32(235, 239, 248, 255));
+        size_t active_audio_voices = 0;
+        for (const AudioVoice &voice : g_audio_voices)
+            if (voice.pcm) ++active_audio_voices;
+        snprintf(line, sizeof(line), "AUDIO %s VOICES %lu HUD FAIL %lu",
+                 g_audio_ready ? "ON" : "OFF",
+                 (unsigned long)active_audio_voices,
+                 (unsigned long)g_hud_draw_failures_last);
+        draw_bitmap_text(line, 8.0f, 201.0f,
+                         C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text("L+R+START PAUSE  TOUCH HEADER CONTROLS",
+                         8.0f, 220.0f, C2D_Color32(255, 226, 130, 255));
         return;
     }
 
@@ -914,7 +1123,7 @@ void draw_hud_screen(void)
         for (size_t i = 0; i < 6 && first + i < g_virtual_key_count; ++i) {
             const float x = 7.0f + (float)i * 51.0f;
             const uint32_t color = C2D_Color32(92, 102, 119, 255);
-            C2D_DrawRectSolid(x, 176.0f, 0.5f, 47.0f, 43.0f, color);
+            draw_ui_rect(x, 176.0f, 0.5f, 47.0f, 43.0f, color);
             draw_flash_key_label(g_virtual_key_codes[first + i],
                                  x + 7.0f, 184.0f,
                                  C2D_Color32(220, 224, 232, 255));
@@ -934,10 +1143,11 @@ void draw_hud_screen(void)
 
 void draw_zoom_overlay()
 {
-    C2D_DrawRectSolid(0.0f, 0.0f, 1.0f, 320.0f,
+    HudDrawScope draw_scope;
+    draw_ui_rect(0.0f, 0.0f, 1.0f, 320.0f,
                       (float)kZoomHeaderHeight,
                       C2D_Color32(18, 27, 43, 235));
-    draw_bitmap_text("ZOOM  L+CIRCLE MOVE  TAP TO CLOSE",
+    draw_bitmap_text("ZOOM  L+CIRCLE PAN  B/TAP HEADER EXIT",
                      6.0f, 6.0f, C2D_Color32(255, 226, 130, 255));
 }
 
@@ -948,19 +1158,22 @@ void draw_pointer_cursor()
     const float scale = std::max(g_view_scale, 0.01f);
     const float x = (float)g_pointer_x + 0.5f;
     const float y = (float)g_pointer_y + 0.5f;
-    const float arm = 8.0f / scale;
-    const float outline = 3.0f / scale;
-    const float stroke = 1.5f / scale;
-    const uint32_t black = C2D_Color32(0, 0, 0, 220);
+    const float arm = 11.0f / scale;
+    const float outline = 5.0f / scale;
+    const float stroke = 3.0f / scale;
+    const float center = 4.0f / scale;
+    const uint32_t black = C2D_Color32(0, 0, 0, 255);
     const uint32_t white = C2D_Color32(255, 255, 255, 255);
-    C2D_DrawRectSolid(x - arm, y - outline * 0.5f, 0.1f,
+    C2D_DrawRectSolid(x - arm, y - outline * 0.5f, 0.96f,
                       arm * 2.0f, outline, black);
-    C2D_DrawRectSolid(x - outline * 0.5f, y - arm, 0.1f,
+    C2D_DrawRectSolid(x - outline * 0.5f, y - arm, 0.96f,
                       outline, arm * 2.0f, black);
-    C2D_DrawRectSolid(x - arm + outline, y - stroke * 0.5f, 0.0f,
+    C2D_DrawRectSolid(x - arm + outline, y - stroke * 0.5f, 0.98f,
                       (arm - outline) * 2.0f, stroke, white);
-    C2D_DrawRectSolid(x - stroke * 0.5f, y - arm + outline, 0.0f,
+    C2D_DrawRectSolid(x - stroke * 0.5f, y - arm + outline, 0.98f,
                       stroke, (arm - outline) * 2.0f, white);
+    C2D_DrawRectSolid(x - center * 0.5f, y - center * 0.5f, 1.0f,
+                      center, center, C2D_Color32(255, 210, 0, 255));
 }
 
 void cycle_keymap_value(size_t slot, int direction)
@@ -1015,7 +1228,37 @@ int f3d_platform_save_path(
 
 int f3d_platform_replace_file(const char *source, const char *destination)
 {
-    return source && destination && rename(source, destination) == 0 ? 0 : -1;
+    if (!source || !destination) return -1;
+
+    struct stat destination_stat;
+    if (stat(destination, &destination_stat) != 0) {
+        return errno == ENOENT && rename(source, destination) == 0 ? 0 : -1;
+    }
+
+    char backup[512];
+    bool moved_old_file = false;
+    for (unsigned int attempt = 0; attempt < 100; ++attempt) {
+        int written = snprintf(
+            backup, sizeof(backup), "%s.f3d-backup-%u", destination, attempt);
+        if (written <= 0 || (size_t)written >= sizeof(backup)) return -1;
+        struct stat backup_stat;
+        if (stat(backup, &backup_stat) == 0) continue;
+        if (errno != ENOENT || rename(destination, backup) != 0) return -1;
+        moved_old_file = true;
+        break;
+    }
+    if (!moved_old_file) return -1;
+
+    if (rename(source, destination) != 0) {
+        if (rename(backup, destination) != 0) {
+            fprintf(stderr,
+                    "Flash3DS: restauration de %s impossible; sauvegarde conservée dans %s\n",
+                    destination, backup);
+        }
+        return -1;
+    }
+    remove(backup);
+    return 0;
 }
 
 int f3d_platform_user_ini_path(const F3DConfig *config, char *out, size_t capacity)
@@ -1040,6 +1283,7 @@ int f3d_platform_init(const F3DConfig *config)
     g_last_held_keys = 0;
     g_last_circle_mask = 0;
     g_last_key_code = 0;
+    g_master_volume = 100;
     g_frame_clip_count = 0;
     memset(g_learned_keys, 0, sizeof(g_learned_keys));
     memset(g_learned_key_uses, 0, sizeof(g_learned_key_uses));
@@ -1052,6 +1296,9 @@ int f3d_platform_init(const F3DConfig *config)
     g_debug_overlay = false;
     g_zoom_active = false;
     g_zoom_pass_rendered = false;
+    g_pause_open = false;
+    g_debug_select_suppressed = false;
+    g_zoom_close_b_suppressed = false;
     g_zoom_camera_x = 0.0f;
     g_zoom_camera_y = 0.0f;
     char user_ini_path[256];
@@ -1102,7 +1349,6 @@ int f3d_platform_init(const F3DConfig *config)
     });
     for (uint8_t code : learned_codes) map_learned_key(code);
     rebuild_virtual_keys();
-    g_last_learned_save_ms = osGetTime();
     osSetSpeedupEnable(is_new_3ds);
     g_bitmap_cache_limit = is_new_3ds ? (36 * 1024 * 1024) : (12 * 1024 * 1024);
     g_preload_budget_bytes = is_new_3ds ? (12 * 1024 * 1024) : (4 * 1024 * 1024);
@@ -1129,6 +1375,7 @@ int f3d_platform_init(const F3DConfig *config)
         return -1;
     }
     C2D_Prepare();
+    C2D_SetTintMode(C2D_TintMult);
     if (g_cfgu_ready) {
         g_system_font = C2D_FontLoadSystem(CFG_REGION_USA);
     }
@@ -1175,11 +1422,16 @@ int f3d_platform_init(const F3DConfig *config)
     // Audio is optional for the runtime. Some 3DS emulators do not expose
     // every NDSP command; a missing DSP must not terminate an otherwise
     // playable silent game.
-    if (R_SUCCEEDED(ndspInit())) {
+    const Result audio_init_result = ndspInit();
+    if (R_SUCCEEDED(audio_init_result)) {
+        ndspSetOutputMode(NDSP_OUTPUT_STEREO);
+        ndspSetOutputCount(2);
         ndspSetMasterVol(1.0f);
         g_audio_ready = true;
     } else {
         g_audio_ready = false;
+        fprintf(stderr, "Flash3DS: initialisation NDSP impossible (0x%08lx)\n",
+                (unsigned long)audio_init_result);
     }
     g_graphics_ready = true;
     g_stage_width = config->screen_width;
@@ -1217,23 +1469,31 @@ void f3d_platform_shutdown(void)
     g_bitmap_cache_bytes = 0;
     g_parsed_text_cache.clear();
     g_parsed_text_cache_entries = 0;
+    std::set<C2D_Font> freed_fonts;
     for (std::map<std::string, C2D_Font>::iterator it = g_custom_fonts.begin();
          it != g_custom_fonts.end(); ++it) {
-        if (it->second) C2D_FontFree(it->second);
+        if (it->second && freed_fonts.insert(it->second).second)
+            C2D_FontFree(it->second);
     }
     g_custom_fonts.clear();
     if (g_audio_ready) {
-        for (int channel = 0; channel < kAudioChannelCount; ++channel) {
-            ndspChnWaveBufClear(channel);
-            ndspChnReset(channel);
-            if (g_audio_voices[channel].pcm) {
-                linearFree(g_audio_voices[channel].pcm);
-                g_audio_voices[channel] = {};
-            }
-        }
         ndspExit();
         g_audio_ready = false;
     }
+    for (int channel = 0; channel < kAudioChannelCount; ++channel) {
+        if (g_audio_voices[channel].stream_file)
+            fclose(g_audio_voices[channel].stream_file);
+        if (g_audio_voices[channel].pcm)
+            linearFree(g_audio_voices[channel].pcm);
+        g_audio_voices[channel] = {};
+    }
+    for (std::map<std::string, CachedSound>::iterator it =
+             g_audio_sample_cache.begin();
+         it != g_audio_sample_cache.end(); ++it) {
+        free(it->second.pcm);
+    }
+    g_audio_sample_cache.clear();
+    g_audio_sample_cache_bytes = 0;
     if (g_graphics_ready) {
         C3D_RenderTargetDelete(g_target);
         if (g_hud_target) C3D_RenderTargetDelete(g_hud_target);
@@ -1274,24 +1534,37 @@ void f3d_platform_sleep(uint32_t milliseconds)
     svcSleepThread((int64_t)milliseconds * 1000000);
 }
 
+bool f3d_platform_is_paused(void)
+{
+    return g_pause_open || g_remap_open;
+}
+
+void f3d_platform_set_runtime_timings(uint32_t action_ms, uint32_t render_ms)
+{
+    g_action_time_ms = action_ms;
+    g_render_time_ms = render_ms;
+}
+
 void f3d_platform_learn_key(uint8_t code)
 {
     if (code == 0) return;
+    const bool is_new_key = !g_learned_keys[code];
     g_learned_keys[code] = true;
     g_detected_keys[code] = true;
     if (g_learned_key_uses[code] < UINT32_MAX) ++g_learned_key_uses[code];
     g_learned_keys_dirty = true;
-    if (!g_manual_keymap) {
+    if (is_new_key && !g_manual_keymap) {
         apply_learned_action_priority();
         rebuild_virtual_keys();
     }
-    map_learned_key(code);
+    if (is_new_key) map_learned_key(code);
 }
 
 void f3d_platform_poll(F3DPlatformInput *input)
 {
     if (!input) return;
     memset(input, 0, sizeof(*input));
+    update_view_transform();
     reclaim_audio_voices();
     hidScanInput();
     u32 held = hidKeysHeld();
@@ -1313,8 +1586,28 @@ void f3d_platform_poll(F3DPlatformInput *input)
     if (touching) hidTouchRead(&touch);
     const bool touch_started = touching && !g_touch_was_down;
     bool ui_touch = false;
-    if (!g_remap_open && (down & KEY_SELECT)) {
+    const bool zoom_close_pressed = g_zoom_active && (down & KEY_B) != 0;
+    if (zoom_close_pressed) {
+        g_zoom_active = false;
+        g_zoom_close_b_suppressed = true;
+    }
+    const bool debug_chord = (held & KEY_SELECT) &&
+        (held & KEY_L) && (held & KEY_R);
+    const u32 debug_chord_mask = KEY_SELECT | KEY_L | KEY_R;
+    const bool debug_hotkey = debug_chord &&
+        (previous_held & debug_chord_mask) != debug_chord_mask;
+    if (debug_chord) g_debug_select_suppressed = true;
+    if (!g_remap_open && !g_pause_open && debug_hotkey) {
         g_debug_overlay = !g_debug_overlay;
+    }
+    const bool pause_hotkey = (down & KEY_START) &&
+        (held & KEY_L) && (held & KEY_R);
+    if (!g_remap_open && !g_pause_open && pause_hotkey) {
+        g_pause_open = true;
+        g_pause_selection = 0;
+        g_zoom_active = false;
+        g_debug_overlay = false;
+        persist_learned_keys();
     }
     if (touch_started && !g_config.use_bottom_screen && touch.py < 20) {
         if (g_zoom_active) {
@@ -1331,6 +1624,67 @@ void f3d_platform_poll(F3DPlatformInput *input)
             }
         }
         ui_touch = true;
+    }
+    if (g_pause_open) {
+        auto activate_pause_item = [&]() {
+            switch (g_pause_selection) {
+            case 0:
+                g_pause_open = false;
+                persist_learned_keys();
+                break;
+            case 2:
+                if (g_config.use_bottom_screen) break;
+                g_zoom_active = !g_zoom_active;
+                if (g_zoom_active) clamp_zoom_camera();
+                g_pause_open = false;
+                break;
+            case 3:
+                g_config.cursor_mode = (F3DCursorMode)(
+                    ((int)g_config.cursor_mode + 1) % 3);
+                break;
+            case 4:
+                g_pause_open = false;
+                g_remap_open = true;
+                g_remap_selection = 0;
+                g_manual_keymap = true;
+                persist_learned_keys();
+                break;
+            default:
+                break;
+            }
+        };
+        if ((down & KEY_B) || ((down & KEY_START) && !pause_hotkey)) {
+            g_pause_open = false;
+            persist_learned_keys();
+        } else {
+            if (down & KEY_UP)
+                g_pause_selection = (g_pause_selection + 4) % 5;
+            if (down & KEY_DOWN)
+                g_pause_selection = (g_pause_selection + 1) % 5;
+            if (g_pause_selection == 1) {
+                if (down & KEY_LEFT)
+                    f3d_platform_set_master_volume(
+                        g_master_volume > 10 ? g_master_volume - 10 : 0);
+                if (down & KEY_RIGHT)
+                    f3d_platform_set_master_volume(
+                        g_master_volume < 90 ? g_master_volume + 10 : 100);
+            } else if (g_pause_selection == 3) {
+                if (down & KEY_LEFT)
+                    g_config.cursor_mode = (F3DCursorMode)(
+                        ((int)g_config.cursor_mode + 2) % 3);
+                if (down & KEY_RIGHT)
+                    g_config.cursor_mode = (F3DCursorMode)(
+                        ((int)g_config.cursor_mode + 1) % 3);
+            } else if (down & KEY_A) {
+                activate_pause_item();
+            }
+            if (touch_started && touch.py >= 42 && touch.py < 168) {
+                g_pause_selection = (size_t)(touch.py - 42) / 24;
+                if (g_pause_selection < 5) activate_pause_item();
+            }
+        }
+        g_touch_was_down = touching;
+        return;
     }
     if (g_remap_open) {
         if (down & KEY_UP) g_remap_selection = (g_remap_selection + F3D_KEYMAP_COUNT - 1) % F3D_KEYMAP_COUNT;
@@ -1381,9 +1735,14 @@ void f3d_platform_poll(F3DPlatformInput *input)
     uint8_t is_down[256] = {};
     uint8_t pressed[256] = {};
     for (size_t i = 0; i < F3D_KEYMAP_COUNT; ++i) {
-        if (zoom_pan && (i == F3D_KEYMAP_L || i >= F3D_KEYMAP_CIRCLE_UP)) {
+        if (zoom_pan &&
+            (i == F3D_KEYMAP_L ||
+             (i >= F3D_KEYMAP_CIRCLE_UP && i <= F3D_KEYMAP_CIRCLE_RIGHT))) {
             continue;
         }
+        if (i == F3D_KEYMAP_SELECT &&
+            (debug_chord || g_debug_select_suppressed)) continue;
+        if (i == F3D_KEYMAP_B && g_zoom_close_b_suppressed) continue;
         const uint8_t code = g_config.key_codes[i];
         if (!code || !keymap_slot_available(i)) continue;
         bool was_held = key_masks[i] && (previous_held & key_masks[i]);
@@ -1450,11 +1809,14 @@ void f3d_platform_poll(F3DPlatformInput *input)
     input->buttons[F3D_BUTTON_CSTICK_LEFT] = (held & KEY_CSTICK_LEFT) != 0;
     input->buttons[F3D_BUTTON_CSTICK_RIGHT] = (held & KEY_CSTICK_RIGHT) != 0;
     input->buttons[F3D_BUTTON_A] = (held & KEY_A) != 0;
-    input->buttons[F3D_BUTTON_B] = (held & KEY_B) != 0;
+    input->buttons[F3D_BUTTON_B] =
+        (held & KEY_B) != 0 && !g_zoom_close_b_suppressed;
     input->buttons[F3D_BUTTON_X] = (held & KEY_X) != 0;
     input->buttons[F3D_BUTTON_Y] = (held & KEY_Y) != 0;
     input->buttons[F3D_BUTTON_START] = (held & KEY_START) != 0;
-    input->buttons[F3D_BUTTON_SELECT] = (held & KEY_SELECT) != 0;
+    input->buttons[F3D_BUTTON_SELECT] =
+        (held & KEY_SELECT) != 0 &&
+        !debug_chord && !g_debug_select_suppressed;
 
     input->pointer_pressed = false;
     if (virtual_touch || ui_touch) {
@@ -1510,10 +1872,8 @@ void f3d_platform_poll(F3DPlatformInput *input)
     input->pointer_x = g_pointer_x;
     input->pointer_y = g_pointer_y;
     g_touch_was_down = touching;
-    const uint64_t now = osGetTime();
-    if (g_learned_keys_dirty && now - g_last_learned_save_ms >= 2000) {
-        persist_learned_keys();
-    }
+    if (!(held & KEY_SELECT)) g_debug_select_suppressed = false;
+    if (!(held & KEY_B)) g_zoom_close_b_suppressed = false;
 }
 
 int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
@@ -1664,60 +2024,136 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
         snprintf(path, sizeof(path), "romfs:/sounds/%u.wav",
                  (unsigned)asset_file_id);
     }
-    FILE *file = fopen(path, "rb");
-    if (!file) {
-        return -1;
-    }
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return -1;
-    }
-    long file_length = ftell(file);
-    if (file_length < 44 ||
-        (size_t)file_length > kMaxSoundDataBytes + 4096 ||
-        fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        return -1;
-    }
-    size_t wav_length = (size_t)file_length;
-    uint8_t *wav_data = (uint8_t *)malloc(wav_length);
-    if (!wav_data) {
-        fclose(file);
-        return -1;
-    }
-    bool read_ok = fread(wav_data, 1, wav_length, file) == wav_length;
-    fclose(file);
-    if (!read_ok ||
-        memcmp(wav_data, "RIFF", 4) != 0 ||
-        memcmp(wav_data + 8, "WAVE", 4) != 0) {
-        free(wav_data);
-        return -1;
-    }
-
     uint16_t format = 0;
     uint16_t channels = 0;
     uint16_t bits_per_sample = 0;
     uint32_t sample_rate = 0;
     const uint8_t *pcm_data = NULL;
     size_t pcm_length = 0;
-    size_t offset = 12;
-    while (offset + 8 <= wav_length) {
-        const uint8_t *chunk = wav_data + offset;
-        uint32_t chunk_length = read_u32_le(chunk + 4);
-        size_t chunk_data = offset + 8;
-        if ((size_t)chunk_length > wav_length - chunk_data) {
-            break;
+    uint8_t *wav_data = NULL;
+    size_t wav_length = 0;
+    const auto cached_sound = g_audio_sample_cache.find(path);
+    if (cached_sound != g_audio_sample_cache.end()) {
+        channels = cached_sound->second.channels;
+        sample_rate = cached_sound->second.sample_rate;
+        bits_per_sample = 16;
+        format = 1;
+        pcm_data = cached_sound->second.pcm;
+        pcm_length = cached_sound->second.pcm_length;
+    } else {
+        FILE *file = fopen(path, "rb");
+        if (!file) return -1;
+        if (fseek(file, 0, SEEK_END) != 0) {
+            fclose(file);
+            return -1;
         }
-        if (memcmp(chunk, "fmt ", 4) == 0 && chunk_length >= 16) {
-            format = read_u16_le(wav_data + chunk_data);
-            channels = read_u16_le(wav_data + chunk_data + 2);
-            sample_rate = read_u32_le(wav_data + chunk_data + 4);
-            bits_per_sample = read_u16_le(wav_data + chunk_data + 14);
-        } else if (memcmp(chunk, "data", 4) == 0) {
-            pcm_data = wav_data + chunk_data;
-            pcm_length = chunk_length;
+        const long file_length = ftell(file);
+        if (file_length < 44) {
+            fclose(file);
+            return -1;
         }
-        offset = chunk_data + chunk_length + (chunk_length & 1);
+        AudioWavHeader header = {};
+        if (!read_audio_wav_header(file, (size_t)file_length, &header)) {
+            fclose(file);
+            return -1;
+        }
+        const size_t header_block_size = (size_t)header.channels * 2;
+        if (header.format == 1 && (header.channels == 1 || header.channels == 2) &&
+            header.bits_per_sample == 16 && header.sample_rate > 0 &&
+            header.data_length % header_block_size == 0 &&
+            header.data_length > kAudioStreamThresholdBytes) {
+            int channel = -1;
+            for (int candidate = 0; candidate < kAudioChannelCount; ++candidate) {
+                if (!g_audio_voices[candidate].pcm) {
+                    channel = candidate;
+                    break;
+                }
+            }
+            if (channel < 0) {
+                fclose(file);
+                return -1;
+            }
+            void *linear_pcm = linearAlloc(kAudioStreamBufferBytes);
+            if (!linear_pcm) {
+                fclose(file);
+                return -1;
+            }
+            size_t first_bytes = std::min(
+                kAudioStreamBufferBytes, header.data_length);
+            first_bytes -= first_bytes % header_block_size;
+            if (first_bytes == 0 ||
+                fseek(file, (long)header.data_offset, SEEK_SET) != 0 ||
+                fread(linear_pcm, 1, first_bytes, file) != first_bytes) {
+                linearFree(linear_pcm);
+                fclose(file);
+                return -1;
+            }
+
+            AudioVoice &voice = g_audio_voices[channel];
+            voice = {};
+            voice.pcm = linear_pcm;
+            voice.sound_id = sound_id;
+            voice.loops_remaining = loops == F3D_SOUND_LOOP_FOREVER
+                ? 0 : (uint16_t)(loops - 1);
+            voice.volume = volume > 100 ? 100 : volume;
+            voice.instance_id = instance_id;
+            voice.stream_file = file;
+            voice.stream_data_offset = header.data_offset;
+            voice.stream_data_length = header.data_length;
+            voice.stream_data_remaining = header.data_length - first_bytes;
+            voice.stream_block_size = header_block_size;
+            voice.stream_forever = loops == F3D_SOUND_LOOP_FOREVER;
+            voice.wave.data_vaddr = linear_pcm;
+            voice.wave.nsamples = (uint32_t)(first_bytes / header_block_size);
+            voice.wave.looping = false;
+            voice.wave.status = NDSP_WBUF_FREE;
+            ndspChnReset(channel);
+            ndspChnSetFormat(
+                channel, header.channels == 1
+                    ? NDSP_FORMAT_MONO_PCM16 : NDSP_FORMAT_STEREO_PCM16);
+            ndspChnSetRate(channel, (float)header.sample_rate);
+            ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
+            set_audio_voice_volume(channel);
+            DSP_FlushDataCache(linear_pcm, first_bytes);
+            ndspChnWaveBufAdd(channel, &voice.wave);
+            return 0;
+        }
+        if ((size_t)file_length > kMaxSoundDataBytes + 4096 ||
+            fseek(file, 0, SEEK_SET) != 0) {
+            fclose(file);
+            return -1;
+        }
+        wav_length = (size_t)file_length;
+        wav_data = (uint8_t *)malloc(wav_length);
+        if (!wav_data) {
+            fclose(file);
+            return -1;
+        }
+        const bool read_ok = fread(wav_data, 1, wav_length, file) == wav_length;
+        fclose(file);
+        if (!read_ok || memcmp(wav_data, "RIFF", 4) != 0 ||
+            memcmp(wav_data + 8, "WAVE", 4) != 0) {
+            free(wav_data);
+            return -1;
+        }
+
+        size_t offset = 12;
+        while (offset + 8 <= wav_length) {
+            const uint8_t *chunk = wav_data + offset;
+            const uint32_t chunk_length = read_u32_le(chunk + 4);
+            const size_t chunk_data = offset + 8;
+            if ((size_t)chunk_length > wav_length - chunk_data) break;
+            if (memcmp(chunk, "fmt ", 4) == 0 && chunk_length >= 16) {
+                format = read_u16_le(wav_data + chunk_data);
+                channels = read_u16_le(wav_data + chunk_data + 2);
+                sample_rate = read_u32_le(wav_data + chunk_data + 4);
+                bits_per_sample = read_u16_le(wav_data + chunk_data + 14);
+            } else if (memcmp(chunk, "data", 4) == 0) {
+                pcm_data = wav_data + chunk_data;
+                pcm_length = chunk_length;
+            }
+            offset = chunk_data + chunk_length + (chunk_length & 1);
+        }
     }
 
     size_t block_size = (size_t)channels * 2;
@@ -1727,6 +2163,17 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
         pcm_length % block_size != 0 || !pcm_data) {
         free(wav_data);
         return -1;
+    }
+    if (cached_sound == g_audio_sample_cache.end() &&
+        pcm_length <= kSoundCacheEntryLimit &&
+        g_audio_sample_cache_bytes + pcm_length <= kSoundCacheLimit) {
+        uint8_t *cached_pcm = (uint8_t *)malloc(pcm_length);
+        if (cached_pcm) {
+            memcpy(cached_pcm, pcm_data, pcm_length);
+            CachedSound entry = {cached_pcm, pcm_length, channels, sample_rate};
+            g_audio_sample_cache[path] = entry;
+            g_audio_sample_cache_bytes += pcm_length;
+        }
     }
 
     int channel = -1;
@@ -1741,14 +2188,14 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
         return -1;
     }
 
-    // Boucle finie : on repete le PCM en memoire tant que ca reste raisonnable,
-    // sinon (ou pour 65535 = infini) on bascule sur la boucle materielle infinie.
+    // Duplicate short finite sounds; requeue the DMA buffer for larger repeats.
     const bool forever = loops == F3D_SOUND_LOOP_FOREVER;
     size_t repeats = 1;
-    if (!forever && loops > 1 && pcm_length * loops <= kMaxSoundDataBytes) {
+    if (!forever && loops > 1 &&
+        pcm_length <= kMaxSoundDataBytes / (size_t)loops) {
         repeats = loops;
     }
-    const bool hardware_loop = forever || (loops > 1 && repeats == 1);
+    const bool hardware_loop = forever;
     void *linear_pcm = linearAlloc(pcm_length * repeats);
     if (!linear_pcm) {
         free(wav_data);
@@ -1763,6 +2210,8 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
     voice = {};
     voice.pcm = linear_pcm;
     voice.sound_id = sound_id;
+    voice.loops_remaining = !forever && loops > repeats
+        ? (uint16_t)(loops - repeats) : 0;
     voice.volume = volume > 100 ? 100 : volume;
     voice.instance_id = instance_id;
     voice.wave.data_vaddr = linear_pcm;
@@ -1776,6 +2225,7 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
     ndspChnSetRate(channel, (float)sample_rate);
     ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
     set_audio_voice_volume(channel);
+    DSP_FlushDataCache(linear_pcm, pcm_length * repeats);
     ndspChnWaveBufAdd(channel, &voice.wave);
     return 0;
 }
@@ -1809,6 +2259,8 @@ void f3d_platform_stop_sound_instance(uint32_t instance_id)
             g_audio_voices[channel].instance_id == instance_id) {
             ndspChnWaveBufClear(channel);
             ndspChnReset(channel);
+            if (g_audio_voices[channel].stream_file)
+                fclose(g_audio_voices[channel].stream_file);
             linearFree(g_audio_voices[channel].pcm);
             g_audio_voices[channel] = {};
         }
@@ -1824,6 +2276,8 @@ void f3d_platform_stop_sound(uint16_t sound_id)
         if (g_audio_voices[channel].pcm && g_audio_voices[channel].sound_id == sound_id) {
             ndspChnWaveBufClear(channel);
             ndspChnReset(channel);
+            if (g_audio_voices[channel].stream_file)
+                fclose(g_audio_voices[channel].stream_file);
             linearFree(g_audio_voices[channel].pcm);
             g_audio_voices[channel] = {};
         }
@@ -1836,6 +2290,8 @@ void f3d_platform_stop_sounds(void)
         ndspChnWaveBufClear(channel);
         ndspChnReset(channel);
         if (g_audio_voices[channel].pcm) {
+            if (g_audio_voices[channel].stream_file)
+                fclose(g_audio_voices[channel].stream_file);
             linearFree(g_audio_voices[channel].pcm);
             g_audio_voices[channel] = {};
         }
@@ -1999,7 +2455,7 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         return;
     }
     C2D_ImageTint tint;
-    C2D_AlphaImageTint(&tint, (float)(rect->color & 0xFF) / 255.0f);
+    C2D_PlainImageTint(&tint, swf_color_to_c2d(rect->color), 1.0f);
     if (rect->is_polygon) {
         const float dx = rect->points[2] - rect->points[0];
         const float dy = rect->points[3] - rect->points[1];
@@ -2007,6 +2463,29 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         const float ey = rect->points[5] - rect->points[1];
         const float image_width = sqrtf(dx * dx + dy * dy);
         const float image_height = sqrtf(ex * ex + ey * ey);
+        const float determinant = dx * ey - dy * ex;
+        const float dot_product = dx * ex + dy * ey;
+        if (fabsf(dot_product) > 0.001f &&
+            fabsf(determinant) > 0.001f &&
+            image_width > 0.0f && image.subtex->height > 0) {
+            C3D_Mtx previous_view;
+            C2D_ViewSave(&previous_view);
+            C2D_ViewTranslate(rect->points[0], rect->points[1]);
+            C2D_ViewRotate(atan2f(dy, dx));
+            C2D_ViewShear(dot_product / determinant, 0.0f);
+            C2D_ViewScale(
+                image_width / image.subtex->width,
+                determinant / (image_width * image.subtex->height));
+            C2D_DrawImageAt(image, 0.0f, 0.0f, 0.5f, &tint);
+            C2D_ViewRestore(&previous_view);
+            if (defer_sheet_free) {
+                C2D_Image loaded = C2D_SpriteSheetGetImage(sheet, 0);
+                const size_t bytes = loaded.tex ? loaded.tex->size : 0;
+                g_deferred_sheet_bytes += bytes;
+                g_deferred_sheet_frees.push_back({sheet, bytes});
+            }
+            return;
+        }
         const float center_x = (rect->points[0] + rect->points[2] + rect->points[4] + rect->points[6]) * 0.25f;
         const float center_y = (rect->points[1] + rect->points[3] + rect->points[5] + rect->points[7]) * 0.25f;
         const float det = dx * ey - dy * ex;
@@ -2053,7 +2532,7 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             }
         }
 
-        C2D_Font font = font_for_face(text->font_face);
+        C2D_Font font = font_for_face(text->font_face, text->font_height);
         C2D_Font requested_font = font;
         C2D_Text parsed = {};
         bool parsed_ok = parse_cached_text(font, value, &parsed, &font);
@@ -2067,12 +2546,12 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
                 ++g_parsed_text_cache_entries;
             }
         }
-        if (parsed_ok) {
+        auto *font_info = parsed_ok ? C2D_FontGetInfo(font) : NULL;
+        if (parsed_ok && font_info) {
             const float available_width = (float)std::max<int32_t>(1, text->width - 2);
             const float available_height = (float)std::max<int32_t>(1, text->height - 2);
-            auto *font_info = C2D_FontGetInfo(font);
-            const float ref_px = (font == g_system_font && font_info && font_info->lineFeed > 0)
-                ? std::max(16.0f, (float)font_info->lineFeed / 1.15f)
+            const float ref_px = font_info->lineFeed > 0
+                ? std::max(8.0f, (float)font_info->lineFeed / 1.15f)
                 : 30.0f;
             float scale_x = std::max(0.1f, text->font_height / ref_px);
             float scale_y = scale_x;

@@ -27,15 +27,16 @@ make analyze-controls GAME=demo SWF="path/to/game.swf"
 make analyze-all-controls SWF_DIR="../game swf"
 make host GAME=demo
 make 3dsx GAME=demo
+make cia GAME=demo
 ```
 
 The checked-in `games/test-rectangle/` project is a generated smoke-test movie:
 run `make host GAME=test-rectangle` to verify the desktop player. In stick mode,
 use the arrow keys to move the cursor and `Z` to click; `X`, `C`, `V`, Enter and
 Shift map to B, X, Y, Start and Select. Mouse input is also available.
-The `10` profile uses stick mode so its crosshair pointer and editable name
+The `10` profile uses D-pad mode so its crosshair pointer and editable name
 field can be selected while the game stays visible on the top screen; on 3DS,
-move with the Circle Pad and press A to click. The virtual keyboard opens after
+move with the D-pad and press A to click. The virtual keyboard opens after
 selecting the name field.
 `make test` also runs queued-message checks for all three Windows cursor modes
 and headless one-frame input playback against the five checked-in game profiles.
@@ -52,6 +53,8 @@ core and `timeline.bin` format are shared with the 3DS backend.
 
 The template's icon and banner are replaceable PNG placeholders. Regenerate
 them with `python tools/generate_placeholders.py`.
+`make cia GAME=demo` also packages `build/demo/demo.cia` using the game's
+`icon.png` and `banner.png`; banner audio is silent.
 
 The converter also works directly:
 
@@ -115,23 +118,28 @@ To scan a directory of source movies in one pass, use
 per SWF and an `index.json` summary in `controls-reports/`; duplicate-numbered
 files such as `3 (1).swf` are named `3-1.json`.
 On 3DS, the lower screen shows the active mapping and touch buttons for
-unmapped controls; tap its header to edit mappings. Press SELECT for the debug
-panel. Runtime-observed key codes are learned in `learned_keys.json` under
+unmapped controls; tap its header to edit mappings. Press L+R+SELECT for the
+debug panel, or L+R+START to pause and adjust volume, zoom, cursor mode, and
+controls. Runtime-observed key codes are learned in `learned_keys.json` under
 `sdmc:/3ds/flash3ds/<game>/`, and any manual mapping is saved in that same
 directory's `game.ini`, which overrides the read-only ROMFS configuration.
 ZL/ZR and C-stick mappings use physical inputs only on New 3DS; other models
 expose those keys as touch buttons.
 When the game is on the upper screen, tap ZOOM at the right of the lower-screen
-header for a 1.6x view of the same scene. Tap the zoom header to return; hold L
-and move the Circle Pad to pan. This does not move or resize game elements.
+header for a 1.6x view of the same scene. Tap the zoom header or press B to
+return; hold L and move the Circle Pad to pan. This does not move or resize
+game elements.
 The magnifier is unavailable when the game itself uses the lower screen.
-Detailed diagnostics are hidden until SELECT is pressed.
+Detailed diagnostics are hidden until L+R+SELECT is pressed.
+Linear texture filtering is enabled on 3DS; it can soften pixel art, so compare
+the result on the target console.
 
-Texture conversion uses ETC1 by default. To keep selected sharp-edged images
-uncompressed, create `romfs/rgba8-textures.txt` with one PNG/JPG path per line,
-relative to `romfs` (for example `images/menu.png`). Those files use RGBA8 and
-consume substantially more memory; add only textures that need it. Editing or
-removing the manifest triggers reconversion on the next build.
+PNG texture conversion uses RGBA5551 to avoid ETC1 artifacts on 2D artwork;
+JPEGs use ETC1. To preserve full 8-bit color and alpha on selected images,
+create `romfs/rgba8-textures.txt` with one PNG/JPG path per line, relative to
+`romfs` (for example `images/menu.png`). RGBA8 uses substantially more memory;
+add only textures that need it. Editing or removing the manifest triggers
+reconversion on the next build.
 
 ## Runtime API
 

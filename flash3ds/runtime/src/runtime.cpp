@@ -283,6 +283,7 @@ struct RuntimeState {
     std::vector<F3DClipContext> clip_contexts;
     std::vector<F3DLinkage> symbol_linkages;
     std::vector<F3DSymbol> symbols;
+    std::map<uint16_t, size_t> symbol_index;
     F3DPlatformInput input;
     uint32_t current_frame;
     bool avm1_trace_active = false;
@@ -372,6 +373,22 @@ RuntimeState g_state = {};
 char g_last_error[256] = {};
 uint32_t g_next_dynamic_character_id = 0xFFFF;
 uint32_t g_next_dynamic_sound_id = 0xFFFF;
+std::vector<std::vector<uint32_t>> g_render_dynamic_children;
+
+void rebuild_symbol_index()
+{
+    g_state.symbol_index.clear();
+    for (size_t i = 0; i < g_state.symbols.size(); ++i) {
+        g_state.symbol_index.emplace(g_state.symbols[i].character_id, i);
+    }
+}
+
+const F3DSymbol *find_symbol(uint16_t character_id)
+{
+    const auto found = g_state.symbol_index.find(character_id);
+    return found == g_state.symbol_index.end()
+        ? NULL : &g_state.symbols[found->second];
+}
 
 void set_error(const char *message)
 {
@@ -435,6 +452,24 @@ bool parse_flash_key_code(const char *name, uint8_t *key_code)
     if (text_equals_case_insensitive(name, "NONE")) {
         *key_code = 0;
         return true;
+    }
+    static const char keycode_prefix[] = "KEYCODE-";
+    bool keycode_name = true;
+    for (size_t i = 0; i < sizeof(keycode_prefix) - 1; ++i) {
+        if (!name[i] || toupper((unsigned char)name[i]) != keycode_prefix[i]) {
+            keycode_name = false;
+            break;
+        }
+    }
+    if (keycode_name) {
+        char *end = NULL;
+        const unsigned long code = strtoul(name + sizeof(keycode_prefix) - 1, &end, 10);
+        if (end != name + sizeof(keycode_prefix) - 1 && *end == '\0' &&
+            code > 0 && code <= UINT8_MAX) {
+            *key_code = (uint8_t)code;
+            return true;
+        }
+        return false;
     }
     if (strlen(name) == 1) {
         unsigned char character = (unsigned char)name[0];
@@ -6127,6 +6162,7 @@ void avm1_unload_movie(const AVM1Value &target)
                 }),
             g_state.symbols.end());
     }
+    rebuild_symbol_index();
     g_state.symbol_linkages.erase(
         std::remove_if(g_state.symbol_linkages.begin(), g_state.symbol_linkages.end(),
             [&clip](const F3DLinkage &linkage) {
@@ -6431,6 +6467,7 @@ bool avm1_load_movie_into(const std::string &url, const AVM1Value &target)
     g_state.v14_sprites.insert(sprites_to_add.begin(), sprites_to_add.end());
     g_state.has_v14_tree = !g_state.v14_sprites.empty();
     g_state.symbols.insert(g_state.symbols.end(), symbols_to_add.begin(), symbols_to_add.end());
+    rebuild_symbol_index();
     for (const F3DLinkage &linkage : linkages_to_add) {
         const bool duplicate_name = std::any_of(
             g_state.symbol_linkages.begin(), g_state.symbol_linkages.end(),
@@ -6726,13 +6763,7 @@ bool avm1_movieclip_bounds(uint32_t context_id, double *left, double *top, doubl
         !g_state.avm1_movieclips[context_id].visible) return false;
     const AVM1MovieClip &requested_clip = g_state.avm1_movieclips[context_id];
     if (requested_clip.standalone_symbol) {
-        const F3DSymbol *symbol = NULL;
-        for (const F3DSymbol &candidate : g_state.symbols) {
-            if (candidate.character_id == requested_clip.character_id) {
-                symbol = &candidate;
-                break;
-            }
-        }
+        const F3DSymbol *symbol = find_symbol(requested_clip.character_id);
         if (!symbol || symbol->frames.empty()) return false;
         double origin_x = 0, origin_y = 0, parent_xscale = 100, parent_yscale = 100;
         if (requested_clip.parent_id < g_state.avm1_movieclips.size() &&
@@ -9192,13 +9223,7 @@ int execute_avm1_action_script(
                         }
                         const F3DSpriteDef *v14_sym = g_state.has_v14_tree
                             ? v14_find_sprite(character_id) : NULL;
-                        const F3DSymbol *symbol = NULL;
-                        for (const F3DSymbol &candidate : g_state.symbols) {
-                            if (candidate.character_id == character_id) {
-                                symbol = &candidate;
-                                break;
-                            }
-                        }
+                        const F3DSymbol *symbol = find_symbol(character_id);
                         if ((v14_sym && !v14_sym->frames.empty()) ||
                             (symbol && !symbol->frames.empty())) {
                             const int32_t depth = (int32_t)raw_depth;
@@ -10549,13 +10574,7 @@ int process_pending_frame()
                 g_state.avm1_movieclips[id].total_frames;
         }
         const uint16_t character_id = g_state.avm1_movieclips[id].character_id;
-        const F3DSymbol *symbol = NULL;
-        for (const F3DSymbol &candidate : g_state.symbols) {
-            if (candidate.character_id == character_id) {
-                symbol = &candidate;
-                break;
-            }
-        }
+        const F3DSymbol *symbol = find_symbol(character_id);
         if (!symbol || symbol->frames.empty()) continue;
         const uint16_t context_id = (uint16_t)id;
         AVM1Value context = {};
@@ -11800,6 +11819,7 @@ static int load_movie_impl(const char *path)
     g_state.clip_contexts.swap(clip_contexts);
     g_state.symbol_linkages.swap(symbol_linkages);
     g_state.symbols.swap(symbols);
+    rebuild_symbol_index();
     g_state.movie_frame_rate = movie_frame_rate;
     g_state.swf_version = source_swf_version;
     g_state.stage_width = width;
@@ -12149,6 +12169,8 @@ void finish_run()
     avm1_flush_shared_objects();
     g_compat_report_text = build_compat_report();
     if (!g_compat_report_text.empty()) {
+        fprintf(stderr, "Flash3DS compatibility report:\n%s",
+                g_compat_report_text.c_str());
         f3d_save_write("compat-report", g_compat_report_text.data(), g_compat_report_text.size());
     }
     f3d_platform_shutdown();
@@ -13070,6 +13092,19 @@ static int run_impl(void)
             return -1;
         }
         f3d_platform_poll(&g_state.input);
+        if (g_state.input.quit) break;
+        if (f3d_platform_is_paused()) {
+            const uint32_t background =
+                g_state.current_frame < g_state.frames.size()
+                    ? g_state.frames[g_state.current_frame].background_color
+                    : 0x000000FFu;
+            f3d_platform_begin_frame(background);
+            f3d_platform_set_runtime_timings(0, 0);
+            f3d_platform_end_frame();
+            f3d_platform_sleep(16);
+            continue;
+        }
+        const uint32_t action_start = f3d_platform_milliseconds();
         if (dispatch_input_listeners() != 0) {
             finish_run();
             g_state.initialized = false;
@@ -13232,7 +13267,10 @@ static int run_impl(void)
         }
 
         const F3DFrame &frame = g_state.frames[g_state.current_frame];
+        const uint32_t action_time =
+            f3d_platform_milliseconds() - action_start;
         f3d_platform_begin_frame(frame.background_color);
+        const uint32_t render_start = f3d_platform_milliseconds();
         auto render_scene = [&]() {
         if (g_state.has_v14_tree) {
             v14_render_tree();
@@ -13247,25 +13285,22 @@ static int run_impl(void)
             if (active_clip_lookup.size() < g_state.avm1_movieclips.size())
                 active_clip_lookup.resize(g_state.avm1_movieclips.size(), -1);
             std::fill(active_clip_lookup.begin(), active_clip_lookup.end(), -1);
-            std::vector<F3DFrame::ActiveClip> render_active_clips = frame.active_clips;
+            static std::vector<F3DFrame::ActiveClip> render_active_clips;
+            render_active_clips.assign(frame.active_clips.begin(),
+                                       frame.active_clips.end());
             for (size_t active_index = 0; active_index < render_active_clips.size(); ++active_index) {
                 uint16_t context_id = render_active_clips[active_index].context_id;
                 if (context_id < active_clip_lookup.size()) {
                     active_clip_lookup[context_id] = (int32_t)active_index;
                 }
             }
-            std::vector<F3DRect> dynamic_symbol_rectangles;
+            static std::vector<F3DRect> dynamic_symbol_rectangles;
+            dynamic_symbol_rectangles.clear();
             for (size_t id = 1; id < g_state.avm1_movieclips.size(); ++id) {
                 AVM1MovieClip &clip = g_state.avm1_movieclips[id];
                 if (!clip.dynamic) continue;
                 if (clip.standalone_symbol) {
-                    const F3DSymbol *symbol = NULL;
-                    for (const F3DSymbol &candidate : g_state.symbols) {
-                        if (candidate.character_id == clip.character_id) {
-                            symbol = &candidate;
-                            break;
-                        }
-                    }
+                    const F3DSymbol *symbol = find_symbol(clip.character_id);
                     if (!symbol || symbol->frames.empty() || id > 0xFFFF) continue;
                     double parent_x = 0, parent_y = 0, parent_xscale = 100, parent_yscale = 100;
                     if (clip.parent_id < active_clip_lookup.size() &&
@@ -13343,7 +13378,8 @@ static int run_impl(void)
                     active_clip_lookup[id] = active_clip_lookup[clip.source_context_id];
                 }
             }
-            std::vector<F3DRect> selected_frame_rectangles;
+            static std::vector<F3DRect> selected_frame_rectangles;
+            selected_frame_rectangles.clear();
             for (uint16_t context_id : frame.active_contexts) {
                 if (context_id == 0 || context_id >= g_state.avm1_movieclips.size() ||
                     active_clip_lookup[context_id] < 0) continue;
@@ -13391,13 +13427,15 @@ static int run_impl(void)
                 uint16_t replaced_context;
                 uint16_t replacement_context;
             };
-            std::vector<RenderItem> render_rectangles;
+            static std::vector<RenderItem> render_rectangles;
+            render_rectangles.clear();
             render_rectangles.reserve(frame.rectangles.size() + selected_frame_rectangles.size());
             auto append_render_item = [&](const F3DRect &rect, uint16_t replaced,
                                           uint16_t replacement) {
                 render_rectangles.push_back({&rect, replaced, replacement});
             };
-            std::vector<std::pair<uint16_t, uint16_t>> dynamic_sources;
+            static std::vector<std::pair<uint16_t, uint16_t>> dynamic_sources;
+            dynamic_sources.clear();
             for (size_t id = 1; id < g_state.avm1_movieclips.size() && id <= 0xFFFF; ++id) {
                 const AVM1MovieClip &duplicate = g_state.avm1_movieclips[id];
                 if (duplicate.dynamic && !duplicate.standalone_symbol &&
@@ -13439,7 +13477,8 @@ static int run_impl(void)
                     std::array<int32_t, 33> key;
                     uint8_t key_size;
                 };
-                std::vector<OrderedRect> ordered;
+                static std::vector<OrderedRect> ordered;
+                ordered.clear();
                 ordered.reserve(frame.rectangles.size());
                 for (const RenderItem &item : render_rectangles) {
                     const F3DRect &rect = *item.rect;
@@ -13628,8 +13667,10 @@ static int run_impl(void)
                 }
             }
         }
-        std::vector<std::vector<uint32_t>> dynamic_children(
-            g_state.avm1_movieclips.size());
+        std::vector<std::vector<uint32_t>> &dynamic_children =
+            g_render_dynamic_children;
+        dynamic_children.resize(g_state.avm1_movieclips.size());
+        for (auto &children : dynamic_children) children.clear();
         for (size_t i = 1; i < g_state.avm1_movieclips.size(); ++i) {
             const AVM1MovieClip &clip = g_state.avm1_movieclips[i];
             if (!clip.removed && clip.parent_id < dynamic_children.size()) {
@@ -13671,6 +13712,9 @@ static int run_impl(void)
         if (f3d_platform_begin_zoom_pass(frame.background_color)) {
             render_scene();
         }
+        const uint32_t render_time =
+            f3d_platform_milliseconds() - render_start;
+        f3d_platform_set_runtime_timings(action_time, render_time);
         f3d_platform_end_frame();
         f3d_platform_sleep(1);
     }
