@@ -35,7 +35,7 @@ bool loadCachedHubManifest(HubManifest* output);
 bool startCatalogDownload();
 bool takeDownloadedCatalog(GameCatalog* output);
 bool takeDownloadedHubManifest(HubManifest* output);
-bool startGamePackageDownload(const CatalogGame* game, const char* format = nullptr);
+bool startGamePackageDownload(const CatalogGame* game, const char* format = nullptr, bool allowDowngrade = false);
 bool startHubUpdateDownload(const HubManifest* manifest);
 GamePackageState getGamePackageState();
 void getGamePackageProgress(u64* downloadedBytes, u64* totalBytes);

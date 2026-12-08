@@ -147,6 +147,7 @@ u64 gRelaunchTitleId = 0;
 bool gDownloading = false;
 bool gConfirmUninstall = false;
 bool gConfirmReinstall = false;
+bool gConfirmReinstallOlderVersion = false;
 bool gStoreDetailOpen = false;
 std::size_t gStoreDetailGameIndex = GameCatalog::kMaxGames;
 std::size_t gStoreScreenshotIndex = 0;
@@ -327,7 +328,9 @@ constexpr Translation kTranslations[] = {
     {"Déjà installé", "Already installed"},
     {"Installer", "Install"},
     {"Réinstallation", "Reinstall"},
+    {"Réinstaller", "Reinstall"},
     {"Voulez-vous réinstaller cette application ?", "Do you want to reinstall this app?"},
+    {"Catalogue plus ancien. Continuer ?", "Older catalog version. Continue?"},
     {"Oui", "Yes"},
     {"Non", "No"},
     {"Réinstallation annulée", "Reinstallation cancelled"},
@@ -1605,15 +1608,13 @@ void requestSelectedStoreDownload(bool reinstallConfirmed = false) {
         showToast(L("Téléchargement indisponible"));
         return;
     }
-    if (installed && compareVersions(game->version, installed->version) < 0) {
-        showToast(L("Une version plus récente est déjà installée"));
-        return;
-    }
-    if (installed && compareVersions(game->version, installed->version) == 0 && !reinstallConfirmed) {
+    const int installedVersionOrder = installed ? compareVersions(game->version, installed->version) : 1;
+    if (installed && installedVersionOrder <= 0 && !reinstallConfirmed) {
         gConfirmReinstall = true;
+        gConfirmReinstallOlderVersion = installedVersionOrder < 0;
         return;
     }
-    if (!startGamePackageDownload(game, format)) showToast(L("Téléchargement indisponible"));
+    if (!startGamePackageDownload(game, format, reinstallConfirmed)) showToast(L("Téléchargement indisponible"));
 }
 
 void uninstallSelectedGame() {
@@ -2476,17 +2477,13 @@ void drawBottomStoreDetail() {
     const InstalledGame* installed = findInstalledGame(game->id);
     const char* format = installed && installed->format[0] ? installed->format : selectedStoreFormat(game);
     const bool alreadyInstalled = storeGameAlreadyInstalled(game);
-    const bool installedAtCatalogVersion =
-        installed && compareVersions(game->version, installed->version) == 0;
     const bool hasUpdate = storeGameHasUpdate(game);
-    const bool canInstall = storeGameCanInstall(game, format) &&
-                            (!alreadyInstalled || installedAtCatalogVersion);
+    const bool canInstall = storeGameCanInstall(game, format);
     const GamePackageState packageState = getGamePackageState();
     const char* action = packageState == GamePackageState::Downloading ? L("Téléchargement...") :
                          packageState == GamePackageState::Installing ? L("Installation CIA...") :
                          hasUpdate ? L("Mettre à jour") :
-                         installedAtCatalogVersion ? L("Installer") :
-                         alreadyInstalled ? L("Déjà installé") :
+                         alreadyInstalled ? L("Réinstaller") :
                          game->status == GameStatus::Development && !canInstall ? L("En développement") :
                          game->status == GameStatus::Finished ? L("Terminé") :
                          (std::strcmp(format, "cia") == 0 ? L("Installer CIA") : L("Télécharger .3dsx"));
@@ -2748,7 +2745,8 @@ void drawBottomScreen() {
         drawRect(0, 34, kBottomWidth, 174, C2D_Color32(0, 0, 0, 190));
         drawCardOutlined(10, 72, 300, 112, kSurface, kBorder);
         drawCentered(L("Réinstallation"), 160, 88, 0.43f, kText);
-        drawCentered(L("Voulez-vous réinstaller cette application ?"), 160, 112, 0.34f, kMuted);
+        drawCentered(L(gConfirmReinstallOlderVersion ? "Catalogue plus ancien. Continuer ?" :
+                       "Voulez-vous réinstaller cette application ?"), 160, 112, 0.34f, kMuted);
         drawButton(20, 142, 126, 28, L("Non"), false);
         drawButton(174, 142, 126, 28, L("Oui"), true);
     }
@@ -2923,18 +2921,22 @@ void handleInput() {
     if (gConfirmReinstall) {
         if (down & KEY_A) {
             gConfirmReinstall = false;
+            gConfirmReinstallOlderVersion = false;
             requestSelectedStoreDownload(true);
         } else if (down & KEY_B) {
             gConfirmReinstall = false;
+            gConfirmReinstallOlderVersion = false;
             showToast(L("Réinstallation annulée"));
         } else if (down & KEY_TOUCH) {
             touchPosition touch{};
             hidTouchRead(&touch);
             if (inside(touch, 174, 142, 126, 28)) {
                 gConfirmReinstall = false;
+                gConfirmReinstallOlderVersion = false;
                 requestSelectedStoreDownload(true);
             } else if (inside(touch, 20, 142, 126, 28)) {
                 gConfirmReinstall = false;
+                gConfirmReinstallOlderVersion = false;
                 showToast(L("Réinstallation annulée"));
             }
         }

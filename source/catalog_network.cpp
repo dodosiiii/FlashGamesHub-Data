@@ -58,8 +58,12 @@ Thread gDownloadThread = nullptr;
 Thread gGamePackageThread = nullptr;
 Thread gScreenshotThread = nullptr;
 GamePackageState gGamePackageState = GamePackageState::Idle;
-CatalogGame gGamePackageRequest{};
-char gGamePackageFormat[12] = "3dsx";
+struct GamePackageRequest {
+    CatalogGame game;
+    char format[12];
+    bool allowDowngrade;
+};
+GamePackageRequest gGamePackageRequest{};
 GamePackageResult gPendingGamePackageResult{};
 bool gHasPendingGamePackageResult = false;
 u64 gGamePackageDownloadedBytes = 0;
@@ -719,9 +723,9 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
 }
 
 void gamePackageWorker(void* userData) {
-    const CatalogGame game = *static_cast<const CatalogGame*>(userData);
-    char packageFormat[12]{};
-    std::snprintf(packageFormat, sizeof(packageFormat), "%s", gGamePackageFormat);
+    const GamePackageRequest request = *static_cast<const GamePackageRequest*>(userData);
+    const CatalogGame game = request.game;
+    const char* packageFormat = request.format;
     const bool isCia = std::strcmp(packageFormat, "cia") == 0;
     const bool is3dsx = std::strcmp(packageFormat, "3dsx") == 0;
     const bool ciaIsPrimary = isCia && std::strcmp(game.downloadFormat, "cia") == 0;
@@ -759,7 +763,7 @@ void gamePackageWorker(void* userData) {
         return failPackage(game.id, "Informations du jeu incomplètes");
     if (isUpdate && (!installed || std::strcmp(installed->format, packageFormat) != 0))
         return failPackage(game.id, "Format différent de l'installation");
-    if (isUpdate && compareVersions(game.version, installed->version) < 0)
+    if (isUpdate && compareVersions(game.version, installed->version) < 0 && !request.allowDowngrade)
         return failPackage(game.id, "Une version plus récente est déjà installée");
     if (gCancel.load()) return failPackage(game.id, "Annulé");
 
@@ -988,7 +992,7 @@ bool takeDownloadedHubManifest(HubManifest* output) {
     return available;
 }
 
-bool startGamePackageDownload(const CatalogGame* game, const char* format) {
+bool startGamePackageDownload(const CatalogGame* game, const char* format, bool allowDowngrade) {
     if (game && !format) format = game->downloadFormat;
     if (!game || !gLockInitialized || !gSocReady || !gCurlReady || !game->id[0] ||
         (game->status != GameStatus::Available && game->status != GameStatus::Development) ||
@@ -1001,8 +1005,9 @@ bool startGamePackageDownload(const CatalogGame* game, const char* format) {
     LightLock_Lock(&gStateLock);
     const bool canStart = gGamePackageState == GamePackageState::Idle && !gGamePackageThread;
     if (canStart) {
-        gGamePackageRequest = *game;
-        std::snprintf(gGamePackageFormat, sizeof(gGamePackageFormat), "%s", format);
+        gGamePackageRequest.game = *game;
+        std::snprintf(gGamePackageRequest.format, sizeof(gGamePackageRequest.format), "%s", format);
+        gGamePackageRequest.allowDowngrade = allowDowngrade;
         gGamePackageState = GamePackageState::Downloading;
         gHasPendingGamePackageResult = false;
         gGamePackageDownloadedBytes = 0;
