@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": 12,
-  "updated_at": "2026-11-28",
+  "catalog_version": 13,
+  "updated_at": "2026-12-08",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -702,11 +702,11 @@
     {
       "id": "super-smash-flash",
       "name": "Super Smash Flash",
-      "genre": "A classer",
+      "genre": "Combat",
       "developer": null,
       "cover": null,
       "screenshots": [],
-      "status": "unavailable",
+      "status": "development",
       "compatibility": {
         "3ds": "unverified",
         "new_3ds": "unverified"
@@ -715,8 +715,8 @@
       "size_bytes": null,
       "download_url": null,
       "sha256": null,
-      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
-      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+      "description_fr": "Fiche du catalogue en développement. Aucun paquet Nintendo 3DS vérifié n'est publié.",
+      "description_en": "Catalog listing in development. No verified Nintendo 3DS package is published."
     },
     {
       "id": "super-mario-crossover",

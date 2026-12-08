@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.2.0-dev",
-  "minimum_supported_version": "0.1.2-dev",
-  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.0-dev/FlashGamesHub.cia",
-  "sha256": "9f265639dc3590387c1f8e20c0e63d84f50c60bbc2292f138cfb54a6abd9901f",
-  "release_notes": "v0.2.0-dev adds Age of War credits and screenshots, support for up to five screenshots per game, confirmed reinstalls for installed games, and more reliable search input."
+  "latest_version": "0.2.1-dev",
+  "minimum_supported_version": "0.2.0-dev",
+  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.1-dev/FlashGamesHub.cia",
+  "sha256": "5ec4d9b3b654a89b131c67221184fcd95e3724467b211d28281177a5d59df9c8",
+  "release_notes": "v0.2.1-dev improves safe preference and cache updates, shows Hub version requirements in Settings, and adds a Super Smash Flash catalog listing in development. No game package or unlicensed media is included."
 }

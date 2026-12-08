@@ -129,26 +129,37 @@ char* readWholeFile(const char* path, std::size_t* outLength) {
 }
 
 bool readCatalogFile(const char* path, GameCatalog* output) {
-    std::size_t length = 0;
-    char* buffer = readWholeFile(path, &length);
-    if (!buffer) return false;
-    const bool valid = parseCatalogJson(buffer, length, output);
-    std::free(buffer);
-    return valid;
+    char backupPath[320];
+    const int backupLength = std::snprintf(backupPath, sizeof(backupPath), "%s.bak", path);
+    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath)) return false;
+    const char* paths[] = {path, backupPath};
+    for (const char* candidate : paths) {
+        std::size_t length = 0;
+        char* buffer = readWholeFile(candidate, &length);
+        if (!buffer) continue;
+        const bool valid = parseCatalogJson(buffer, length, output);
+        std::free(buffer);
+        if (valid) return true;
+    }
+    return false;
 }
 
 bool readHubManifestFile(const char* path, HubManifest* output) {
-    std::size_t length = 0;
-    char* buffer = readWholeFile(path, &length);
-    if (!buffer) return false;
-    const bool valid = parseHubManifestJson(buffer, length, output);
-    std::free(buffer);
-    return valid;
+    char backupPath[320];
+    const int backupLength = std::snprintf(backupPath, sizeof(backupPath), "%s.bak", path);
+    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath)) return false;
+    const char* paths[] = {path, backupPath};
+    for (const char* candidate : paths) {
+        std::size_t length = 0;
+        char* buffer = readWholeFile(candidate, &length);
+        if (!buffer) continue;
+        const bool valid = parseHubManifestJson(buffer, length, output);
+        std::free(buffer);
+        if (valid) return true;
+    }
+    return false;
 }
 
-// Ecrit dans un fichier temporaire puis le renomme. Sur la carte SD de la 3DS,
-// rename() echoue si la destination existe deja : on la supprime d'abord, sinon le
-// cache ne serait jamais mis a jour apres la premiere ecriture.
 bool saveFileReplacing(const char* tempPath, const char* finalPath, const char* contents, std::size_t length) {
     mkdir("sdmc:/3ds", 0777);
     mkdir(kCacheDirectory, 0777);
@@ -160,11 +171,34 @@ bool saveFileReplacing(const char* tempPath, const char* finalPath, const char* 
         std::remove(tempPath);
         return false;
     }
-    std::remove(finalPath);
-    if (std::rename(tempPath, finalPath) != 0) {
+
+    char backupPath[320];
+    const int backupLength = std::snprintf(backupPath, sizeof(backupPath), "%s.bak", finalPath);
+    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath)) {
         std::remove(tempPath);
         return false;
     }
+    struct stat targetInfo{};
+    const bool hadPrevious = stat(finalPath, &targetInfo) == 0;
+    if (hadPrevious) {
+        if (std::remove(backupPath) != 0) {
+            struct stat backupInfo{};
+            if (stat(backupPath, &backupInfo) == 0) {
+                std::remove(tempPath);
+                return false;
+            }
+        }
+        if (std::rename(finalPath, backupPath) != 0) {
+            std::remove(tempPath);
+            return false;
+        }
+    }
+    if (std::rename(tempPath, finalPath) != 0) {
+        if (hadPrevious) std::rename(backupPath, finalPath);
+        std::remove(tempPath);
+        return false;
+    }
+    std::remove(backupPath);
     return true;
 }
 
@@ -236,7 +270,7 @@ void downloadWorker(void*) {
         curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");  // gzip si disponible : catalogue plus rapide a charger
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.1");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.1-dev");
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveResponse);
         curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
