@@ -273,7 +273,7 @@ void downloadWorker(void*) {
         curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");  // gzip si disponible : catalogue plus rapide a charger
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveResponse);
         curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -653,7 +653,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kPackageLowSpeedTime);
             curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, kPackageBufferSize);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
+            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
             curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveGamePackage);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
@@ -879,7 +879,7 @@ void screenshotWorker(void*) {
                 curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
                 curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.2-dev");
+                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
                 curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
                 curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveScreenshot);
                 curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);

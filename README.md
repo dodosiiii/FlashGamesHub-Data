@@ -16,8 +16,8 @@ Le depot contient le catalogue initial, le manifeste du Hub et la structure
 des dossiers d'images et de publications. Le depot local est dans `data/`.
 Le Hub lit directement les fichiers de la branche `main` : les paquets de test
 sont dans [`github-upload/whg-v1.0.0-test`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/whg-v1.0.0-test),
-et le CIA du Hub v0.2.2-dev est dans
-[`github-upload/flash-games-hub-v0.2.2-dev`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/flash-games-hub-v0.2.2-dev).
+et les paquets du Hub v0.2.3-dev sont dans
+[`github-upload/flash-games-hub-v0.2.3-dev`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/flash-games-hub-v0.2.3-dev).
 Le catalogue et le manifeste doivent être publiés à la racine sous
 `catalog.json` et `hub.json`. Aucun GitHub Release n'est requis.
 
@@ -36,6 +36,8 @@ son icône et sa bannière. Lancer `.\build.ps1 clean` pour nettoyer les artefac
 
 L'interface et les descriptions du catalogue sont disponibles en anglais et
 en français; l'anglais est sélectionné par défaut.
+Pendant un téléchargement, le Hub affiche le débit mesuré et une estimation
+du temps restant; ces valeurs varient selon le Wi-Fi et la carte SD.
 
 Pour une installation CIA, copie `FlashGamesHub.cia` sur la carte SD et
 installe-le avec un gestionnaire CIA compatible. Pour Homebrew Launcher,
