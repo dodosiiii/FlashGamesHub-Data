@@ -28,14 +28,16 @@ constexpr int kPageCount = 5;
 constexpr std::size_t kMaxFavorites = 64;
 constexpr std::size_t kMaxGenres = 16;
 constexpr float kDepth = 0.5f;
-constexpr const char* kHubVersion = "0.2.0-dev";
+constexpr const char* kHubVersion = "0.2.1-dev";
 constexpr const char* kDataDirectory = "sdmc:/3ds/FlashGamesHub";
 constexpr const char* kFavoritesPath = "sdmc:/3ds/FlashGamesHub/favorites.txt";
 constexpr const char* kFavoritesTempPath = "sdmc:/3ds/FlashGamesHub/favorites.txt.tmp";
+constexpr const char* kFavoritesBackupPath = "sdmc:/3ds/FlashGamesHub/favorites.txt.bak";
 constexpr const char* kCachedCatalogPath = "sdmc:/3ds/FlashGamesHub/catalog.json";
 constexpr const char* kCachedManifestPath = "sdmc:/3ds/FlashGamesHub/hub.json";
 constexpr const char* kSettingsPath = "sdmc:/3ds/FlashGamesHub/settings.txt";
 constexpr const char* kSettingsTempPath = "sdmc:/3ds/FlashGamesHub/settings.txt.tmp";
+constexpr const char* kSettingsBackupPath = "sdmc:/3ds/FlashGamesHub/settings.txt.bak";
 
 enum Page : int {
     kPageStore = 0,
@@ -921,8 +923,31 @@ bool isFavorite(const char* id) {
     return false;
 }
 
+FILE* openSavedPreference(const char* path, const char* backupPath) {
+    FILE* file = std::fopen(path, "rb");
+    return file ? file : std::fopen(backupPath, "rb");
+}
+
+bool replaceSavedPreference(const char* tempPath, const char* path, const char* backupPath) {
+    struct stat targetInfo{};
+    const bool hadPrevious = stat(path, &targetInfo) == 0;
+    if (hadPrevious) {
+        if (std::remove(backupPath) != 0) {
+            struct stat backupInfo{};
+            if (stat(backupPath, &backupInfo) == 0) return false;
+        }
+        if (std::rename(path, backupPath) != 0) return false;
+    }
+    if (std::rename(tempPath, path) != 0) {
+        if (hadPrevious) std::rename(backupPath, path);
+        return false;
+    }
+    std::remove(backupPath);
+    return true;
+}
+
 void loadFavorites() {
-    FILE* file = std::fopen(kFavoritesPath, "rb");
+    FILE* file = openSavedPreference(kFavoritesPath, kFavoritesBackupPath);
     if (!file) return;
     char line[80];
     while (gFavoriteCount < kMaxFavorites && std::fgets(line, sizeof(line), file)) {
@@ -935,8 +960,6 @@ void loadFavorites() {
     std::fclose(file);
 }
 
-// Sur la carte SD de la 3DS, rename() echoue si la destination existe : il faut
-// supprimer l'ancien fichier avant, sinon les favoris ne sont enregistres qu'une fois.
 bool saveFavorites() {
     mkdir("sdmc:/3ds", 0777);
     mkdir(kDataDirectory, 0777);
@@ -947,10 +970,8 @@ bool saveFavorites() {
         if (std::fprintf(file, "%s\n", gFavoriteIds[i]) < 0) ok = false;
     }
     if (std::fclose(file) != 0) ok = false;
-    if (ok) {
-        std::remove(kFavoritesPath);
-        ok = std::rename(kFavoritesTempPath, kFavoritesPath) == 0;
-    }
+    if (ok) ok = replaceSavedPreference(
+        kFavoritesTempPath, kFavoritesPath, kFavoritesBackupPath);
     if (!ok) std::remove(kFavoritesTempPath);
     return ok;
 }
@@ -981,7 +1002,7 @@ void showToast(const char* message) {
 // ---------------------------------------------------------------------------
 
 void loadSettings() {
-    FILE* file = std::fopen(kSettingsPath, "rb");
+    FILE* file = openSavedPreference(kSettingsPath, kSettingsBackupPath);
     if (!file) return;
     char line[16]{};
     if (std::fgets(line, sizeof(line), file)) {
@@ -998,10 +1019,8 @@ bool saveSettings() {
     if (!file) return false;
     bool ok = std::fprintf(file, "%s\n", gLang == 1 ? "en" : "fr") >= 0;
     if (std::fclose(file) != 0) ok = false;
-    if (ok) {
-        std::remove(kSettingsPath);
-        ok = std::rename(kSettingsTempPath, kSettingsPath) == 0;
-    }
+    if (ok) ok = replaceSavedPreference(
+        kSettingsTempPath, kSettingsPath, kSettingsBackupPath);
     if (!ok) std::remove(kSettingsTempPath);
     return ok;
 }
@@ -2654,6 +2673,16 @@ void drawBottomSettings() {
     drawButton(kLangFrX, kLangY, kLangW, kLangH, "Français", gLang == 0);
     drawButton(kLangEnX, kLangY, kLangW, kLangH, "English", gLang == 1);
     drawText(L("Choisissez la langue de l'interface."), 22, 124, 0.34f, kMuted);
+    drawRect(22, 146, 276, 1, kBorder);
+    drawText(L("VERSION INSTALLÉE"), 22, 153, 0.28f, kFaint);
+    drawText(kHubVersion, 22, 166, 0.42f, kText);
+    char minimumLine[64];
+    const char* minimumVersion = gHubManifestLoaded &&
+        gHubManifest.minimumSupportedVersion[0]
+        ? gHubManifest.minimumSupportedVersion : L("Inconnue");
+    std::snprintf(minimumLine, sizeof(minimumLine),
+                  L("Minimum requis  %s"), minimumVersion);
+    drawText(minimumLine, 22, 181, 0.30f, kMuted);
     drawBottomFooter(nullptr);
 }
 
