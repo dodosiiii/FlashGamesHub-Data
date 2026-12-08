@@ -21,9 +21,9 @@ release stable de `spidychoipro/Age-of-War-3DS` et synchronise ses paquets CIA
 et 3DSX, leurs tailles et leurs empreintes SHA-256 dans les deux catalogues.
 Les trois captures fournies pour Age of War sont incluses; le catalogue et le
 Hub prennent désormais en charge jusqu'à cinq captures par jeu.
-La fiche Super Smash Flash est en développement et reste sans images ni paquet
-téléchargeable tant que les droits de redistribution et la compatibilité ne
-sont pas établis.
+La fiche Super Smash Flash propose les builds `.3dsx` et `.cia` via Git LFS.
+Le catalogue publie leurs tailles et empreintes SHA-256; la compatibilité est
+déclarée testée sur 3DS/2DS et New 3DS/New 2DS.
 
 ## Format du catalogue
 
