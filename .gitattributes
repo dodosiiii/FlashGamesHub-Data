@@ -1,0 +1,2 @@
+game[[:space:]]final/smash/*.3dsx filter=lfs diff=lfs merge=lfs -text
+game[[:space:]]final/smash/*.cia filter=lfs diff=lfs merge=lfs -text
