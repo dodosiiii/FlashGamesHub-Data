@@ -42,6 +42,25 @@ void testDownloadHostRestriction() {
     GameCatalog catalog{};
     check(!parseCatalogJson(json.c_str(), json.size(), &catalog), "unapproved download host rejected");
     check(catalog.count == 0, "failed parse clears partial catalog");
+
+    const std::string spoofed = catalogWithSchema(
+        1, "\"download_url\":\"https://github.com.evil/spidychoipro/Age-of-War-3DS/file.3dsx\"");
+    check(!parseCatalogJson(spoofed.c_str(), spoofed.size(), &catalog),
+          "lookalike GitHub host rejected");
+}
+
+void testPublishedDownloadHosts() {
+    const char* urls[] = {
+        "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.3dsx",
+        "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/v0.3.1/aow3ds.3dsx",
+    };
+    for (const char* url : urls) {
+        const std::string extra = std::string("\"download_url\":\"") + url + "\"";
+        const std::string json = catalogWithSchema(1, extra.c_str());
+        GameCatalog catalog{};
+        check(parseCatalogJson(json.c_str(), json.size(), &catalog),
+              "approved published package host accepted");
+    }
 }
 
 void testCatalogCapacityAndVersionComparison() {
@@ -77,6 +96,19 @@ void testHubManifestWithTwoComponentVersion() {
           "Hub manifest accepts its published two-component version");
     check(std::string(manifest.latestVersion) == "0.3",
           "two-component Hub version is preserved");
+}
+
+void testHubReleaseUrlAccepted() {
+    const char* json =
+        "{\"schema_version\":1,\"published\":true,\"latest_version\":\"0.3.1\","
+        "\"minimum_supported_version\":\"0.2.3-dev\","
+        "\"cia_url\":\"https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/"
+        "V0.3.1/FlashGamesHub.cia\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"release_notes\":\"Release\"}";
+    HubManifest manifest{};
+    check(parseHubManifestJson(json, std::strlen(json), &manifest),
+          "Hub release asset URL accepted");
 }
 
 void testInstalledSchemaMigration() {
@@ -150,8 +182,10 @@ void testMalformedInputFuzzSmoke() {
 int main() {
     testFutureSchemaAndUnknownFields();
     testDownloadHostRestriction();
+    testPublishedDownloadHosts();
     testCatalogCapacityAndVersionComparison();
     testHubManifestWithTwoComponentVersion();
+    testHubReleaseUrlAccepted();
     testInstalledSchemaMigration();
     testInstalledListSerialization();
     testMalformedInputFuzzSmoke();

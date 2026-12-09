@@ -8,10 +8,23 @@ namespace {
 
 constexpr const char* kGamesBaseUrl =
     "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/";
+constexpr const char* kLfsGamesBaseUrl =
+    "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/";
+constexpr const char* kAgeOfWarReleaseBaseUrl =
+    "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/";
+constexpr const char* kHubReleaseBaseUrl =
+    "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/";
 
 bool isAllowedDownloadUrl(const char* url) {
-    return url && std::strncmp(url, kGamesBaseUrl, std::strlen(kGamesBaseUrl)) == 0 &&
-           url[std::strlen(kGamesBaseUrl)] != '\0';
+    if (!url) return false;
+    const char* allowedBases[] = {
+        kGamesBaseUrl, kLfsGamesBaseUrl, kAgeOfWarReleaseBaseUrl, kHubReleaseBaseUrl,
+    };
+    for (const char* base : allowedBases) {
+        const std::size_t baseLength = std::strlen(base);
+        if (std::strncmp(url, base, baseLength) == 0 && url[baseLength] != '\0') return true;
+    }
+    return false;
 }
 
 // Diagnostic : derniere cause d'echec du parseur, ecrite sur la SD par
