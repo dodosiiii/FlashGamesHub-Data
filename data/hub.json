@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.3.0",
+  "latest_version": "0.3.1",
   "minimum_supported_version": "0.2.3-dev",
-  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.3/FlashGamesHub.cia",
-  "sha256": "a29ea54a06860ff9915e69d932a64f6ec565e14e27f0868e0062340428b67f41",
-  "release_notes": "v0.3 adds signed manifests, queued downloads, game cover icons, and improved catalog and installation reliability."
+  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.3.1/FlashGamesHub.cia",
+  "sha256": "d8afd0317358a937b6b3e9038498c8210d0af169356586fc8508f22f8fbf9d4c",
+  "release_notes": "v0.3.1 fixes catalogue loading for trusted GitHub-hosted packages."
 }
