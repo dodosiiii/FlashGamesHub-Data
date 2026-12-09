@@ -58,7 +58,7 @@ les certificats racinaires de Windows pour verifier les connexions HTTPS. La
 page Mises à jour compare la version du Hub avec le manifeste publié. La
 version est définie par `HUB_VERSION` dans le Makefile et peut être remplacée
 à la compilation, par exemple `.\build.ps1 HUB_VERSION=0.3`. Le manifeste de
-mise à jour annonce la version `0.3` et conserve la prise en charge minimale
+mise à jour annonce la version `0.3.0` et conserve la prise en charge minimale
 de `0.2.3-dev`. Le catalogue
 peut fournir `added_at` (horodatage Unix) et `release_notes` pour chaque jeu;
 ces propriétés restent facultatives pour les catalogues existants.
