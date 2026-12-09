@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.3",
+  "latest_version": "0.3.0",
   "minimum_supported_version": "0.2.3-dev",
   "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.3/FlashGamesHub.cia",
   "sha256": "a29ea54a06860ff9915e69d932a64f6ec565e14e27f0868e0062340428b67f41",
