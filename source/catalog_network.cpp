@@ -1,6 +1,9 @@
 #include "catalog_network.hpp"
+#include "catalog_signature.hpp"
+#include "debug_log.hpp"
 #include "embedded_romfs.hpp"
 #include "installed_games.hpp"
+#include "save_manager.hpp"
 
 #include <3ds.h>
 #include <3ds/services/am.h>
@@ -11,7 +14,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <malloc.h>
 #include <sys/stat.h>
 
@@ -19,8 +21,12 @@ namespace {
 
 constexpr const char* kCatalogUrl =
     "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/catalog.json";
+constexpr const char* kCatalogSignatureUrl =
+    "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/catalog.json.sig";
 constexpr const char* kHubManifestUrl =
     "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/hub.json";
+constexpr const char* kHubSignatureUrl =
+    "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/hub.json.sig";
 constexpr const char* kScreenshotBaseUrl =
     "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/";
 constexpr const char* kCaBundlePath = "romfs:/ca-bundle.pem";
@@ -28,12 +34,20 @@ constexpr const char* kCaBundleFallbackPath = "sdmc:/3ds/FlashGamesHub/ca-bundle
 constexpr const char* kCacheDirectory = "sdmc:/3ds/FlashGamesHub";
 constexpr const char* kCachePath = "sdmc:/3ds/FlashGamesHub/catalog.json";
 constexpr const char* kCacheTempPath = "sdmc:/3ds/FlashGamesHub/catalog.json.tmp";
+constexpr const char* kCacheSignaturePath = "sdmc:/3ds/FlashGamesHub/catalog.json.sig";
+constexpr const char* kCacheSignatureTempPath = "sdmc:/3ds/FlashGamesHub/catalog.json.sig.tmp";
+constexpr const char* kCatalogEtagPath = "sdmc:/3ds/FlashGamesHub/catalog.etag";
+constexpr const char* kCatalogEtagTempPath = "sdmc:/3ds/FlashGamesHub/catalog.etag.tmp";
 constexpr const char* kHubCachePath = "sdmc:/3ds/FlashGamesHub/hub.json";
 constexpr const char* kHubCacheTempPath = "sdmc:/3ds/FlashGamesHub/hub.json.tmp";
+constexpr const char* kHubSignaturePath = "sdmc:/3ds/FlashGamesHub/hub.json.sig";
+constexpr const char* kHubSignatureTempPath = "sdmc:/3ds/FlashGamesHub/hub.json.sig.tmp";
+constexpr const char* kHubEtagPath = "sdmc:/3ds/FlashGamesHub/hub.etag";
+constexpr const char* kHubEtagTempPath = "sdmc:/3ds/FlashGamesHub/hub.etag.tmp";
 constexpr const char* kGamesDirectory = "sdmc:/3ds/FlashGamesHub/games";
 constexpr const char* kScreenshotsDirectory = "sdmc:/3ds/FlashGamesHub/screenshots";
 constexpr const char* kSavesDirectory = "sdmc:/3ds/FlashGamesHub/saves";
-constexpr std::size_t kMaxCatalogBytes = 256 * 1024;
+constexpr std::size_t kMaxCatalogBytes = 1024 * 1024;
 constexpr u32 kMaxHubCiaBytes = 32 * 1024 * 1024;
 constexpr u64 kHubTitleId = 0x000400000F64B000ULL;
 constexpr u32 kSocBufferSize = 0x100000;
@@ -68,12 +82,14 @@ GamePackageResult gPendingGamePackageResult{};
 bool gHasPendingGamePackageResult = false;
 u64 gGamePackageDownloadedBytes = 0;
 u64 gGamePackageTotalBytes = 0;
+u64 gGamePackageResumeOffset = 0;
 struct ScreenshotRequest { char url[256]; char localPath[256]; char tempPath[264]; };
 ScreenshotRequest gScreenshotRequest{};
 ScreenshotCacheResult gScreenshotResult{};
 ScreenshotCacheState gScreenshotState = ScreenshotCacheState::Idle;
 bool gHasScreenshotResult = false;
 bool gCatalogJobFinished = false;
+u32 gMinimumCatalogVersion = 0;
 u32* gSocBuffer = nullptr;
 bool gSocReady = false;
 bool gCurlReady = false;
@@ -81,6 +97,8 @@ std::atomic<bool> gCancel{false};
 std::atomic<bool> gScreenshotCancel{false};
 char gResponseBuffer[kMaxCatalogBytes + 1]{};
 std::size_t gResponseSize = 0;
+bool gResponseTooLarge = false;
+char gFetchEtag[256]{};
 
 void setState(CatalogUpdateState state) {
     LightLock_Lock(&gStateLock);
@@ -135,33 +153,65 @@ char* readWholeFile(const char* path, std::size_t* outLength) {
     return buffer;
 }
 
-bool readCatalogFile(const char* path, GameCatalog* output) {
+bool readCatalogFile(const char* path, const char* signaturePath, GameCatalog* output) {
     char backupPath[320];
+    char signatureBackupPath[320];
     const int backupLength = std::snprintf(backupPath, sizeof(backupPath), "%s.bak", path);
-    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath)) return false;
+    const int signatureBackupLength = std::snprintf(signatureBackupPath, sizeof(signatureBackupPath),
+                                                    "%s.bak", signaturePath);
+    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath) ||
+        signatureBackupLength <= 0 ||
+        static_cast<std::size_t>(signatureBackupLength) >= sizeof(signatureBackupPath)) return false;
     const char* paths[] = {path, backupPath};
-    for (const char* candidate : paths) {
+    const char* signaturePaths[] = {signaturePath, signatureBackupPath};
+    for (std::size_t i = 0; i < 2; ++i) {
         std::size_t length = 0;
-        char* buffer = readWholeFile(candidate, &length);
-        if (!buffer) continue;
-        const bool valid = parseCatalogJson(buffer, length, output);
+        std::size_t signatureLength = 0;
+        char* buffer = readWholeFile(paths[i], &length);
+        char* signature = readWholeFile(signaturePaths[i], &signatureLength);
+        if (!buffer || !signature) {
+            std::free(buffer);
+            std::free(signature);
+            continue;
+        }
+        const bool valid = verifyManifestSignature(reinterpret_cast<const unsigned char*>(buffer), length,
+                                                   reinterpret_cast<const unsigned char*>(signature),
+                                                   signatureLength) &&
+                           parseCatalogJson(buffer, length, output);
         std::free(buffer);
+        std::free(signature);
         if (valid) return true;
     }
     return false;
 }
 
-bool readHubManifestFile(const char* path, HubManifest* output) {
+bool readHubManifestFile(const char* path, const char* signaturePath, HubManifest* output) {
     char backupPath[320];
+    char signatureBackupPath[320];
     const int backupLength = std::snprintf(backupPath, sizeof(backupPath), "%s.bak", path);
-    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath)) return false;
+    const int signatureBackupLength = std::snprintf(signatureBackupPath, sizeof(signatureBackupPath),
+                                                    "%s.bak", signaturePath);
+    if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath) ||
+        signatureBackupLength <= 0 ||
+        static_cast<std::size_t>(signatureBackupLength) >= sizeof(signatureBackupPath)) return false;
     const char* paths[] = {path, backupPath};
-    for (const char* candidate : paths) {
+    const char* signaturePaths[] = {signaturePath, signatureBackupPath};
+    for (std::size_t i = 0; i < 2; ++i) {
         std::size_t length = 0;
-        char* buffer = readWholeFile(candidate, &length);
-        if (!buffer) continue;
-        const bool valid = parseHubManifestJson(buffer, length, output);
+        std::size_t signatureLength = 0;
+        char* buffer = readWholeFile(paths[i], &length);
+        char* signature = readWholeFile(signaturePaths[i], &signatureLength);
+        if (!buffer || !signature) {
+            std::free(buffer);
+            std::free(signature);
+            continue;
+        }
+        const bool valid = verifyManifestSignature(reinterpret_cast<const unsigned char*>(buffer), length,
+                                                   reinterpret_cast<const unsigned char*>(signature),
+                                                   signatureLength) &&
+                           parseHubManifestJson(buffer, length, output);
         std::free(buffer);
+        std::free(signature);
         if (valid) return true;
     }
     return false;
@@ -212,7 +262,10 @@ bool saveFileReplacing(const char* tempPath, const char* finalPath, const char* 
 std::size_t receiveResponse(char* data, std::size_t itemSize, std::size_t itemCount, void*) {
     if (itemSize != 0 && itemCount > static_cast<std::size_t>(-1) / itemSize) return 0;
     const std::size_t bytes = itemSize * itemCount;
-    if (bytes > kMaxCatalogBytes - gResponseSize) return 0;
+    if (bytes > kMaxCatalogBytes - gResponseSize) {
+        gResponseTooLarge = true;
+        return 0;
+    }
     std::memcpy(gResponseBuffer + gResponseSize, data, bytes);
     gResponseSize += bytes;
     return bytes;
@@ -232,7 +285,9 @@ int gamePackageProgressCallback(void*, curl_off_t totalDownload, curl_off_t down
     if (gLockInitialized) {
         LightLock_Lock(&gStateLock);
         gGamePackageTotalBytes = totalDownload > 0 ? static_cast<u64>(totalDownload) : gGamePackageTotalBytes;
-        gGamePackageDownloadedBytes = downloaded > 0 ? static_cast<u64>(downloaded) : 0;
+        gGamePackageDownloadedBytes = downloaded > 0
+            ? gGamePackageResumeOffset + static_cast<u64>(downloaded)
+            : gGamePackageResumeOffset;
         LightLock_Unlock(&gStateLock);
     }
     return 0;
@@ -242,27 +297,94 @@ CURLcode performHttps(CURL* curl) {
     return curl_easy_perform(curl);
 }
 
-// Le CDN de GitHub garde les fichiers "raw" en cache quelques minutes : un parametre
-// different a chaque requete force la version la plus recente (nouvelles versions de jeux).
-bool fetch(CURL* curl, const char* url) {
-    char freshUrl[240];
-    std::snprintf(freshUrl, sizeof(freshUrl), "%s?t=%lu", url, static_cast<unsigned long>(std::time(nullptr)));
+std::size_t receiveHeader(char* data, std::size_t itemSize, std::size_t itemCount, void*) {
+    if (itemSize != 0 && itemCount > static_cast<std::size_t>(-1) / itemSize) return 0;
+    const std::size_t bytes = itemSize * itemCount;
+    constexpr char kEtagHeader[] = "ETag:";
+    if (bytes < sizeof(kEtagHeader) - 1) return bytes;
+    bool isEtag = true;
+    for (std::size_t i = 0; i < sizeof(kEtagHeader) - 1; ++i) {
+        char actual = data[i];
+        char expected = kEtagHeader[i];
+        if (actual >= 'a' && actual <= 'z') actual = static_cast<char>(actual - 'a' + 'A');
+        if (expected >= 'a' && expected <= 'z') expected = static_cast<char>(expected - 'a' + 'A');
+        if (actual != expected) isEtag = false;
+    }
+    if (!isEtag) return bytes;
+    std::size_t start = sizeof(kEtagHeader) - 1;
+    while (start < bytes && (data[start] == ' ' || data[start] == '\t')) ++start;
+    std::size_t end = bytes;
+    while (end > start && (data[end - 1] == '\r' || data[end - 1] == '\n' || data[end - 1] == ' ')) --end;
+    const std::size_t length = end - start;
+    if (length == 0 || length >= sizeof(gFetchEtag)) return bytes;
+    std::memcpy(gFetchEtag, data + start, length);
+    gFetchEtag[length] = '\0';
+    return bytes;
+}
+
+enum class FetchResult { Failed, Modified, NotModified };
+
+bool readEtag(const char* path, char* output, std::size_t capacity) {
+    FILE* file = std::fopen(path, "rb");
+    if (!file) return false;
+    const std::size_t read = std::fread(output, 1, capacity - 1, file);
+    const bool ok = std::fclose(file) == 0 && read > 0;
+    output[ok ? read : 0] = '\0';
+    return ok;
+}
+
+FetchResult fetch(CURL* curl, const char* url, const char* etagPath) {
+    char previousEtag[256]{};
+    struct curl_slist* headers = nullptr;
+    if (etagPath && readEtag(etagPath, previousEtag, sizeof(previousEtag))) {
+        char conditionalHeader[288];
+        std::snprintf(conditionalHeader, sizeof(conditionalHeader), "If-None-Match: %s", previousEtag);
+        headers = curl_slist_append(headers, conditionalHeader);
+        if (!headers) return FetchResult::Failed;
+    }
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, receiveHeader);
+    gResponseTooLarge = false;
     for (int attempt = 0; attempt < 2 && !gCancel.load(); ++attempt) {
         gResponseSize = 0;
         gResponseBuffer[0] = '\0';
-        curl_easy_setopt(curl, CURLOPT_URL, freshUrl);
+        gFetchEtag[0] = '\0';
+        curl_easy_setopt(curl, CURLOPT_URL, url);
         const CURLcode result = performHttps(curl);
         long responseCode = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &responseCode);
         gResponseBuffer[gResponseSize] = '\0';
-        if (result == CURLE_OK && responseCode == 200 && gResponseSize > 0) return true;
+        if (result == CURLE_OK && responseCode == 304) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
+            curl_slist_free_all(headers);
+            return FetchResult::NotModified;
+        }
+        if (result == CURLE_OK && responseCode == 200 && gResponseSize > 0) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
+            curl_slist_free_all(headers);
+            return FetchResult::Modified;
+        }
     }
-    return false;
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
+    curl_slist_free_all(headers);
+    return FetchResult::Failed;
+}
+
+bool fetchDocumentSignature(CURL* curl, const char* url, const unsigned char* contents,
+                            std::size_t contentsLength, unsigned char* signature,
+                            std::size_t signatureCapacity, std::size_t* signatureLength) {
+    if (!contents || !signature || !signatureLength ||
+        fetch(curl, url, nullptr) != FetchResult::Modified ||
+        gResponseSize == 0 || gResponseSize > signatureCapacity) return false;
+    std::memcpy(signature, gResponseBuffer, gResponseSize);
+    *signatureLength = gResponseSize;
+    return verifyManifestSignature(contents, contentsLength, signature, *signatureLength);
 }
 
 void downloadWorker(void*) {
     bool validCatalog = false;
     bool validHubManifest = false;
+    CatalogUpdateState catalogFailureState = CatalogUpdateState::Unavailable;
     CURL* curl = curl_easy_init();
     if (curl) {
         curl_easy_setopt(curl, CURLOPT_CAINFO, resolveCaBundlePath());
@@ -277,7 +399,7 @@ void downloadWorker(void*) {
         curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");  // gzip si disponible : catalogue plus rapide a charger
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/" HUB_VERSION);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveResponse);
         curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -285,14 +407,93 @@ void downloadWorker(void*) {
 
         // Le catalogue et le manifeste du Hub sont independants : l'echec de l'un
         // ne doit pas empecher de recuperer l'autre.
-        if (fetch(curl, kCatalogUrl) && parseCatalogJson(gResponseBuffer, gResponseSize, &gWorkerCatalog)) {
-            validCatalog = true;
-            saveFileReplacing(kCacheTempPath, kCachePath, gResponseBuffer, gResponseSize);
+        FetchResult catalogResult = fetch(curl, kCatalogUrl, kCatalogEtagPath);
+        if (catalogResult == FetchResult::NotModified &&
+            !readCatalogFile(kCachePath, kCacheSignaturePath, &gWorkerCatalog)) {
+            std::remove(kCatalogEtagPath);
+            catalogResult = fetch(curl, kCatalogUrl, kCatalogEtagPath);
         }
-        if (!gCancel.load() && fetch(curl, kHubManifestUrl) &&
-            parseHubManifestJson(gResponseBuffer, gResponseSize, &gWorkerHubManifest)) {
-            validHubManifest = true;
-            saveFileReplacing(kHubCacheTempPath, kHubCachePath, gResponseBuffer, gResponseSize);
+        if (catalogResult == FetchResult::NotModified) {
+            validCatalog = readCatalogFile(kCachePath, kCacheSignaturePath, &gWorkerCatalog);
+            if (validCatalog && gWorkerCatalog.catalogVersion < gMinimumCatalogVersion) {
+                validCatalog = false;
+                catalogFailureState = CatalogUpdateState::RollbackRejected;
+            }
+        } else if (catalogResult == FetchResult::Modified) {
+            const std::size_t catalogLength = gResponseSize;
+            char catalogEtag[sizeof(gFetchEtag)];
+            std::snprintf(catalogEtag, sizeof(catalogEtag), "%s", gFetchEtag);
+            unsigned char* catalogContents = static_cast<unsigned char*>(std::malloc(catalogLength + 1));
+            unsigned char signature[256];
+            std::size_t signatureLength = 0;
+            if (catalogContents) {
+                std::memcpy(catalogContents, gResponseBuffer, catalogLength);
+                catalogContents[catalogLength] = '\0';
+                const bool signatureValid = fetchDocumentSignature(
+                    curl, kCatalogSignatureUrl, catalogContents, catalogLength,
+                    signature, sizeof(signature), &signatureLength);
+                if (!signatureValid) {
+                    catalogFailureState = CatalogUpdateState::InvalidSignature;
+                    logHubEvent("Catalog signature verification failed");
+                } else if (!parseCatalogJson(reinterpret_cast<const char*>(catalogContents),
+                                             catalogLength, &gWorkerCatalog)) {
+                    catalogFailureState = catalogParseWasTooLarge()
+                        ? CatalogUpdateState::CatalogTooLarge : CatalogUpdateState::InvalidCatalog;
+                } else if (gWorkerCatalog.catalogVersion < gMinimumCatalogVersion) {
+                    catalogFailureState = CatalogUpdateState::RollbackRejected;
+                } else {
+                    validCatalog = true;
+                    saveFileReplacing(kCacheSignatureTempPath, kCacheSignaturePath,
+                                      reinterpret_cast<const char*>(signature), signatureLength);
+                    saveFileReplacing(kCacheTempPath, kCachePath,
+                                      reinterpret_cast<const char*>(catalogContents), catalogLength);
+                    if (catalogEtag[0])
+                        saveFileReplacing(kCatalogEtagTempPath, kCatalogEtagPath,
+                                          catalogEtag, std::strlen(catalogEtag));
+                }
+            }
+            std::free(catalogContents);
+        } else if (gResponseTooLarge) {
+            catalogFailureState = CatalogUpdateState::CatalogTooLarge;
+        }
+        if (!gCancel.load()) {
+            FetchResult hubResult = fetch(curl, kHubManifestUrl, kHubEtagPath);
+            if (hubResult == FetchResult::NotModified &&
+                !readHubManifestFile(kHubCachePath, kHubSignaturePath, &gWorkerHubManifest)) {
+                std::remove(kHubEtagPath);
+                hubResult = fetch(curl, kHubManifestUrl, kHubEtagPath);
+            }
+            if (hubResult == FetchResult::NotModified) {
+                validHubManifest = readHubManifestFile(kHubCachePath, kHubSignaturePath, &gWorkerHubManifest);
+            } else if (hubResult == FetchResult::Modified) {
+                const std::size_t hubLength = gResponseSize;
+                char hubEtag[sizeof(gFetchEtag)];
+                std::snprintf(hubEtag, sizeof(hubEtag), "%s", gFetchEtag);
+                unsigned char* hubContents = static_cast<unsigned char*>(std::malloc(hubLength + 1));
+                unsigned char signature[256];
+                std::size_t signatureLength = 0;
+                if (hubContents) {
+                    std::memcpy(hubContents, gResponseBuffer, hubLength);
+                    hubContents[hubLength] = '\0';
+                    const bool signatureValid = fetchDocumentSignature(
+                        curl, kHubSignatureUrl, hubContents, hubLength,
+                        signature, sizeof(signature), &signatureLength);
+                    if (!signatureValid) logHubEvent("Hub manifest signature verification failed");
+                    if (signatureValid &&
+                        parseHubManifestJson(reinterpret_cast<const char*>(hubContents),
+                                             hubLength, &gWorkerHubManifest)) {
+                        validHubManifest = true;
+                        saveFileReplacing(kHubSignatureTempPath, kHubSignaturePath,
+                                          reinterpret_cast<const char*>(signature), signatureLength);
+                        saveFileReplacing(kHubCacheTempPath, kHubCachePath,
+                                          reinterpret_cast<const char*>(hubContents), hubLength);
+                        if (hubEtag[0])
+                            saveFileReplacing(kHubEtagTempPath, kHubEtagPath,
+                                              hubEtag, std::strlen(hubEtag));
+                    }
+                }
+                std::free(hubContents);
+            }
         }
         curl_easy_cleanup(curl);
     }
@@ -306,7 +507,7 @@ void downloadWorker(void*) {
         gPendingHubManifest = gWorkerHubManifest;
         gHasPendingHubManifest = true;
     }
-    gState = validCatalog ? CatalogUpdateState::Updated : CatalogUpdateState::Unavailable;
+    gState = validCatalog ? CatalogUpdateState::Updated : catalogFailureState;
     gCatalogJobFinished = true;
     LightLock_Unlock(&gStateLock);
 }
@@ -496,6 +697,7 @@ bool isInstalledGame(const InstalledGameList& list, const char* id, const Instal
 }
 
 void finishGamePackage(GamePackageState state, const char* id, bool isHubUpdate = false, u64 titleId = 0) {
+    logHubEvent(state == GamePackageState::Installed ? "package installed" : "package failed");
     LightLock_Lock(&gStateLock);
     gGamePackageState = state;
     gPendingGamePackageResult = GamePackageResult{};
@@ -517,15 +719,20 @@ const char* gPackageError = "";
 
 void failPackage(const char* id, const char* reason, bool isHubUpdate = false) {
     gPackageError = reason ? reason : "";
+    logHubEvent(gPackageError);
     finishGamePackage(GamePackageState::Failed, id, isHubUpdate);
 }
 
 // Verifie l'espace libre sur la carte SD avant de telecharger / installer.
 // Si la lecture echoue on ne bloque pas : l'ecriture signalera l'erreur elle-meme.
-bool sdHasFreeSpace(u64 neededBytes) {
+enum class SdSpaceResult { Available, Insufficient, Unavailable };
+
+SdSpaceResult checkSdFreeSpace(u64 neededBytes) {
     FS_ArchiveResource resource{};
-    if (R_FAILED(FSUSER_GetSdmcArchiveResource(&resource)) || resource.clusterSize == 0) return true;
-    return static_cast<u64>(resource.clusterSize) * resource.freeClusters >= neededBytes;
+    if (R_FAILED(FSUSER_GetSdmcArchiveResource(&resource)) || resource.clusterSize == 0)
+        return SdSpaceResult::Unavailable;
+    return static_cast<u64>(resource.clusterSize) * resource.freeClusters >= neededBytes
+        ? SdSpaceResult::Available : SdSpaceResult::Insufficient;
 }
 
 // Installe un .cia present sur la SD. libctru officiel : AM_TitleEntry et
@@ -546,6 +753,7 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
     if (R_SUCCEEDED(result)) result = AM_GetCiaFileInfo(MEDIATYPE_SD, &ciaInfo, fileHandle);
     if (fileHandle) FSFILE_Close(fileHandle);
     if (R_FAILED(result) || ciaInfo.titleID == 0) {
+        logHubResult("cia metadata read", result);
         amExit();
         *reason = "CIA invalide";
         return false;
@@ -559,6 +767,7 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
     Handle installHandle = 0;
     result = AM_StartCiaInstall(MEDIATYPE_SD, &installHandle);
     if (R_FAILED(result)) {
+        logHubResult("cia install start", result);
         amExit();
         *reason = "Démarrage de l'installation refusé";
         return false;
@@ -594,6 +803,7 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         installedInfo.titleID == ciaInfo.titleID;
     amExit();
     if (!installed) {
+        if (R_FAILED(result)) logHubResult("cia install finish", result);
         *reason = ok ? "Le système a refusé le CIA" : "Écriture de l'installation échouée";
         return false;
     }
@@ -611,8 +821,9 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             *reason = "Annulé";
             return false;
         }
-        std::remove(tempPath);
-        FILE* output = std::fopen(tempPath, "wb");
+        setGamePackageState(GamePackageState::Downloading);
+        FILE* output = std::fopen(tempPath, "r+b");
+        if (!output) output = std::fopen(tempPath, "wb");
         if (!output) {
             *reason = "Écriture SD impossible";
             return false;
@@ -629,17 +840,62 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
         sink.expectedBytes = expectedBytes;
         sink.maxBytes = maxBytes;
         mbedtls_sha256_init(&sink.hash);
-        const bool hashStarted = mbedtls_sha256_starts_ret(&sink.hash, 0) == 0;
+        bool hashStarted = mbedtls_sha256_starts_ret(&sink.hash, 0) == 0;
+        u64 resumeOffset = 0;
+        if (hashStarted && std::fseek(output, 0, SEEK_END) == 0) {
+            const long existingBytes = std::ftell(output);
+            if (existingBytes > 0 && static_cast<u64>(existingBytes) <= maxBytes &&
+                (!expectedBytes || static_cast<u64>(existingBytes) <= expectedBytes) &&
+                std::fseek(output, 0, SEEK_SET) == 0) {
+                unsigned char prefix[32 * 1024];
+                u64 remaining = static_cast<u64>(existingBytes);
+                while (remaining > 0) {
+                    const std::size_t requested = remaining < sizeof(prefix)
+                        ? static_cast<std::size_t>(remaining) : sizeof(prefix);
+                    const std::size_t read = std::fread(prefix, 1, requested, output);
+                    if (read != requested ||
+                        mbedtls_sha256_update_ret(&sink.hash, prefix, read) != 0) {
+                        hashStarted = false;
+                        break;
+                    }
+                    remaining -= read;
+                }
+                if (hashStarted) {
+                    resumeOffset = static_cast<u64>(existingBytes);
+                    sink.receivedBytes = static_cast<u32>(resumeOffset);
+                    sink.writtenBytes = static_cast<u32>(resumeOffset);
+                }
+            } else if (existingBytes > 0) {
+                std::fclose(output);
+                std::remove(tempPath);
+                mbedtls_sha256_free(&sink.hash);
+                continue;
+            }
+        } else {
+            hashStarted = false;
+        }
+        if (hashStarted && std::fseek(output, 0, SEEK_END) != 0) hashStarted = false;
         if (!hashStarted || !startPackageFileWriter(&sink)) {
             mbedtls_sha256_free(&sink.hash);
             std::fclose(output);
-            std::remove(tempPath);
             *reason = hashStarted ? "Tampon de téléchargement indisponible" : "Vérification SHA indisponible";
+            return false;
+        }
+        if (expectedBytes && resumeOffset == expectedBytes) {
+            const bool writerFinished = finishPackageFileWriter(&sink);
+            unsigned char digest[32]{};
+            const bool hashFinished = mbedtls_sha256_finish_ret(&sink.hash, digest) == 0;
+            mbedtls_sha256_free(&sink.hash);
+            const bool closed = std::fclose(output) == 0;
+            if (writerFinished && hashFinished && closed && digestMatches(digest, expectedSha)) return true;
+            std::remove(tempPath);
+            *reason = "Fichier corrompu (SHA-256)";
             return false;
         }
 
         CURLcode request = CURLE_FAILED_INIT;
         long responseCode = 0;
+        gGamePackageResumeOffset = resumeOffset;
         CURL* curl = curl_easy_init();
         if (curl) {
             curl_easy_setopt(curl, CURLOPT_URL, url);
@@ -657,13 +913,16 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, kPackageLowSpeedTime);
             curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, kPackageBufferSize);
             curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
+            curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/" HUB_VERSION);
             curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
             curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveGamePackage);
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
             curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
             curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, gamePackageProgressCallback);
             curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(maxBytes));
+            if (resumeOffset > 0) {
+                curl_easy_setopt(curl, CURLOPT_RESUME_FROM_LARGE, static_cast<curl_off_t>(resumeOffset));
+            }
             request = curl_easy_perform(curl);
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &responseCode);
             curl_easy_cleanup(curl);
@@ -679,7 +938,9 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             *reason = "Annulé";
             return false;
         }
-        if (request == CURLE_OK && responseCode == 200 && !sink.hashFailed &&
+        const bool expectedResponse = resumeOffset > 0 ? responseCode == 206 : responseCode == 200;
+        if (request == CURLE_OK && expectedResponse) setGamePackageState(GamePackageState::Verifying);
+        if (request == CURLE_OK && expectedResponse && !sink.hashFailed &&
             writerFinished && closed && hashFinished) {
             const bool sizeOk = expectedBytes ? sink.receivedBytes == expectedBytes : sink.receivedBytes > 0;
             if (!sizeOk) {
@@ -695,7 +956,10 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             return true;
         }
 
-        std::remove(tempPath);
+        if (resumeOffset > 0 && responseCode == 200 && attempt == 0) {
+            std::remove(tempPath);
+            continue;
+        }
         if (responseCode == 404) {
             *reason = "Fichier introuvable sur le serveur";
             return false;
@@ -738,7 +1002,7 @@ void gamePackageWorker(void* userData) {
     char backupPath[328];
     std::snprintf(gameDirectory, sizeof(gameDirectory), "%s/%s", kGamesDirectory, game.id);
     std::snprintf(targetPath, sizeof(targetPath), "%s/%s.%s", gameDirectory, game.id, isCia ? "cia" : "3dsx");
-    std::snprintf(temporaryPath, sizeof(temporaryPath), "%s.tmp", targetPath);
+    std::snprintf(temporaryPath, sizeof(temporaryPath), "%s.part", targetPath);
     std::snprintf(backupPath, sizeof(backupPath), "%s.bak", targetPath);
 
     InstalledGameList installedGames{};
@@ -770,13 +1034,22 @@ void gamePackageWorker(void* userData) {
     // Un .3dsx deja present (mise a jour, ou fichier orphelin dont l'entree a disparu)
     // est remplace en gardant une sauvegarde pour pouvoir revenir en arriere.
     const bool replaceExisting = is3dsx && targetExists;
-    const u64 needed = static_cast<u64>(packageBytes) * (isCia ? 2 : 1) + 2ULL * 1024 * 1024;
-    if (!sdHasFreeSpace(needed)) return failPackage(game.id, "Espace SD insuffisant");
+    struct stat partialInfo{};
+    const u64 partialBytes = stat(temporaryPath, &partialInfo) == 0 && partialInfo.st_size > 0
+        ? static_cast<u64>(partialInfo.st_size) : 0;
+    const u64 remainingDownload = partialBytes <= packageBytes ? packageBytes - partialBytes : packageBytes;
+    const u64 needed = remainingDownload + (isCia ? packageBytes : 0) + 2ULL * 1024 * 1024;
+    const SdSpaceResult availableSpace = checkSdFreeSpace(needed);
+    if (availableSpace != SdSpaceResult::Available)
+        return failPackage(game.id, availableSpace == SdSpaceResult::Insufficient
+            ? "Espace SD insuffisant" : "Espace SD indisponible");
 
     mkdir("sdmc:/3ds", 0777);
     mkdir("sdmc:/3ds/FlashGamesHub", 0777);
     mkdir(kGamesDirectory, 0777);
     mkdir(kSavesDirectory, 0777);  // les mises a jour ne touchent jamais aux sauvegardes
+    if (is3dsx && !restoreGameSaves(game.id))
+        return failPackage(game.id, "Restauration des sauvegardes impossible");
     mkdir(gameDirectory, 0777);
 
     const char* reason = "Téléchargement échoué";
@@ -823,13 +1096,16 @@ HubManifest gHubUpdateRequest{};
 
 void hubUpdateWorker(void* userData) {
     const HubManifest manifest = *static_cast<const HubManifest*>(userData);
-    constexpr const char* kHubTempPath = "sdmc:/3ds/FlashGamesHub/FlashGamesHub-update.cia.tmp";
+    constexpr const char* kHubTempPath = "sdmc:/3ds/FlashGamesHub/FlashGamesHub-update.cia.part";
     if (!manifest.published || std::strncmp(manifest.ciaUrl, "https://", 8) != 0 ||
         std::strlen(manifest.sha256) != 64) {
         return failPackage("hub", "Manifeste du Hub invalide", true);
     }
     if (gCancel.load()) return failPackage("hub", "Annulé", true);
-    if (!sdHasFreeSpace(48ULL * 1024 * 1024)) return failPackage("hub", "Espace SD insuffisant", true);
+    const SdSpaceResult availableSpace = checkSdFreeSpace(48ULL * 1024 * 1024);
+    if (availableSpace != SdSpaceResult::Available)
+        return failPackage("hub", availableSpace == SdSpaceResult::Insufficient
+            ? "Espace SD insuffisant" : "Espace SD indisponible", true);
 
     mkdir("sdmc:/3ds", 0777);
     mkdir(kCacheDirectory, 0777);
@@ -883,7 +1159,7 @@ void screenshotWorker(void*) {
                 curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
                 curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/0.2.3-dev");
+                curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/" HUB_VERSION);
                 curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
                 curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receiveScreenshot);
                 curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
@@ -913,15 +1189,16 @@ void screenshotWorker(void*) {
 } // namespace
 
 bool loadCachedCatalog(GameCatalog* output) {
-    return output && readCatalogFile(kCachePath, output);
+    return output && readCatalogFile(kCachePath, kCacheSignaturePath, output);
 }
 
 bool loadCachedHubManifest(HubManifest* output) {
-    return output && readHubManifestFile(kHubCachePath, output);
+    return output && readHubManifestFile(kHubCachePath, kHubSignaturePath, output);
 }
 
-bool startCatalogDownload() {
+bool startCatalogDownload(u32 minimumCatalogVersion) {
     if (gDownloadThread) return false;
+    gMinimumCatalogVersion = minimumCatalogVersion;
     LightLock_Init(&gStateLock);
     gLockInitialized = true;
     gHasPendingCatalog = false;

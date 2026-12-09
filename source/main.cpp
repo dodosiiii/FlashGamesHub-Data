@@ -2,14 +2,19 @@
 #include <citro2d.h>
 #include "catalog.hpp"
 #include "catalog_network.hpp"
+#include "catalog_signature.hpp"
+#include "debug_log.hpp"
 #include "embedded_romfs.hpp"
 #include "installed_games.hpp"
+#include "save_manager.hpp"
+#include "settings.hpp"
 
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <sys/stat.h>
 
 // Defini dans catalog_network.cpp : raison lisible du dernier echec d'installation.
@@ -28,16 +33,17 @@ constexpr int kPageCount = 5;
 constexpr std::size_t kMaxFavorites = 64;
 constexpr std::size_t kMaxGenres = 16;
 constexpr float kDepth = 0.5f;
-constexpr const char* kHubVersion = "0.2.3-dev";
+float gDepthOffset = 0.0f;
+constexpr const char* kHubVersion = HUB_VERSION;
 constexpr const char* kDataDirectory = "sdmc:/3ds/FlashGamesHub";
 constexpr const char* kFavoritesPath = "sdmc:/3ds/FlashGamesHub/favorites.txt";
 constexpr const char* kFavoritesTempPath = "sdmc:/3ds/FlashGamesHub/favorites.txt.tmp";
 constexpr const char* kFavoritesBackupPath = "sdmc:/3ds/FlashGamesHub/favorites.txt.bak";
 constexpr const char* kCachedCatalogPath = "sdmc:/3ds/FlashGamesHub/catalog.json";
 constexpr const char* kCachedManifestPath = "sdmc:/3ds/FlashGamesHub/hub.json";
-constexpr const char* kSettingsPath = "sdmc:/3ds/FlashGamesHub/settings.txt";
-constexpr const char* kSettingsTempPath = "sdmc:/3ds/FlashGamesHub/settings.txt.tmp";
-constexpr const char* kSettingsBackupPath = "sdmc:/3ds/FlashGamesHub/settings.txt.bak";
+constexpr const char* kSeenGamesPath = "sdmc:/3ds/FlashGamesHub/seen-games.txt";
+constexpr const char* kSeenGamesTempPath = "sdmc:/3ds/FlashGamesHub/seen-games.txt.tmp";
+constexpr const char* kSeenGamesBackupPath = "sdmc:/3ds/FlashGamesHub/seen-games.txt.bak";
 
 enum Page : int {
     kPageStore = 0,
@@ -59,8 +65,10 @@ constexpr u32 kSurface = C2D_Color32(24, 26, 34, 255);
 constexpr u32 kSurface2 = C2D_Color32(34, 37, 48, 255);
 constexpr u32 kBorder = C2D_Color32(46, 50, 64, 255);
 constexpr u32 kText = C2D_Color32(235, 237, 243, 255);
-constexpr u32 kMuted = C2D_Color32(172, 178, 196, 255);
-constexpr u32 kFaint = C2D_Color32(128, 135, 154, 255);
+constexpr u32 kMutedDefault = C2D_Color32(172, 178, 196, 255);
+constexpr u32 kFaintDefault = C2D_Color32(128, 135, 154, 255);
+u32 kMuted = kMutedDefault;
+u32 kFaint = kFaintDefault;
 constexpr u32 kAccent = C2D_Color32(255, 128, 66, 255);
 constexpr u32 kAccentDim = C2D_Color32(64, 40, 32, 255);
 constexpr u32 kOnAccent = C2D_Color32(24, 16, 12, 255);
@@ -89,9 +97,9 @@ constexpr float kStoreDetailFormatX = 76.0f;
 constexpr float kStoreDetailDownloadX = 166.0f;
 constexpr float kStoreDetailButtonY = 174.0f;
 constexpr float kStoreDetailButtonH = 26.0f;
-constexpr float kLibraryListTop = 44.0f;
+constexpr float kLibraryListTop = 70.0f;
 constexpr float kLibraryRowHeight = 27.0f;
-constexpr std::size_t kLibraryRows = 6;
+constexpr std::size_t kLibraryRows = 5;
 constexpr float kFavoriteHitX = 274.0f;
 constexpr float kPanelButtonX = 95.0f;
 constexpr float kPanelButtonY = 142.0f;
@@ -127,6 +135,16 @@ char gPendingScreenshotCachePath[256]{};
 bool gScreenshotLoading = false;
 bool gScreenshotFailed = false;
 
+struct TileIconEntry {
+    char source[256];
+    C2D_SpriteSheet sheet;
+    bool loaded;
+    unsigned nextRetryFrame;  // image absente : on reessaie plus tard (telechargement en cours)
+};
+constexpr std::size_t kTileIconCacheSize = 12;
+TileIconEntry gTileIconCache[kTileIconCacheSize]{};
+std::size_t gNextTileIconCacheEntry = 0;
+
 GameCatalog gCatalog{};
 GameCatalog gCachedCatalog{};
 GameCatalog gDownloadedCatalog{};
@@ -148,6 +166,9 @@ bool gDownloading = false;
 bool gConfirmUninstall = false;
 bool gConfirmReinstall = false;
 bool gConfirmReinstallOlderVersion = false;
+bool gConfirmReleaseNotes = false;
+bool gConfirmReleaseNotesQueued = false;
+bool gDeleteSavesOnUninstall = false;
 bool gStoreDetailOpen = false;
 std::size_t gStoreDetailGameIndex = GameCatalog::kMaxGames;
 std::size_t gStoreScreenshotIndex = 0;
@@ -158,6 +179,7 @@ float gStoreScrollAnim = 0.0f;
 float gLibraryScrollAnim = 0.0f;
 float gStoreSelAnim = 0.0f;
 float gLibrarySelAnim = 0.0f;
+float gDetailAnim = 0.0f;
 float gProgressAnim = 0.0f;
 u64 gProgressSampleBytes = 0;
 u64 gProgressSampleTime = 0;
@@ -185,8 +207,21 @@ std::size_t gStoreScroll = 0;
 std::size_t gLibrarySel = 0;
 std::size_t gLibraryScroll = 0;
 
+struct QueuedPackage {
+    char gameId[64];
+    char format[12];
+};
+QueuedPackage gDownloadQueue[InstalledGameList::kMaxGames]{};
+std::size_t gDownloadQueueCount = 0;
+bool gQueuedPackageActive = false;
+bool gQueueIsUpdateAll = false;
+char gCurrentGamePackageId[64]{};
+
 char gFavoriteIds[kMaxFavorites][64]{};
 std::size_t gFavoriteCount = 0;
+char gSeenGameIds[GameCatalog::kMaxGames][64]{};
+std::size_t gSeenGameCount = 0;
+bool gSeenGameListLoaded = false;
 
 char gToast[64]{};
 
@@ -195,13 +230,17 @@ char gToast[64]{};
 bool gUpdateCacheValid = false;
 std::size_t gUpdateCacheCount = 0;
 std::size_t gUpdateCacheFirst = 0;
-bool gUpdateAll = false;
-unsigned gUpdateAllRemaining = 0;
 bool gUpdateToastShown = false;
 bool gHomeBlocked = false;
 int gToastFrames = 0;
 
-int gLang = 1;  // 0 = francais, 1 = anglais
+HubSettings gSettings{};
+int& gLang = gSettings.language;
+bool& gAutoCheckUpdates = gSettings.autoCheckUpdates;
+bool& gDefaultCiaFormat = gSettings.defaultCiaFormat;
+int& gStoreSortMode = gSettings.storeSortMode;
+bool& gHighContrast = gSettings.highContrast;
+bool& gLargeText = gSettings.largeText;
 
 // Les textes de l'interface sont ecrits en francais dans le code ; L() renvoie la
 // version anglaise quand la langue choisie est l'anglais.
@@ -230,6 +269,13 @@ constexpr Translation kTranslations[] = {
     {"Cache catalogue  %s", "Catalog cache  %s"},
     {"Capture indisponible", "Screenshot unavailable"},
     {"Téléchargement indisponible", "Download unavailable"},
+    {"Jeu ajouté à la file", "Game added to queue"},
+    {"Jeu déjà dans la file", "Game is already queued"},
+    {"File de téléchargements pleine", "Download queue is full"},
+    {"File terminée", "Queue finished"},
+    {"File", "Queue"},
+    {"File : %u paquet(s)", "Queue: %u package(s)"},
+    {"Réinstallation via A uniquement", "Use A to confirm a reinstall"},
     {"Format", "Format"},
     {"Genre", "Genre"},
     {"Effacer", "Clear"},
@@ -241,6 +287,7 @@ constexpr Translation kTranslations[] = {
     {"Synchronisation", "Syncing"},
     {"En ligne", "Online"},
     {"Hors ligne", "Offline"},
+    {"Cache du %02u/%02u", "Cached %02u/%02u"},
     {"Catalogue absent", "No catalog"},
     {"Catalogue local", "Local catalog"},
     {"Aucune information", "No information"},
@@ -282,6 +329,13 @@ constexpr Translation kTranslations[] = {
     {"Réessayer", "Retry"},
     {"Réinitialiser", "Reset"},
     {"Aucun catalogue valide n'est chargé.", "No valid catalog is loaded."},
+    {"Le catalogue dépasse la limite de taille.", "The catalog exceeds the size limit."},
+    {"Le catalogue reçu est invalide.", "The downloaded catalog is invalid."},
+    {"Signature du catalogue invalide.", "Catalog signature is invalid."},
+    {"Le catalogue distant est plus ancien; cache conservé.", "The remote catalog is older; cached catalog kept."},
+    {"Catalogue trop volumineux", "Catalog too large"},
+    {"Catalogue invalide", "Invalid catalog"},
+    {"Aucun jeu à découvrir", "No games to discover"},
     {"Modifiez la recherche ou les filtres.", "Change the search or filters."},
     {"Jeu %u sur %u", "Game %u of %u"},
     {"%u jeu(x) installé(s)", "%u installed game(s)"},
@@ -293,11 +347,13 @@ constexpr Translation kTranslations[] = {
     {"Actualisation...", "Refreshing..."},
     {"Actualiser", "Refresh"},
     {"Télécharger la mise à jour", "Download update"},
+    {"Notes de version", "Release notes"},
     {"Télécharger", "Download"},
     {"Installer CIA", "Install CIA"},
     {"Format .3dsx", ".3dsx format"},
     {"Format .cia", ".cia format"},
     {"Installation CIA...", "Installing CIA..."},
+    {"Vérification SHA-256...", "Verifying SHA-256..."},
     {"Fiche du jeu", "Game details"},
     {"Retour", "Back"},
     {"Épisodes", "Episodes"},
@@ -334,6 +390,7 @@ constexpr Translation kTranslations[] = {
     {"Oui", "Yes"},
     {"Non", "No"},
     {"Réinstallation annulée", "Reinstallation cancelled"},
+    {"Mise à jour annulée", "Update cancelled"},
     {"Une version plus récente est déjà installée", "A newer version is already installed"},
     {"Mettre à jour", "Update"},
     {"Hub mis à jour", "Hub updated"},
@@ -364,6 +421,30 @@ constexpr Translation kTranslations[] = {
     {"Quitter", "Quit"},
     {"Divers", "Mixed"},
     {"LANGUE", "LANGUAGE"},
+    {"Vérification auto", "Auto-check updates"},
+    {"Format par défaut", "Default format"},
+    {"Tri boutique", "Store sorting"},
+    {"Contraste élevé", "High contrast"},
+    {"Texte agrandi", "Larger text"},
+    {"Réglages enregistrés", "Settings saved"},
+    {"Hasard", "Random"},
+    {"Reprendre", "Resume"},
+    {"Toucher", "Tap"},
+    {"Y : conserver les sauvegardes", "Y: keep saves"},
+    {"Y : supprimer les sauvegardes", "Y: delete saves"},
+    {"Sauvegardes CIA gérées par le système", "CIA saves are managed by the system"},
+    {"Exportation des sauvegardes échouée", "Save export failed"},
+    {"Restauration des sauvegardes impossible", "Could not restore saves"},
+    {"Jeu désinstallé, sauvegardes conservées", "Game uninstalled; saves kept"},
+    {"Aucun jeu récemment joué", "No recently played game"},
+    {"Découvrir des jeux", "Browse games"},
+    {"Activée", "On"},
+    {"Désactivée", "Off"},
+    {"Nom", "Name"},
+    {"Taille", "Size"},
+    {"Date", "Date"},
+    {"Nouveau", "New"},
+    {"Statut", "Status"},
     {"Langue", "Language"},
     {"Langue enregistrée", "Language saved"},
     {"Choisissez la langue de l'interface.", "Choose the interface language."},
@@ -374,6 +455,8 @@ constexpr Translation kTranslations[] = {
     {"Désinstallation annulée", "Uninstall cancelled"},
     {"Jeu désinstallé", "Game uninstalled"},
     {"Échec de la désinstallation", "Uninstall failed"},
+    {"Jeu désinstallé, dossier non supprimé", "Game uninstalled; folder could not be removed"},
+    {"Restauration de la désinstallation échouée", "Uninstall rollback failed"},
     {"Aucun fichier de jeu trouvé", "Game file not found"},
     {"Lancer", "Launch"},
     {"Retirer", "Remove"},
@@ -393,6 +476,7 @@ constexpr Translation kTranslations[] = {
     {"Déjà à jour", "Already up to date"},
     {"Annulé", "Cancelled"},
     {"Espace SD insuffisant", "Not enough SD space"},
+    {"Espace SD indisponible", "SD free space unavailable"},
     {"Téléchargement échoué", "Download failed"},
     {"Écriture SD impossible", "SD write failed"},
     {"Taille du fichier inattendue", "Unexpected file size"},
@@ -414,10 +498,47 @@ constexpr Translation kTranslations[] = {
     {"Manifeste du Hub invalide", "Invalid Hub manifest"},
 };
 
+constexpr std::size_t kTranslationIndexCapacity = 512;
+
+struct TranslationIndex {
+    u32 hashes[kTranslationIndexCapacity];
+    u16 entries[kTranslationIndexCapacity];
+};
+
+constexpr u32 translationHash(const char* value) {
+    u32 hash = 2166136261u;
+    for (const char* c = value; *c; ++c) {
+        hash = (hash ^ static_cast<unsigned char>(*c)) * 16777619u;
+    }
+    return hash;
+}
+
+constexpr TranslationIndex makeTranslationIndex() {
+    TranslationIndex index{};
+    const std::size_t count = sizeof(kTranslations) / sizeof(kTranslations[0]);
+    for (std::size_t entry = 0; entry < count; ++entry) {
+        const u32 hash = translationHash(kTranslations[entry].fr);
+        std::size_t slot = hash & (kTranslationIndexCapacity - 1);
+        while (index.entries[slot] != 0) slot = (slot + 1) & (kTranslationIndexCapacity - 1);
+        index.hashes[slot] = hash;
+        index.entries[slot] = static_cast<u16>(entry + 1);
+    }
+    return index;
+}
+
+constexpr TranslationIndex kTranslationIndex = makeTranslationIndex();
+
 const char* L(const char* fr) {
     if (gLang == 0 || !fr) return fr;
-    for (const Translation& entry : kTranslations) {
-        if (std::strcmp(entry.fr, fr) == 0) return entry.en;
+    const u32 hash = translationHash(fr);
+    std::size_t slot = hash & (kTranslationIndexCapacity - 1);
+    while (kTranslationIndex.entries[slot] != 0) {
+        const std::size_t entryIndex = kTranslationIndex.entries[slot] - 1;
+        if (kTranslationIndex.hashes[slot] == hash &&
+            std::strcmp(kTranslations[entryIndex].fr, fr) == 0) {
+            return kTranslations[entryIndex].en;
+        }
+        slot = (slot + 1) & (kTranslationIndexCapacity - 1);
     }
     return fr;
 }
@@ -457,6 +578,7 @@ WrapCache gNotesWrap{};
 // pas un nombre entier de pixels, chaque glyphe est re-echantillonne (filtre
 // lineaire) et devient flou : on arrondit donc a un nombre entier de pixels.
 float crisp(float scale) {
+    if (gLargeText) scale *= 1.12f;
     int px = static_cast<int>(scale * 30.0f + 0.5f);
     if (px < 12) px = 12;
     return static_cast<float>(px) / 30.0f;
@@ -467,7 +589,7 @@ float lineHeight(float scale) { return crisp(scale) * 30.0f; }
 bool isContinuationByte(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
 void drawRect(float x, float y, float width, float height, u32 color) {
-    C2D_DrawRectSolid(x, y, kDepth, width, height, color);
+    C2D_DrawRectSolid(x, y, kDepth + gDepthOffset, width, height, color);
 }
 
 // Rectangle aux coins legerement arrondis.
@@ -507,7 +629,7 @@ void drawText(const char* value, float x, float y, float scale, u32 color) {
     C2D_Text text;
     C2D_TextParse(&text, gTextBuffer, value);
     C2D_TextOptimize(&text);
-    C2D_DrawText(&text, C2D_WithColor, x, y, kDepth, scale, scale, color);
+    C2D_DrawText(&text, C2D_WithColor, x, y, kDepth - gDepthOffset, scale, scale, color);
 }
 
 // Gras simule : meme texte dessine deux fois avec 1 px d'ecart (reste net, pas de flou).
@@ -519,8 +641,8 @@ void drawBold(const char* value, float x, float y, float scale, u32 color) {
     C2D_Text text;
     C2D_TextParse(&text, gTextBuffer, value);
     C2D_TextOptimize(&text);
-    C2D_DrawText(&text, C2D_WithColor, x, y, kDepth, scale, scale, color);
-    C2D_DrawText(&text, C2D_WithColor, x + 1.0f, y, kDepth, scale, scale, color);
+    C2D_DrawText(&text, C2D_WithColor, x, y, kDepth - gDepthOffset, scale, scale, color);
+    C2D_DrawText(&text, C2D_WithColor, x + 1.0f, y, kDepth - gDepthOffset, scale, scale, color);
 }
 
 // Mesurer un texte coute cher (parse + dimensions). fitText et wrapText le font des
@@ -831,27 +953,49 @@ bool loadEmbeddedCatalog(GameCatalog* output) {
     if (!output) return false;
     if (gRomfsReady) {
         std::size_t length = 0;
-        char* contents = readSmallFile("romfs:/catalog.json", 128 * 1024, &length);
-        if (contents) {
-            const bool valid = parseCatalogJson(contents, length, output);
+        std::size_t signatureLength = 0;
+        char* contents = readSmallFile("romfs:/catalog.json", 1024 * 1024, &length);
+        char* signature = readSmallFile("romfs:/catalog.json.sig", 256, &signatureLength);
+        if (contents && signature &&
+            verifyManifestSignature(reinterpret_cast<const unsigned char*>(contents), length,
+                                    reinterpret_cast<const unsigned char*>(signature), signatureLength) &&
+            parseCatalogJson(contents, length, output)) {
             std::free(contents);
-            if (valid) return true;
+            std::free(signature);
+            return true;
         }
+        std::free(contents);
+        std::free(signature);
     }
-    return parseCatalogJson(kEmbeddedCatalogJson, kEmbeddedCatalogJsonLength, output);
+    return verifyManifestSignature(reinterpret_cast<const unsigned char*>(kEmbeddedCatalogJson),
+                                   kEmbeddedCatalogJsonLength,
+                                   reinterpret_cast<const unsigned char*>(kEmbeddedCatalogSignature),
+                                   kEmbeddedCatalogSignatureLength) &&
+           parseCatalogJson(kEmbeddedCatalogJson, kEmbeddedCatalogJsonLength, output);
 }
 
 bool loadEmbeddedHubManifest() {
     if (gRomfsReady) {
         std::size_t length = 0;
+        std::size_t signatureLength = 0;
         char* contents = readSmallFile("romfs:/hub.json", 16 * 1024, &length);
-        if (contents) {
-            const bool valid = parseHubManifestJson(contents, length, &gHubManifest);
+        char* signature = readSmallFile("romfs:/hub.json.sig", 256, &signatureLength);
+        if (contents && signature &&
+            verifyManifestSignature(reinterpret_cast<const unsigned char*>(contents), length,
+                                    reinterpret_cast<const unsigned char*>(signature), signatureLength) &&
+            parseHubManifestJson(contents, length, &gHubManifest)) {
             std::free(contents);
-            if (valid) return true;
+            std::free(signature);
+            return true;
         }
+        std::free(contents);
+        std::free(signature);
     }
-    return parseHubManifestJson(kEmbeddedHubJson, kEmbeddedHubJsonLength, &gHubManifest);
+    return verifyManifestSignature(reinterpret_cast<const unsigned char*>(kEmbeddedHubJson),
+                                   kEmbeddedHubJsonLength,
+                                   reinterpret_cast<const unsigned char*>(kEmbeddedHubSignature),
+                                   kEmbeddedHubSignatureLength) &&
+           parseHubManifestJson(kEmbeddedHubJson, kEmbeddedHubJsonLength, &gHubManifest);
 }
 
 bool loadInstalledGames() {
@@ -982,6 +1126,7 @@ void loadFavorites() {
         ++gFavoriteCount;
     }
     std::fclose(file);
+    gStoreCiaFormat = gDefaultCiaFormat;
 }
 
 bool saveFavorites() {
@@ -998,6 +1143,56 @@ bool saveFavorites() {
         kFavoritesTempPath, kFavoritesPath, kFavoritesBackupPath);
     if (!ok) std::remove(kFavoritesTempPath);
     return ok;
+}
+
+void loadSeenGameIds() {
+    FILE* file = openSavedPreference(kSeenGamesPath, kSeenGamesBackupPath);
+    if (!file) return;
+    char line[80];
+    while (gSeenGameCount < GameCatalog::kMaxGames && std::fgets(line, sizeof(line), file)) {
+        std::size_t length = std::strlen(line);
+        while (length && (line[length - 1] == '\n' || line[length - 1] == '\r')) line[--length] = '\0';
+        if (!isValidGameId(line)) continue;
+        bool duplicate = false;
+        for (std::size_t i = 0; i < gSeenGameCount; ++i) {
+            if (std::strcmp(gSeenGameIds[i], line) == 0) duplicate = true;
+        }
+        if (!duplicate) copyBoundedText(gSeenGameIds[gSeenGameCount++], sizeof(gSeenGameIds[0]), line);
+    }
+    std::fclose(file);
+    gSeenGameListLoaded = true;
+}
+
+bool isNewGame(const char* id) {
+    if (!id || !id[0] || !gSeenGameListLoaded) return false;
+    for (std::size_t i = 0; i < gSeenGameCount; ++i) {
+        if (std::strcmp(gSeenGameIds[i], id) == 0) return false;
+    }
+    return true;
+}
+
+bool saveSeenGameIds() {
+    if (!gCatalogLoaded) return true;
+    mkdir("sdmc:/3ds", 0777);
+    mkdir(kDataDirectory, 0777);
+    FILE* file = std::fopen(kSeenGamesTempPath, "wb");
+    if (!file) return false;
+    bool ok = true;
+    for (std::size_t i = 0; i < gCatalog.count; ++i) {
+        if (std::fprintf(file, "%s\n", gCatalog.games[i].id) < 0) ok = false;
+    }
+    if (std::fclose(file) != 0) ok = false;
+    if (ok) ok = replaceSavedPreference(kSeenGamesTempPath, kSeenGamesPath, kSeenGamesBackupPath);
+    if (!ok) {
+        std::remove(kSeenGamesTempPath);
+        return false;
+    }
+    gSeenGameCount = gCatalog.count;
+    for (std::size_t i = 0; i < gCatalog.count; ++i) {
+        copyBoundedText(gSeenGameIds[i], sizeof(gSeenGameIds[i]), gCatalog.games[i].id);
+    }
+    gSeenGameListLoaded = true;
+    return true;
 }
 
 u64 installedGamesBytes();
@@ -1026,27 +1221,13 @@ void showToast(const char* message) {
 // ---------------------------------------------------------------------------
 
 void loadSettings() {
-    FILE* file = openSavedPreference(kSettingsPath, kSettingsBackupPath);
-    if (!file) return;
-    char line[16]{};
-    if (std::fgets(line, sizeof(line), file)) {
-        if (line[0] == 'e' && line[1] == 'n') gLang = 1;
-        else if (line[0] == 'f' && line[1] == 'r') gLang = 0;
-    }
-    std::fclose(file);
+    loadHubSettings(&gSettings);
+    kMuted = gHighContrast ? kText : kMutedDefault;
+    kFaint = gHighContrast ? kText : kFaintDefault;
 }
 
 bool saveSettings() {
-    mkdir("sdmc:/3ds", 0777);
-    mkdir(kDataDirectory, 0777);
-    FILE* file = std::fopen(kSettingsTempPath, "wb");
-    if (!file) return false;
-    bool ok = std::fprintf(file, "%s\n", gLang == 1 ? "en" : "fr") >= 0;
-    if (std::fclose(file) != 0) ok = false;
-    if (ok) ok = replaceSavedPreference(
-        kSettingsTempPath, kSettingsPath, kSettingsBackupPath);
-    if (!ok) std::remove(kSettingsTempPath);
-    return ok;
+    return saveHubSettings(gSettings);
 }
 
 void setLanguage(int language) {
@@ -1153,10 +1334,19 @@ std::size_t statusSortOrder(GameStatus status) {
 void sortCatalogIndicesByStatus(std::size_t* indices, std::size_t count) {
     for (std::size_t i = 1; i < count; ++i) {
         const std::size_t current = indices[i];
-        const std::size_t currentOrder = statusSortOrder(gCatalog.games[current].status);
         std::size_t position = i;
-        while (position > 0 &&
-               currentOrder < statusSortOrder(gCatalog.games[indices[position - 1]].status)) {
+        while (position > 0) {
+            const CatalogGame& left = gCatalog.games[current];
+            const CatalogGame& right = gCatalog.games[indices[position - 1]];
+            bool before = false;
+            if (gStoreSortMode == 1) before = std::strcmp(left.name, right.name) < 0;
+            else if (gStoreSortMode == 2) before = left.sizeBytes > right.sizeBytes;
+            else if (gStoreSortMode == 3) {
+                if (left.addedAt != right.addedAt) before = left.addedAt > right.addedAt;
+                else before = current > indices[position - 1];
+            }
+            else before = statusSortOrder(left.status) < statusSortOrder(right.status);
+            if (!before) break;
             indices[position] = indices[position - 1];
             --position;
         }
@@ -1254,10 +1444,22 @@ bool openSelectedStoreDetail() {
     const std::size_t count = groupMembers(gStoreSel, members, 6);
     if (count == 0) return false;
     gStoreDetailGameIndex = members[0];
+    gStoreCiaFormat = gDefaultCiaFormat;
     gStoreDetailOpen = true;
+    gDetailAnim = 0.0f;
     gStoreScreenshotIndex = 0;
     requestStoreScreenshot();
     return true;
+}
+
+void selectRandomStoreGame() {
+    if (gFilteredCount == 0) {
+        showToast(L("Aucun jeu à découvrir"));
+        return;
+    }
+    gStoreSel = static_cast<std::size_t>(std::rand()) % gFilteredCount;
+    clampScroll(gStoreSel, gFilteredCount, kStoreRows, &gStoreScroll);
+    openSelectedStoreDetail();
 }
 
 void closeStoreDetail() {
@@ -1483,6 +1685,85 @@ std::size_t countGameUpdates() {
     return gUpdateCacheCount;
 }
 
+const InstalledGame* findInstalledGame(const char* id);
+
+bool startTrackedGameDownload(const CatalogGame* game, const char* format, bool allowDowngrade = false) {
+    if (!game || !startGamePackageDownload(game, format, allowDowngrade)) return false;
+    std::snprintf(gCurrentGamePackageId, sizeof(gCurrentGamePackageId), "%s", game->id);
+    return true;
+}
+
+void removeFirstQueuedPackage() {
+    if (gDownloadQueueCount == 0) return;
+    if (gDownloadQueueCount > 1) {
+        std::memmove(gDownloadQueue, gDownloadQueue + 1,
+                     (gDownloadQueueCount - 1) * sizeof(gDownloadQueue[0]));
+    }
+    --gDownloadQueueCount;
+    gDownloadQueue[gDownloadQueueCount] = QueuedPackage{};
+}
+
+bool startNextQueuedPackage() {
+    if (gQueuedPackageActive || getGamePackageState() != GamePackageState::Idle) return false;
+    while (gDownloadQueueCount > 0) {
+        const CatalogGame* game = findCatalogGame(gDownloadQueue[0].gameId);
+        if (game && startTrackedGameDownload(game, gDownloadQueue[0].format)) {
+            gQueuedPackageActive = true;
+            return true;
+        }
+        removeFirstQueuedPackage();
+    }
+    return false;
+}
+
+bool appendQueuedPackage(const CatalogGame* game, const char* format) {
+    if (!game || !format || gDownloadQueueCount >= InstalledGameList::kMaxGames) return false;
+    if (gCurrentGamePackageId[0] && getGamePackageState() != GamePackageState::Idle &&
+        std::strcmp(gCurrentGamePackageId, game->id) == 0) return false;
+    for (std::size_t i = 0; i < gDownloadQueueCount; ++i) {
+        if (std::strcmp(gDownloadQueue[i].gameId, game->id) == 0) return false;
+    }
+    QueuedPackage& queued = gDownloadQueue[gDownloadQueueCount++];
+    std::snprintf(queued.gameId, sizeof(queued.gameId), "%s", game->id);
+    std::snprintf(queued.format, sizeof(queued.format), "%s", format);
+    return true;
+}
+
+bool enqueueSelectedStoreGame(bool releaseNotesConfirmed = false) {
+    const CatalogGame* game = activeStoreGame();
+    if (!game) {
+        showToast(L("Téléchargement indisponible"));
+        return false;
+    }
+    if (!gConsoleModelKnown || !supportsCurrentModel(*game)) {
+        showToast(L("Compatibilité non vérifiée"));
+        return false;
+    }
+    const InstalledGame* installed = findInstalledGame(game->id);
+    const char* format = installed && installed->format[0] ? installed->format : selectedStoreFormat(game);
+    if (!storeGameCanInstall(game, format)) {
+        showToast(L("Téléchargement indisponible"));
+        return false;
+    }
+    if (installed && compareVersions(game->version, installed->version) <= 0) {
+        showToast(L("Réinstallation via A uniquement"));
+        return false;
+    }
+    if (installed && game->releaseNotes[0] && !releaseNotesConfirmed) {
+        gConfirmReleaseNotes = true;
+        gConfirmReleaseNotesQueued = true;
+        return true;
+    }
+    if (!appendQueuedPackage(game, format)) {
+        showToast(L(gDownloadQueueCount >= InstalledGameList::kMaxGames
+                    ? "File de téléchargements pleine" : "Jeu déjà dans la file"));
+        return false;
+    }
+    startNextQueuedPackage();
+    showToast(L("Jeu ajouté à la file"));
+    return true;
+}
+
 bool firstGameUpdate(std::size_t* installedIndex, const CatalogGame** catalogGame) {
     if (installedIndex) *installedIndex = InstalledGameList::kMaxGames;
     if (catalogGame) *catalogGame = nullptr;
@@ -1496,46 +1777,24 @@ bool firstGameUpdate(std::size_t* installedIndex, const CatalogGame** catalogGam
     return true;
 }
 
-void requestFirstGameUpdate() {
-    std::size_t index = InstalledGameList::kMaxGames;
-    const CatalogGame* update = nullptr;
-    if (!firstGameUpdate(&index, &update) || !update) {
-        showToast(L("Aucune mise à jour"));
-        return;
-    }
-    if (getGamePackageState() != GamePackageState::Idle) return;
-    const char* format = gInstalledGames.games[index].format[0] ? gInstalledGames.games[index].format : "3dsx";
-    if (!startGamePackageDownload(update, format)) showToast(L("Téléchargement indisponible"));
-}
-
 void requestAllGameUpdates() {
     const std::size_t total = countGameUpdates();
     if (total == 0) {
         showToast(L("Aucune mise à jour"));
         return;
     }
-    if (getGamePackageState() != GamePackageState::Idle) return;
-    gUpdateAll = total > 1;
-    gUpdateAllRemaining = total > 1 ? static_cast<unsigned>(total - 1) : 0;
-    requestFirstGameUpdate();
-    if (getGamePackageState() == GamePackageState::Idle) gUpdateAll = false;
-}
-
-// Appelee quand un jeu vient d'etre installe pendant "Tout mettre a jour" : lance le suivant.
-void continueUpdateAll() {
-    if (!gUpdateAll) return;
-    std::size_t index = InstalledGameList::kMaxGames;
-    const CatalogGame* update = nullptr;
-    if (gUpdateAllRemaining > 0 && firstGameUpdate(&index, &update) && update) {
-        --gUpdateAllRemaining;
-        const char* format = gInstalledGames.games[index].format[0] ? gInstalledGames.games[index].format : "3dsx";
-        if (startGamePackageDownload(update, format)) {
-            showToast(L("Mise à jour suivante..."));
-            return;
-        }
+    if (getGamePackageState() != GamePackageState::Idle || gDownloadQueueCount > 0) return;
+    gQueueIsUpdateAll = true;
+    for (std::size_t i = 0; i < gInstalledGames.count; ++i) {
+        const CatalogGame* update = nullptr;
+        if (!findGameUpdate(i, &update) || !update) continue;
+        const char* format = gInstalledGames.games[i].format[0] ? gInstalledGames.games[i].format : "3dsx";
+        appendQueuedPackage(update, format);
     }
-    gUpdateAll = false;
-    showToast(L("Mises à jour terminées"));
+    if (!startNextQueuedPackage()) {
+        gQueueIsUpdateAll = false;
+        showToast(L("Aucune mise à jour"));
+    }
 }
 
 bool hubUpdateAvailable();
@@ -1558,7 +1817,7 @@ void requestSelectedGameUpdate() {
         return;
     }
     const char* format = gInstalledGames.games[gLibrarySel].format[0] ? gInstalledGames.games[gLibrarySel].format : "3dsx";
-    if (!startGamePackageDownload(update, format)) showToast(L("Téléchargement indisponible"));
+    if (!startTrackedGameDownload(update, format)) showToast(L("Téléchargement indisponible"));
 }
 
 const InstalledGame* findInstalledGame(const char* id) {
@@ -1609,12 +1868,16 @@ void requestSelectedStoreDownload(bool reinstallConfirmed = false) {
         return;
     }
     const int installedVersionOrder = installed ? compareVersions(game->version, installed->version) : 1;
+    if (installed && installedVersionOrder > 0 && game->releaseNotes[0] && !gConfirmReleaseNotes) {
+        gConfirmReleaseNotes = true;
+        return;
+    }
     if (installed && installedVersionOrder <= 0 && !reinstallConfirmed) {
         gConfirmReinstall = true;
         gConfirmReinstallOlderVersion = installedVersionOrder < 0;
         return;
     }
-    if (!startGamePackageDownload(game, format, reinstallConfirmed)) showToast(L("Téléchargement indisponible"));
+    if (!startTrackedGameDownload(game, format, reinstallConfirmed)) showToast(L("Téléchargement indisponible"));
 }
 
 void uninstallSelectedGame() {
@@ -1629,6 +1892,7 @@ void uninstallSelectedGame() {
         const Result result = AM_DeleteTitle(MEDIATYPE_SD, installed.titleId);
         amExit();
         if (R_FAILED(result)) {
+            logHubResult("cia uninstall", result);
             showToast(L("Échec de la désinstallation"));
             return;
         }
@@ -1648,7 +1912,9 @@ void uninstallSelectedGame() {
     }
     char path[224];
     char pendingPath[240];
+    char gameDirectory[192];
     std::snprintf(path, sizeof(path), "sdmc:/3ds/FlashGamesHub/games/%s/%s.3dsx", installed.id, installed.id);
+    std::snprintf(gameDirectory, sizeof(gameDirectory), "sdmc:/3ds/FlashGamesHub/games/%s", installed.id);
     std::snprintf(pendingPath, sizeof(pendingPath), "%s.remove", path);
     struct stat fileInfo{};
     const bool fileExists = stat(path, &fileInfo) == 0;
@@ -1656,22 +1922,37 @@ void uninstallSelectedGame() {
         showToast(L("Aucun fichier de jeu trouvé"));
         return;
     }
+    if (!exportGameSaves(installed.id)) {
+        showToast(L("Exportation des sauvegardes échouée"));
+        return;
+    }
     std::remove(pendingPath);
     if (std::rename(path, pendingPath) != 0) {
+        restoreGameSaves(installed.id);
         showToast(L("Échec de la désinstallation"));
         return;
     }
+    const InstalledGameList previousInstalledGames = gInstalledGames;
     if (!unregisterInstalledGame(&gInstalledGames, installed.id)) {
         std::rename(pendingPath, path);
+        restoreGameSaves(installed.id);
         showToast(L("Échec de la désinstallation"));
         return;
     }
     if (std::remove(pendingPath) != 0) {
-        registerInstalledGame(&gInstalledGames, installed.id, installed.version, installed.sizeBytes,
-                              format, installed.titleId);
+        const bool fileRestored = std::rename(pendingPath, path) == 0;
+        const bool registryRestored = restoreInstalledGameList(&gInstalledGames, &previousInstalledGames);
+        const bool savesRestored = restoreGameSaves(installed.id);
+        if (!fileRestored || !registryRestored || !savesRestored) {
+            showToast(L("Restauration de la désinstallation échouée"));
+            return;
+        }
         showToast(L("Échec de la désinstallation"));
         return;
     }
+    const bool directoryRemoved = std::remove(gameDirectory) == 0;
+    const bool savesRemoved = !gDeleteSavesOnUninstall || deleteGameSaveArchive(installed.id);
+    gDeleteSavesOnUninstall = false;
     if (gInstalledGames.count == 0) {
         gLibrarySel = 0;
         gLibraryScroll = 0;
@@ -1679,7 +1960,14 @@ void uninstallSelectedGame() {
         gLibrarySel = gInstalledGames.count - 1;
     }
     clampScroll(gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
-    showToast(L("Jeu désinstallé"));
+    showToast(L(!savesRemoved ? "Jeu désinstallé, sauvegardes conservées" :
+                directoryRemoved ? "Jeu désinstallé" : "Jeu désinstallé, dossier non supprimé"));
+}
+
+bool selectedGameHasManagedSaves() {
+    if (!gInstalledGamesLoaded || gLibrarySel >= gInstalledGames.count) return false;
+    const InstalledGame& game = gInstalledGames.games[gLibrarySel];
+    return std::strcmp(game.format, "cia") != 0;
 }
 
 bool setHomebrewLoaderTarget(const char* path) {
@@ -1726,8 +2014,15 @@ void launchSelectedGame() {
         }
         const Result result = NS_LaunchTitle(installed.titleId, 0, nullptr);
         nsExit();
-        if (R_SUCCEEDED(result)) gQuit = true;
-        else showToast(L("Lancement CIA impossible"));
+        if (R_SUCCEEDED(result)) {
+            const std::time_t now = std::time(nullptr);
+            if (now > 0 && !markInstalledGamePlayed(&gInstalledGames, installed.id, static_cast<u64>(now)))
+                showToast(L("Échec de l'écriture sur la carte SD"));
+            gQuit = true;
+        } else {
+            logHubResult("cia launch", result);
+            showToast(L("Lancement CIA impossible"));
+        }
         return;
     }
     char path[224];
@@ -1741,6 +2036,10 @@ void launchSelectedGame() {
     if (!setHomebrewLoaderTarget(path)) {
         showToast(L("Chargeur Homebrew indisponible"));
         return;
+    }
+    const std::time_t now = std::time(nullptr);
+    if (now > 0 && !markInstalledGamePlayed(&gInstalledGames, installed.id, static_cast<u64>(now))) {
+        showToast(L("Échec de l'écriture sur la carte SD"));
     }
     gQuit = true;
 }
@@ -1758,7 +2057,8 @@ u64 installedGamesBytes() {
 }
 
 u64 cachedDataBytes() {
-    const char* paths[] = {kCachedCatalogPath, kCachedManifestPath};
+    const char* paths[] = {kCachedCatalogPath, kCachedManifestPath,
+                           "sdmc:/3ds/FlashGamesHub/catalog.etag", "sdmc:/3ds/FlashGamesHub/hub.etag"};
     u64 total = 0;
     for (const char* path : paths) {
         struct stat info{};
@@ -1768,7 +2068,8 @@ u64 cachedDataBytes() {
 }
 
 void clearCatalogCache() {
-    const char* paths[] = {kCachedCatalogPath, kCachedManifestPath};
+    const char* paths[] = {kCachedCatalogPath, kCachedManifestPath,
+                           "sdmc:/3ds/FlashGamesHub/catalog.etag", "sdmc:/3ds/FlashGamesHub/hub.etag"};
     bool ok = true;
     for (const char* path : paths) {
         if (std::remove(path) != 0) {
@@ -1808,7 +2109,37 @@ void connectionStatus(const char** text, u32* color) {
             return;
         case CatalogUpdateState::Unavailable:
             *text = gCatalogLoaded ? L("Hors ligne") : L("Catalogue absent");
+            if (gCatalogLoaded) {
+                struct stat cacheInfo{};
+                if (stat(kCachedCatalogPath, &cacheInfo) == 0 && cacheInfo.st_mtime > 0) {
+                    const std::time_t cachedAt = cacheInfo.st_mtime;
+                    const std::tm* calendar = std::localtime(&cachedAt);
+                    if (calendar) {
+                        static char cachedLabel[32];
+                        std::snprintf(cachedLabel, sizeof(cachedLabel), L("Cache du %02u/%02u"),
+                                      static_cast<unsigned>(calendar->tm_mday),
+                                      static_cast<unsigned>(calendar->tm_mon + 1));
+                        *text = cachedLabel;
+                    }
+                }
+            }
             *color = gCatalogLoaded ? kFaint : kBad;
+            return;
+        case CatalogUpdateState::CatalogTooLarge:
+            *text = L("Catalogue trop volumineux");
+            *color = kBad;
+            return;
+        case CatalogUpdateState::InvalidCatalog:
+            *text = L("Catalogue invalide");
+            *color = kBad;
+            return;
+        case CatalogUpdateState::InvalidSignature:
+            *text = L("Signature du catalogue invalide.");
+            *color = kBad;
+            return;
+        case CatalogUpdateState::RollbackRejected:
+            *text = L("Catalogue plus ancien");
+            *color = kBad;
             return;
         case CatalogUpdateState::Idle:
             break;
@@ -1822,6 +2153,9 @@ void applyDownloadedCatalog() {
         if (!gCatalogLoaded || gDownloadedCatalog.catalogVersion >= gCatalog.catalogVersion) {
             gCatalog = gDownloadedCatalog;
             gCatalogLoaded = true;
+            if (!gSeenGameListLoaded && !saveSeenGameIds()) {
+                showToast(L("Échec de l'écriture sur la carte SD"));
+            }
             rebuildGenres();
             rebuildFilter();
             gDescriptionWrap.valid = false;
@@ -1850,7 +2184,7 @@ void refreshCatalog() {
         getGamePackageState() != GamePackageState::Idle) return;
     stopScreenshotCache();
     stopCatalogDownload();
-    startCatalogDownload();
+    startCatalogDownload(gCatalogLoaded ? gCatalog.catalogVersion : 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1919,6 +2253,74 @@ void drawTile(float x, float y, float size, const char* id, const char* name) {
     drawCentered(letter, x + size / 2.0f, y + (size - lineHeight(scale)) / 2.0f, scale, kWhite);
 }
 
+C2D_SpriteSheet loadTileIcon(const CatalogGame* game) {
+    if (!game) return nullptr;
+    const char* source = game->cover[0] ? game->cover :
+                         game->screenshotCount > 0 ? game->screenshots[0] : nullptr;
+    if (!source || !source[0]) return nullptr;
+    // Avant : une image absente au premier essai restait absente jusqu'a l'eviction
+    // du cache, meme une fois telechargee. On reessaie maintenant toutes les ~3 s.
+    TileIconEntry* found = nullptr;
+    for (TileIconEntry& candidate : gTileIconCache) {
+        if (candidate.loaded && std::strcmp(candidate.source, source) == 0) {
+            found = &candidate;
+            break;
+        }
+    }
+    if (found && (found->sheet || gFrame < found->nextRetryFrame)) return found->sheet;
+
+    TileIconEntry& entry = found ? *found : gTileIconCache[gNextTileIconCacheEntry];
+    if (!found) {
+        if (entry.sheet) C2D_SpriteSheetFree(entry.sheet);
+        entry = TileIconEntry{};
+        std::snprintf(entry.source, sizeof(entry.source), "%s", source);
+        entry.loaded = true;
+        gNextTileIconCacheEntry = (gNextTileIconCacheEntry + 1) % kTileIconCacheSize;
+    }
+
+    if (std::strncmp(source, "https://", 8) != 0) {
+        const char* relative = source[0] == '/' ? source + 1 : source;
+        char embeddedPath[320];
+        std::snprintf(embeddedPath, sizeof(embeddedPath), "romfs:/%s", relative);
+        entry.sheet = C2D_SpriteSheetLoad(embeddedPath);
+    }
+    if (!entry.sheet) {
+        u32 pathHash = 2166136261u;
+        for (const unsigned char* c = reinterpret_cast<const unsigned char*>(source); *c; ++c)
+            pathHash = (pathHash ^ *c) * 16777619u;
+        char cachedPath[320];
+        std::snprintf(cachedPath, sizeof(cachedPath),
+                      "sdmc:/3ds/FlashGamesHub/screenshots/%s-0-%08lx.t3x",
+                      game->id, static_cast<unsigned long>(pathHash));
+        struct stat info{};
+        if (stat(cachedPath, &info) == 0 && info.st_size > 0) {
+            entry.sheet = C2D_SpriteSheetLoad(cachedPath);
+            if (!entry.sheet) std::remove(cachedPath);
+        }
+    }
+    if (!entry.sheet) entry.nextRetryFrame = gFrame + 180;
+    return entry.sheet;
+}
+
+void drawTileIcon(const CatalogGame* game, float x, float y, float size) {
+    C2D_SpriteSheet sheet = loadTileIcon(game);
+    if (!sheet) return;
+    const C2D_Image image = C2D_SpriteSheetGetImage(sheet, 0);
+    if (!image.subtex || !image.subtex->width || !image.subtex->height) return;
+    const float scale = std::min(size / image.subtex->width, size / image.subtex->height);
+    C2D_DrawImageAt(image, x + (size - image.subtex->width * scale) * 0.5f,
+                    y + (size - image.subtex->height * scale) * 0.5f,
+                    kDepth - gDepthOffset, nullptr, scale, scale);
+}
+
+void freeTileIconCache() {
+    for (TileIconEntry& entry : gTileIconCache) {
+        if (entry.sheet) C2D_SpriteSheetFree(entry.sheet);
+        entry = TileIconEntry{};
+    }
+    gNextTileIconCacheEntry = 0;
+}
+
 // ---------------------------------------------------------------------------
 // Ecran du haut
 // ---------------------------------------------------------------------------
@@ -1942,6 +2344,39 @@ void drawTopHeader() {
 
 void drawTopFooter(const Hint* hints, int count) {
     drawRect(20, 216, 360, 1, kBorder);
+    const GamePackageState packageState = getGamePackageState();
+    if (packageState == GamePackageState::Downloading) {
+        // Barre de progression sur l'ecran du haut (comme sur l'ecran du bas).
+        float fill = 360.0f * gProgressAnim;
+        if (fill > 360.0f) fill = 360.0f;
+        drawRect(20, 215, 360, 3, kSurface2);
+        if (fill > 0.5f) drawRect(20, 215, fill, 3, kAccent);
+    }
+    if (packageState == GamePackageState::Downloading ||
+        packageState == GamePackageState::Verifying ||
+        packageState == GamePackageState::Installing) {
+        char status[160];
+        if (packageState == GamePackageState::Verifying) {
+            std::snprintf(status, sizeof(status), "%s", L("Vérification SHA-256..."));
+        } else if (packageState == GamePackageState::Installing) {
+            std::snprintf(status, sizeof(status), "%s", L("Installation en cours..."));
+        } else {
+            char speed[24];
+            char remaining[32];
+            u64 downloaded = 0;
+            u64 total = 0;
+            getGamePackageProgress(&downloaded, &total);
+            formatSize(gDownloadBytesPerSecond, speed, sizeof(speed));
+            formatDuration(gEstimatedSecondsRemaining, remaining, sizeof(remaining));
+            std::snprintf(status, sizeof(status), L("Téléchargement %u %% · %s/s · reste %s"),
+                          total ? static_cast<unsigned>(downloaded * 100 / total) : 0u,
+                          speed, remaining);
+        }
+        char fitted[160];
+        fitText(status, 350, 0.32f, fitted, sizeof(fitted));
+        drawText(fitted, 24, 222, 0.32f, kMuted);
+        return;
+    }
     float x = 20.0f;
     for (int i = 0; i < count; ++i) x = drawHint(x, 222, hints[i]);
 }
@@ -1953,10 +2388,21 @@ void drawTopMessage(const char* title, const char* message) {
 
 void drawGameDetail(const CatalogGame& game) {
     constexpr float tile = 104.0f;
-    drawTile(20, 50, tile, game.id, game.name);
-    drawStatusPill(20, 162, tile, statusText(game.status), statusColor(game.status));
+    const float enterOffset = (1.0f - gDetailAnim) * 18.0f;
+    const float tileX = 20.0f + enterOffset;
+    drawTile(tileX, 50, tile, game.id, game.name);
+    if (gStoreScreenshotSheet) {
+        const C2D_Image image = C2D_SpriteSheetGetImage(gStoreScreenshotSheet, 0);
+        if (image.subtex && image.subtex->width && image.subtex->height) {
+            const float scale = std::min(tile / image.subtex->width, tile / image.subtex->height);
+            C2D_DrawImageAt(image, tileX + (tile - image.subtex->width * scale) * 0.5f,
+                            50.0f + (tile - image.subtex->height * scale) * 0.5f,
+                            kDepth - gDepthOffset, nullptr, scale, scale);
+        }
+    }
+    drawStatusPill(tileX, 162, tile, statusText(game.status), statusColor(game.status));
 
-    constexpr float columnX = 138.0f;
+    const float columnX = 138.0f + enterOffset;
     constexpr float columnWidth = 242.0f;
     char fitted[128];
     if (std::strcmp(game.id, "age-of-war") == 0 && game.developer[0]) {
@@ -2015,6 +2461,7 @@ void drawGroupDetail(std::size_t position) {
     seriesKey(first, title, sizeof(title));
 
     drawTile(20, 50, 104.0f, first.id, title);
+    drawTileIcon(&first, 20, 50, 104.0f);
     drawStatusPill(20, 162, 104.0f, mixed ? L("Divers") : statusText(first.status),
                    mixed ? kInfo : statusColor(first.status));
 
@@ -2042,6 +2489,12 @@ void drawGroupDetail(std::size_t position) {
 void drawTopStore() {
     if (!gCatalogLoaded || gCatalog.count == 0) {
         if (gDownloading) drawTopMessage(L("Chargement du catalogue"), L("Connexion en cours..."));
+        else if (getCatalogUpdateState() == CatalogUpdateState::CatalogTooLarge)
+            drawTopMessage(L("Catalogue indisponible"), L("Le catalogue dépasse la limite de taille."));
+        else if (getCatalogUpdateState() == CatalogUpdateState::InvalidCatalog)
+            drawTopMessage(L("Catalogue indisponible"), L("Le catalogue reçu est invalide."));
+        else if (getCatalogUpdateState() == CatalogUpdateState::InvalidSignature)
+            drawTopMessage(L("Catalogue indisponible"), L("Signature du catalogue invalide."));
         else drawTopMessage(L("Catalogue indisponible"), L("Vérifiez la connexion Wi-Fi, puis actualisez."));
         return;
     }
@@ -2101,6 +2554,7 @@ void drawTopLibrary() {
     const char* displayName = current && current->name[0] ? current->name : installed.id;
 
     drawTile(20, 50, 104, installed.id, displayName);
+    drawTileIcon(current, 20, 50, 104);
     drawStatusPill(20, 162, 104, update ? L("Mise à jour") : L("À jour"), update ? kAccent : kOk);
 
     constexpr float columnX = 138.0f;
@@ -2227,8 +2681,8 @@ void drawTopScreen() {
 
     static const Hint storeHints[] = {{"A", "Ouvrir la fiche"}, {"X", "Chercher"}, {"Y", "Genre"}, {"SELECT", "Favoris"}};
     static const Hint storeFormatHints[] = {{"A", "Ouvrir la fiche"}, {"X", "Chercher"}, {"Y", "Format"}, {"SELECT", "Favoris"}};
-    static const Hint storeDetailHints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"◀▶", "Captures"}, {"SELECT", "Favori"}};
-    static const Hint storeDetailFormatHints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"Y", "Format"}, {"SELECT", "Favori"}};
+    static const Hint storeDetailHints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"X", "File"}, {"SELECT", "Favori"}};
+    static const Hint storeDetailFormatHints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"X", "File"}, {"Y", "Format"}};
     static const Hint storeFavoriteHints[] = {{"A", "Favori"}, {"X", "Chercher"}, {"Y", "Genre"}, {"SELECT", "Favoris"}};
     static const Hint libraryHints[] = {{"A", "Lancer"}, {"X", "Màj"}, {"Y", "Favori"}, {"B", "Désinstaller"}};
     static const Hint updatesHints[] = {{"A", "Actualiser"}, {"L R", "Onglets"}, {"START", "Quitter"}};
@@ -2306,9 +2760,18 @@ void drawBottomFooter(const char* idleText) {
         const float pillW = textWidth(fitted, 0.33f) + 18.0f;
         drawPill(10, 213, pillW, 20, kAccentDim);
         drawText(fitted, 19, 217, 0.33f, kAccent);
-    } else if (gDownloading || packageDownloading || packageState == GamePackageState::Installing) {
+    } else if (gDownloading || packageDownloading || packageState == GamePackageState::Verifying ||
+               packageState == GamePackageState::Installing) {
         drawSpinner(16, 223);
-        if (packageState == GamePackageState::Installing) {
+        if (packageState == GamePackageState::Verifying) {
+            drawText(L("Vérification SHA-256..."), 34, 217, 0.34f, kMuted);
+            drawCard(12, 234, 296, 4, kSurface2);
+            const float segment = 80.0f;
+            const float position = std::fmod(static_cast<float>(gFrame) * 4.0f, 296.0f + segment) - segment;
+            const float from = position < 0.0f ? 0.0f : position;
+            const float to = position + segment > 296.0f ? 296.0f : position + segment;
+            if (to - from > 2.0f) drawCard(12 + from, 234, to - from, 4, kAccent);
+        } else if (packageState == GamePackageState::Installing) {
             drawText(L("Installation CIA..."), 34, 217, 0.34f, kMuted);
             drawCard(12, 234, 296, 4, kSurface2);
             const float segment = 80.0f;
@@ -2489,7 +2952,10 @@ void drawBottomStoreDetail() {
                          (std::strcmp(format, "cia") == 0 ? L("Installer CIA") : L("Télécharger .3dsx"));
     drawButton(downloadX, kStoreDetailButtonY, downloadWidth, kStoreDetailButtonH, action,
                canInstall && packageState == GamePackageState::Idle);
-    drawBottomFooter(nullptr);
+    char queueLabel[48];
+    std::snprintf(queueLabel, sizeof(queueLabel), L("File : %u paquet(s)"),
+                  static_cast<unsigned>(gDownloadQueueCount));
+    drawBottomFooter(queueLabel);
 }
 
 void drawBottomStore() {
@@ -2500,13 +2966,24 @@ void drawBottomStore() {
     char label[96];
     std::snprintf(label, sizeof(label), L("Genre : %s"),
                   gGenreFilterIndex == 0 ? L("Tous") : localizedGenre(gGenres[gGenreFilterIndex - 1]));
-    drawChip(10, kChipY, 112, label, gGenreFilterIndex > 0, false);
-    fitText(gSearchQuery[0] ? gSearchQuery : L("Rechercher"), 118.0f, 0.34f, label, sizeof(label));
-    drawChip(128, kChipY, 118, label, gSearchQuery[0] != 0, false);
-    drawChip(252, kChipY, 58, L("Favoris"), false, gFavoritesOnly);
+    drawChip(10, kChipY, 86, label, gGenreFilterIndex > 0, false);
+    fitText(gSearchQuery[0] ? gSearchQuery : L("Rechercher"), 91.0f, 0.34f, label, sizeof(label));
+    drawChip(100, kChipY, 91, label, gSearchQuery[0] != 0, false);
+    drawChip(195, kChipY, 54, L("Favoris"), false, gFavoritesOnly);
+    drawChip(253, kChipY, 57, L("Hasard"), false, true);
 
     if (!gCatalogLoaded || gCatalog.count == 0) {
-        drawPanelMessage(L("Catalogue indisponible"), L("Aucun catalogue valide n'est chargé."));
+        const CatalogUpdateState state = getCatalogUpdateState();
+        const char* message = state == CatalogUpdateState::CatalogTooLarge
+            ? L("Le catalogue dépasse la limite de taille.")
+            : state == CatalogUpdateState::InvalidCatalog
+                ? L("Le catalogue reçu est invalide.")
+            : state == CatalogUpdateState::InvalidSignature
+                ? L("Signature du catalogue invalide.")
+                : state == CatalogUpdateState::RollbackRejected
+                    ? L("Le catalogue distant est plus ancien; cache conservé.")
+                : L("Aucun catalogue valide n'est chargé.");
+        drawPanelMessage(L("Catalogue indisponible"), message);
         if (gDownloading) {
             drawSpinner(150, 156);
         } else {
@@ -2531,23 +3008,28 @@ void drawBottomStore() {
         const u32 rowColor = selected ? kSurface2 : kSurface;
         if (selected) drawCardOutlined(10, y, 294, kStoreRowHeight - 3, rowColor, kBorder);
         else drawCard(10, y, 294, kStoreRowHeight - 3, rowColor);
+        drawTileIcon(&game, 13, y + 2.0f, 20.0f);
 
         char fitted[96];
         const std::size_t members = gGroupCount[position];
         char title[96];
         if (members > 1) seriesKey(game, title, sizeof(title));
         else std::snprintf(title, sizeof(title), "%s", game.name);
-        fitText(title, 172, 0.42f, fitted, sizeof(fitted));
-        drawText(fitted, 20, y + 2, 0.42f, selected ? kText : kMuted);
+        fitText(title, 150, 0.42f, fitted, sizeof(fitted));
+        drawText(fitted, 38, y + 2, 0.42f, selected ? kText : kMuted);
         char sub[128];
         if (members > 1) {
             std::snprintf(sub, sizeof(sub), "%s (%u)  ·  %s", L("Tous"), static_cast<unsigned>(members),
                           localizedGenre(game.genre));
         } else {
-            std::snprintf(sub, sizeof(sub), "%s", localizedGenre(game.genre));
+            if (isNewGame(game.id)) {
+                std::snprintf(sub, sizeof(sub), "%s · %s", L("Nouveau"), localizedGenre(game.genre));
+            } else {
+                std::snprintf(sub, sizeof(sub), "%s", localizedGenre(game.genre));
+            }
         }
-        fitText(sub, 172, 0.30f, fitted, sizeof(fitted));
-        drawText(fitted, 20, y + 13, 0.30f, kFaint);
+        fitText(sub, 150, 0.30f, fitted, sizeof(fitted));
+        drawText(fitted, 38, y + 13, 0.30f, kFaint);
 
         const bool mixed = members > 1 && gGroupMixed[position];
         const char* status = mixed ? L("Divers") : statusText(game.status);
@@ -2570,9 +3052,36 @@ void drawBottomStore() {
     drawBottomFooter(count);
 }
 
+std::size_t mostRecentlyPlayedIndex() {
+    std::size_t recent = InstalledGameList::kMaxGames;
+    for (std::size_t i = 0; i < gInstalledGames.count; ++i) {
+        if (gInstalledGames.games[i].lastPlayed &&
+            (recent == InstalledGameList::kMaxGames ||
+             gInstalledGames.games[i].lastPlayed > gInstalledGames.games[recent].lastPlayed)) {
+            recent = i;
+        }
+    }
+    return recent;
+}
+
 void drawBottomLibrary() {
+    const std::size_t recent = mostRecentlyPlayedIndex();
+    drawCardOutlined(10, 42, 300, 24, kSurface, kBorder);
+    if (recent < gInstalledGames.count) {
+        const InstalledGame& game = gInstalledGames.games[recent];
+        const CatalogGame* catalogGame = findCatalogGame(game.id);
+        char label[96];
+        fitText(catalogGame && catalogGame->name[0] ? catalogGame->name : game.id,
+                202.0f, 0.35f, label, sizeof(label));
+        drawText(L("Reprendre"), 18, 47, 0.31f, kAccent);
+        drawText(label, 92, 47, 0.35f, kText);
+        drawRight(L("Toucher"), 296, 47, 0.30f, kMuted);
+    } else {
+        drawText(L("Aucun jeu récemment joué"), 18, 47, 0.33f, kMuted);
+    }
     if (!gInstalledGamesLoaded || gInstalledGames.count == 0) {
         drawPanelMessage(L("Aucun jeu installé"), L("Les jeux installés apparaîtront ici."));
+        drawButton(kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH, L("Découvrir des jeux"), true);
         drawBottomFooter(nullptr);
         return;
     }
@@ -2587,10 +3096,11 @@ void drawBottomLibrary() {
         const u32 rowColor = selected ? kSurface2 : kSurface;
         if (selected) drawCardOutlined(10, y, 294, kLibraryRowHeight - 3, rowColor, kBorder);
         else drawCard(10, y, 294, kLibraryRowHeight - 3, rowColor);
+        drawTileIcon(current, 13, y + 2.0f, 20.0f);
 
         char fitted[96];
-        fitText(current && current->name[0] ? current->name : installed.id, 166, 0.42f, fitted, sizeof(fitted));
-        drawText(fitted, 20, y + 2, 0.42f, selected ? kText : kMuted);
+        fitText(current && current->name[0] ? current->name : installed.id, 148, 0.42f, fitted, sizeof(fitted));
+        drawText(fitted, 38, y + 2, 0.42f, selected ? kText : kMuted);
 
         char details[64];
         char size[24];
@@ -2600,8 +3110,8 @@ void drawBottomLibrary() {
         } else {
             std::snprintf(details, sizeof(details), "v%s", installed.version);
         }
-        fitText(details, 166, 0.30f, fitted, sizeof(fitted));
-        drawText(fitted, 20, y + 13, 0.30f, kFaint);
+        fitText(details, 148, 0.30f, fitted, sizeof(fitted));
+        drawText(fitted, 38, y + 13, 0.30f, kFaint);
 
         if (update) {
             drawPill(200, y + 5, 74, 15, kAccentDim);
@@ -2704,22 +3214,34 @@ void drawBottomStorage() {
 }
 
 void drawBottomSettings() {
-    drawCardOutlined(10, 42, 300, 156, kSurface, kBorder);
-    drawText(L("LANGUE"), 22, 52, 0.30f, kFaint);
-    drawButton(kLangFrX, kLangY, kLangW, kLangH, "Français", gLang == 0);
-    drawButton(kLangEnX, kLangY, kLangW, kLangH, "English", gLang == 1);
-    drawText(L("Choisissez la langue de l'interface."), 22, 124, 0.34f, kMuted);
-    drawRect(22, 146, 276, 1, kBorder);
-    drawText(L("VERSION INSTALLÉE"), 22, 153, 0.28f, kFaint);
-    drawText(kHubVersion, 22, 166, 0.42f, kText);
-    char minimumLine[64];
-    const char* minimumVersion = gHubManifestLoaded &&
-        gHubManifest.minimumSupportedVersion[0]
-        ? gHubManifest.minimumSupportedVersion : L("Inconnue");
-    std::snprintf(minimumLine, sizeof(minimumLine),
-                  L("Minimum requis  %s"), minimumVersion);
-    drawText(minimumLine, 22, 181, 0.30f, kMuted);
+    drawCardOutlined(10, 42, 300, 166, kSurface, kBorder);
+    drawText(L("LANGUE"), 22, 47, 0.30f, kFaint);
+    drawButton(kLangFrX, 54, kLangW, 24, "Français", gLang == 0);
+    drawButton(kLangEnX, 54, kLangW, 24, "English", gLang == 1);
+    const char* format = gDefaultCiaFormat ? ".cia" : ".3dsx";
+    const char* sort = gStoreSortMode == 1 ? L("Nom") :
+                       gStoreSortMode == 2 ? L("Taille") :
+                       gStoreSortMode == 3 ? L("Date") : L("Statut");
+    drawText(L("Vérification auto"), 22, 84, 0.31f, kMuted);
+    drawButton(190, 81, 108, 21, L(gAutoCheckUpdates ? "Activée" : "Désactivée"), gAutoCheckUpdates);
+    drawText(L("Format par défaut"), 22, 106, 0.31f, kMuted);
+    drawButton(190, 103, 108, 21, format, gDefaultCiaFormat);
+    drawText(L("Tri boutique"), 22, 128, 0.31f, kMuted);
+    drawButton(190, 125, 108, 21, sort, gStoreSortMode != 0);
+    drawText(L("Contraste élevé"), 22, 150, 0.31f, kMuted);
+    drawButton(190, 147, 108, 21, L(gHighContrast ? "Activée" : "Désactivée"), gHighContrast);
+    drawText(L("Texte agrandi"), 22, 172, 0.31f, kMuted);
+    drawButton(190, 169, 108, 21, L(gLargeText ? "Activée" : "Désactivée"), gLargeText);
     drawBottomFooter(nullptr);
+}
+
+void drawModal(const char* title, const char* message, const char* cancelLabel, const char* confirmLabel) {
+    drawRect(0, 34, kBottomWidth, 174, C2D_Color32(0, 0, 0, 190));
+    drawCardOutlined(10, 72, 300, 112, kSurface, kBorder);
+    drawCentered(title, 160, 88, 0.43f, kText);
+    drawWrapped(cachedWrap(gDescriptionWrap, message, 272, 0.32f, 3), 24, 108, 11.0f, 0.32f, kMuted);
+    drawButton(20, 142, 126, 28, cancelLabel, false);
+    drawButton(174, 142, 126, 28, confirmLabel, true);
 }
 
 void drawBottomScreen() {
@@ -2735,20 +3257,23 @@ void drawBottomScreen() {
         default: drawBottomStorage(); break;
     }
     if (gConfirmUninstall) {
-        drawRect(0, 34, kBottomWidth, 174, C2D_Color32(0, 0, 0, 190));
-        drawCardOutlined(10, 72, 300, 112, kSurface, kBorder);
-        drawCentered(L("Confirmer la désinstallation"), 160, 88, 0.43f, kText);
-        drawCentered(L("A pour confirmer la désinstallation"), 160, 112, 0.34f, kMuted);
-        drawButton(20, 142, 126, 28, L("Annuler"), false);
-        drawButton(174, 142, 126, 28, L("Désinstaller"), true);
+        drawModal(L("Confirmer la désinstallation"), L("A pour confirmer la désinstallation"),
+                  L("Annuler"), L("Désinstaller"));
+        if (selectedGameHasManagedSaves()) {
+            drawButton(70, 120, 180, 18, L(gDeleteSavesOnUninstall ? "Y : supprimer les sauvegardes" :
+                                          "Y : conserver les sauvegardes"), true);
+        } else {
+            drawCentered(L("Sauvegardes CIA gérées par le système"), 160, 128, 0.30f, kMuted);
+        }
     } else if (gConfirmReinstall) {
-        drawRect(0, 34, kBottomWidth, 174, C2D_Color32(0, 0, 0, 190));
-        drawCardOutlined(10, 72, 300, 112, kSurface, kBorder);
-        drawCentered(L("Réinstallation"), 160, 88, 0.43f, kText);
-        drawCentered(L(gConfirmReinstallOlderVersion ? "Catalogue plus ancien. Continuer ?" :
-                       "Voulez-vous réinstaller cette application ?"), 160, 112, 0.34f, kMuted);
-        drawButton(20, 142, 126, 28, L("Non"), false);
-        drawButton(174, 142, 126, 28, L("Oui"), true);
+        drawModal(L("Réinstallation"),
+                  L(gConfirmReinstallOlderVersion ? "Catalogue plus ancien. Continuer ?" :
+                     "Voulez-vous réinstaller cette application ?"),
+                  L("Non"), L("Oui"));
+    } else if (gConfirmReleaseNotes) {
+        const CatalogGame* game = activeStoreGame();
+        drawModal(L("Notes de version"), game ? game->releaseNotes : "",
+                  L("Annuler"), L("Mettre à jour"));
     }
 }
 
@@ -2757,6 +3282,10 @@ void drawBottomScreen() {
 // ---------------------------------------------------------------------------
 
 void changePage(int direction) {
+    if (gCurrentPage == kPageStore && (gCurrentPage + kPageCount + direction) % kPageCount != kPageStore &&
+        !saveSeenGameIds()) {
+        showToast(L("Échec de l'écriture sur la carte SD"));
+    }
     gCurrentPage = (gCurrentPage + kPageCount + direction) % kPageCount;
     if (gCurrentPage != kPageStore) closeStoreDetail();
     if (gCurrentPage == kPageStorage) readStorageStats();
@@ -2764,6 +3293,9 @@ void changePage(int direction) {
 
 void goToPage(int page) {
     if (page < 0 || page >= kPageCount) return;
+    if (gCurrentPage == kPageStore && page != kPageStore && !saveSeenGameIds()) {
+        showToast(L("Échec de l'écriture sur la carte SD"));
+    }
     gCurrentPage = page;
     if (gCurrentPage != kPageStore) closeStoreDetail();
     if (gCurrentPage == kPageStorage) readStorageStats();
@@ -2797,6 +3329,41 @@ bool inside(const touchPosition& touch, float x, float y, float width, float hei
     return touch.px >= x && touch.px < x + width && touch.py >= y && touch.py < y + height;
 }
 
+void cancelConfirmation() {
+    const bool uninstall = gConfirmUninstall;
+    const bool releaseNotes = gConfirmReleaseNotes;
+    gConfirmUninstall = false;
+    gConfirmReinstall = false;
+    gConfirmReleaseNotes = false;
+    gConfirmReleaseNotesQueued = false;
+    gDeleteSavesOnUninstall = false;
+    gConfirmReinstallOlderVersion = false;
+    showToast(L(uninstall ? "Désinstallation annulée" :
+                releaseNotes ? "Mise à jour annulée" : "Réinstallation annulée"));
+}
+
+void acceptConfirmation() {
+    const bool uninstall = gConfirmUninstall;
+    const bool releaseNotes = gConfirmReleaseNotes;
+    gConfirmUninstall = false;
+    gConfirmReinstall = false;
+    gConfirmReleaseNotes = false;
+    const bool queueAfterNotes = gConfirmReleaseNotesQueued;
+    gConfirmReleaseNotesQueued = false;
+    if (uninstall) {
+        uninstallSelectedGame();
+        gDeleteSavesOnUninstall = false;
+        return;
+    }
+    if (releaseNotes) {
+        if (queueAfterNotes) enqueueSelectedStoreGame(true);
+        else requestSelectedStoreDownload();
+        return;
+    }
+    gConfirmReinstallOlderVersion = false;
+    requestSelectedStoreDownload(true);
+}
+
 void handleStoreTouch(const touchPosition& touch) {
     if (!gCatalogLoaded || gCatalog.count == 0) {
         if (!gDownloading && inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) refreshCatalog();
@@ -2805,7 +3372,9 @@ void handleStoreTouch(const touchPosition& touch) {
     if (gStoreDetailOpen) {
         const CatalogGame* game = activeStoreGame();
         const bool canChooseFormat = storeGameCanChooseFormat(game);
-        if (game && inside(touch, 276, 44, 34, 24)) {
+        if (inside(touch, 0, kFooterY, kBottomWidth, kScreenHeight - kFooterY)) {
+            enqueueSelectedStoreGame();
+        } else if (game && inside(touch, 276, 44, 34, 24)) {
             toggleFavoriteId(game->id);
         } else if (inside(touch, kStoreDetailBackX, kStoreDetailButtonY, 54, kStoreDetailButtonH)) {
             closeStoreDetail();
@@ -2832,13 +3401,15 @@ void handleStoreTouch(const touchPosition& touch) {
         }
         return;
     }
-    if (inside(touch, 10, kChipY, 112, kChipHeight)) {
+    if (inside(touch, 10, kChipY, 86, kChipHeight)) {
         cycleGenreFilter();
-    } else if (inside(touch, 128, kChipY, 118, kChipHeight)) {
+    } else if (inside(touch, 100, kChipY, 91, kChipHeight)) {
         editStoreSearch();
-    } else if (inside(touch, 252, kChipY, 58, kChipHeight)) {
+    } else if (inside(touch, 195, kChipY, 54, kChipHeight)) {
         gFavoritesOnly = !gFavoritesOnly;
         rebuildFilter();
+    } else if (inside(touch, 253, kChipY, 57, kChipHeight)) {
+        selectRandomStoreGame();
     } else if (gFilteredCount == 0) {
         if (inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) resetFilters();
     } else if (inside(touch, 0, kStoreListTop, kBottomWidth, static_cast<float>(kStoreRows) * kStoreRowHeight)) {
@@ -2853,7 +3424,19 @@ void handleStoreTouch(const touchPosition& touch) {
 }
 
 void handleLibraryTouch(const touchPosition& touch) {
-    if (!gInstalledGamesLoaded || gInstalledGames.count == 0) return;
+    if (!gInstalledGamesLoaded || gInstalledGames.count == 0) {
+        if (inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) goToPage(kPageStore);
+        return;
+    }
+    if (inside(touch, 10, 42, 300, 24)) {
+        const std::size_t recent = mostRecentlyPlayedIndex();
+        if (recent < gInstalledGames.count) {
+            gLibrarySel = recent;
+            clampScroll(gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
+            launchSelectedGame();
+        }
+        return;
+    }
     if (inside(touch, 0, kLibraryListTop, kBottomWidth, static_cast<float>(kLibraryRows) * kLibraryRowHeight)) {
         const std::size_t row = static_cast<std::size_t>((touch.py - kLibraryListTop) / kLibraryRowHeight);
         const std::size_t index = gLibraryScroll + row;
@@ -2890,6 +3473,26 @@ void handleTouch(const touchPosition& touch) {
     } else if (gCurrentPage == kPageSettings) {
         if (inside(touch, kLangFrX, kLangY, kLangW, kLangH)) setLanguage(0);
         else if (inside(touch, kLangEnX, kLangY, kLangW, kLangH)) setLanguage(1);
+        else if (inside(touch, 190, 81, 108, 21)) {
+            gAutoCheckUpdates = !gAutoCheckUpdates;
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        } else if (inside(touch, 190, 103, 108, 21)) {
+            gDefaultCiaFormat = !gDefaultCiaFormat;
+            gStoreCiaFormat = gDefaultCiaFormat;
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        } else if (inside(touch, 190, 125, 108, 21)) {
+            gStoreSortMode = (gStoreSortMode + 1) % 4;
+            rebuildFilter();
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        } else if (inside(touch, 190, 147, 108, 21)) {
+            gHighContrast = !gHighContrast;
+            kMuted = gHighContrast ? kText : kMutedDefault;
+            kFaint = gHighContrast ? kText : kFaintDefault;
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        } else if (inside(touch, 190, 169, 108, 21)) {
+            gLargeText = !gLargeText;
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        }
     }
 }
 
@@ -2898,47 +3501,19 @@ void handleInput() {
     const u32 down = hidKeysDown();
     const u32 held = hidKeysHeld();
 
-    if (gConfirmUninstall) {
-        if (down & KEY_A) {
-            gConfirmUninstall = false;
-            uninstallSelectedGame();
-        } else if (down & KEY_B) {
-            gConfirmUninstall = false;
-            showToast(L("Désinstallation annulée"));
-        } else if (down & KEY_TOUCH) {
+    if (gConfirmUninstall || gConfirmReinstall || gConfirmReleaseNotes) {
+        if (gConfirmUninstall && selectedGameHasManagedSaves() && (down & KEY_Y)) {
+            gDeleteSavesOnUninstall = !gDeleteSavesOnUninstall;
+        } else if (down & KEY_A) acceptConfirmation();
+        else if (down & KEY_B) cancelConfirmation();
+        else if (down & KEY_TOUCH) {
             touchPosition touch{};
             hidTouchRead(&touch);
-            if (inside(touch, 174, 142, 126, 28)) {
-                gConfirmUninstall = false;
-                uninstallSelectedGame();
-            } else if (inside(touch, 20, 142, 126, 28)) {
-                gConfirmUninstall = false;
-                showToast(L("Désinstallation annulée"));
-            }
-        }
-        return;
-    }
-    if (gConfirmReinstall) {
-        if (down & KEY_A) {
-            gConfirmReinstall = false;
-            gConfirmReinstallOlderVersion = false;
-            requestSelectedStoreDownload(true);
-        } else if (down & KEY_B) {
-            gConfirmReinstall = false;
-            gConfirmReinstallOlderVersion = false;
-            showToast(L("Réinstallation annulée"));
-        } else if (down & KEY_TOUCH) {
-            touchPosition touch{};
-            hidTouchRead(&touch);
-            if (inside(touch, 174, 142, 126, 28)) {
-                gConfirmReinstall = false;
-                gConfirmReinstallOlderVersion = false;
-                requestSelectedStoreDownload(true);
-            } else if (inside(touch, 20, 142, 126, 28)) {
-                gConfirmReinstall = false;
-                gConfirmReinstallOlderVersion = false;
-                showToast(L("Réinstallation annulée"));
-            }
+            if (gConfirmUninstall && selectedGameHasManagedSaves() &&
+                inside(touch, 70, 120, 180, 18)) {
+                gDeleteSavesOnUninstall = !gDeleteSavesOnUninstall;
+            } else if (inside(touch, 174, 142, 126, 28)) acceptConfirmation();
+            else if (inside(touch, 20, 142, 126, 28)) cancelConfirmation();
         }
         return;
     }
@@ -2982,6 +3557,7 @@ void handleInput() {
         if (gStoreDetailOpen) {
             if (down & KEY_A) requestSelectedStoreDownload();
             if (down & KEY_B) closeStoreDetail();
+            if (down & KEY_X) enqueueSelectedStoreGame();
             if (down & KEY_Y) {
                 const CatalogGame* game = activeStoreGame();
                 if (storeGameCanChooseFormat(game)) {
@@ -3016,7 +3592,10 @@ void handleInput() {
             }
         }
     } else if (gCurrentPage == kPageLibrary) {
-        if (down & KEY_A) launchSelectedGame();
+        if (down & KEY_A) {
+            if (!gInstalledGamesLoaded || gInstalledGames.count == 0) goToPage(kPageStore);
+            else launchSelectedGame();
+        }
         if (down & KEY_X) requestSelectedGameUpdate();
         if (down & KEY_Y && gInstalledGamesLoaded && gLibrarySel < gInstalledGames.count) {
             toggleFavoriteId(gInstalledGames.games[gLibrarySel].id);
@@ -3041,6 +3620,20 @@ void handleInput() {
         if (down & KEY_A) clearCatalogCache();
     } else if (gCurrentPage == kPageSettings) {
         if (down & KEY_A) setLanguage(gLang == 0 ? 1 : 0);
+        if (down & KEY_Y) {
+            gAutoCheckUpdates = !gAutoCheckUpdates;
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        }
+        if (down & KEY_X) {
+            gDefaultCiaFormat = !gDefaultCiaFormat;
+            gStoreCiaFormat = gDefaultCiaFormat;
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        }
+        if (down & KEY_SELECT) {
+            gStoreSortMode = (gStoreSortMode + 1) % 4;
+            rebuildFilter();
+            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        }
     }
 
     if (down & KEY_TOUCH) {
@@ -3052,13 +3645,15 @@ void handleInput() {
 
 void updateAnimation() {
     ++gFrame;
+    gDepthOffset = osGet3DSliderState() * 0.035f;
     if (gToastFrames > 0) --gToastFrames;
     GamePackageResult packageResult{};
     if (takeGamePackageResult(&packageResult)) {
         invalidateUpdateCache();
         const char* failureReason = getGamePackageError();
+        const bool installed = packageResult.state == GamePackageState::Installed;
         if (packageResult.isHubUpdate) {
-            if (packageResult.state == GamePackageState::Installed) {
+            if (installed) {
                 showToast(L("Hub mis à jour"));
                 if (!envIsHomebrew() && packageResult.titleId != 0) {
                     gRelaunchTitleId = packageResult.titleId;
@@ -3068,15 +3663,36 @@ void updateAnimation() {
                 showToast(failureReason[0] ? L(failureReason) : L("Échec de la mise à jour du Hub"));
             }
         } else if (packageResult.state == GamePackageState::Installed) {
+            if (gQueuedPackageActive) {
+                removeFirstQueuedPackage();
+                gQueuedPackageActive = false;
+            }
             gInstalledGamesLoaded = loadInstalledGames();
             syncInstalledCiaGames();
             if (gInstalledGamesLoaded && gLibrarySel >= gInstalledGames.count) gLibrarySel = 0;
             invalidateUpdateCache();
-            if (gUpdateAll) continueUpdateAll();
-            else showToast(L("Jeu installé"));
         } else {
-            gUpdateAll = false;
-            showToast(failureReason[0] ? L(failureReason) : L("Échec de l'installation"));
+            if (!packageResult.isHubUpdate && gQueuedPackageActive) {
+                removeFirstQueuedPackage();
+                gQueuedPackageActive = false;
+            }
+            if (!packageResult.isHubUpdate) {
+                showToast(failureReason[0] ? L(failureReason) : L("Échec de l'installation"));
+            }
+        }
+        gCurrentGamePackageId[0] = '\0';
+        const bool hadQueuedPackage = gDownloadQueueCount > 0;
+        if (!gQuit && !gQueuedPackageActive && hadQueuedPackage && startNextQueuedPackage()) {
+            if (installed) showToast(L("Téléchargement suivant"));
+        } else if (!packageResult.isHubUpdate && installed) {
+            if (gQueueIsUpdateAll) {
+                gQueueIsUpdateAll = false;
+                showToast(L("Mises à jour terminées"));
+            } else {
+                showToast(L("Jeu installé"));
+            }
+        } else if (gQueueIsUpdateAll && gDownloadQueueCount == 0) {
+            gQueueIsUpdateAll = false;
         }
     }
     ScreenshotCacheResult screenshotResult{};
@@ -3109,6 +3725,7 @@ void updateAnimation() {
         if (std::fabs(target - current) < 0.02f) current = target;
     };
     const float target = static_cast<float>(gCurrentPage) * kTabWidth;
+    smoothTo(gDetailAnim, gStoreDetailOpen ? 1.0f : 0.0f, 0.25f);
     gTabIndicator += (target - gTabIndicator) * 0.35f;
     if (std::fabs(target - gTabIndicator) < 0.5f) gTabIndicator = target;
     smoothTo(gStoreScrollAnim, static_cast<float>(gStoreScroll), 0.30f);
@@ -3199,6 +3816,7 @@ bool initializeGraphics() {
 }
 
 void shutdownGraphics() {
+    freeTileIconCache();
     C3D_RenderTargetDelete(gBottom);
     C3D_RenderTargetDelete(gTop);
     C2D_TextBufDelete(gMeasureBuffer);
@@ -3229,6 +3847,10 @@ int main() {
     } else {
         gCatalogLoaded = hasEmbeddedCatalog;
     }
+    loadSeenGameIds();
+    if (!gSeenGameListLoaded && gCatalogLoaded && !saveSeenGameIds()) {
+        showToast(L("Échec de l'écriture sur la carte SD"));
+    }
     syncInstalledCiaGames();
     rebuildGenres();
     rebuildFilter();
@@ -3238,7 +3860,7 @@ int main() {
         if (gRomfsReady) romfsExit();
         return 1;
     }
-    startCatalogDownload();
+    if (gAutoCheckUpdates) startCatalogDownload(gCatalogLoaded ? gCatalog.catalogVersion : 0);
 
     while (aptMainLoop() && !gQuit) {
         applyDownloadedCatalog();

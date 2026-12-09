@@ -1,6 +1,15 @@
 name: Sync Age of War release
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "catalog.json"
+      - "hub.json"
+      - "data/catalog.json"
+      - "data/hub.json"
+      - "keys/manifest-signing-public.pem"
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
@@ -17,15 +26,52 @@ jobs:
         with:
           python-version: "3.x"
       - name: Synchronize latest stable release
+        if: github.event_name != 'push'
         run: python .github/scripts/sync_age_of_war_release.py
-      - name: Commit catalog updates
+      - name: Sign manifests
+        env:
+          HUB_SIGNING_KEY: ${{ secrets.HUB_SIGNING_KEY }}
         run: |
-          if git diff --quiet -- catalog.json data/catalog.json; then
-            echo "Catalogs are already current."
+          set -eu
+          if [ -z "$HUB_SIGNING_KEY" ]; then
+            echo "::error::Add the HUB_SIGNING_KEY repository secret before publishing signed manifests."
+            exit 1
+          fi
+          umask 077
+          private_key="$RUNNER_TEMP/hub-signing-private.pem"
+          signature_file="$RUNNER_TEMP/hub-manifest-signature.bin"
+          derived_public_key="$RUNNER_TEMP/hub-signing-derived-public.der"
+          trusted_public_key="$RUNNER_TEMP/hub-signing-trusted-public.der"
+          trap 'rm -f "$private_key" "$signature_file" "$derived_public_key" "$trusted_public_key"' EXIT
+          printf '%s\n' "$HUB_SIGNING_KEY" > "$private_key"
+          openssl pkey -in "$private_key" -pubout -outform DER -out "$derived_public_key"
+          openssl pkey -pubin -in keys/manifest-signing-public.pem -outform DER -out "$trusted_public_key"
+          if ! cmp -s "$derived_public_key" "$trusted_public_key"; then
+            echo "::error::HUB_SIGNING_KEY does not match keys/manifest-signing-public.pem."
+            exit 1
+          fi
+          for manifest in catalog.json hub.json data/catalog.json data/hub.json; do
+            if [ -f "$manifest.sig" ] &&
+               openssl base64 -d -A -in "$manifest.sig" -out "$signature_file" 2>/dev/null &&
+               openssl dgst -sha256 -verify keys/manifest-signing-public.pem \
+                 -signature "$signature_file" "$manifest" >/dev/null 2>&1; then
+              continue
+            fi
+            openssl dgst -sha256 -sign "$private_key" -out "$signature_file" "$manifest"
+            openssl dgst -sha256 -verify keys/manifest-signing-public.pem \
+              -signature "$signature_file" "$manifest"
+            openssl base64 -A -in "$signature_file" -out "$manifest.sig"
+            printf '\n' >> "$manifest.sig"
+          done
+      - name: Commit signed manifests
+        run: |
+          git add catalog.json hub.json data/catalog.json data/hub.json \
+            catalog.json.sig hub.json.sig data/catalog.json.sig data/hub.json.sig
+          if git diff --cached --quiet; then
+            echo "Manifests and signatures are already current."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog.json data/catalog.json
-          git commit -m "Update Age of War release metadata"
+          git commit -m "Sign manifest updates"
           git push

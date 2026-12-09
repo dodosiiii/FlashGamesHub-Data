@@ -20,6 +20,7 @@ struct CatalogGame {
     char name[96];
     char description[256];
     char descriptionEn[256];
+    char releaseNotes[256];
     char genre[48];
     char developer[64];
     char cover[128];
@@ -38,12 +39,13 @@ struct CatalogGame {
     char seriesName[80];
     u32 sizeBytes;
     u32 ciaSizeBytes;
+    u64 addedAt;
     u16 episode;
     GameStatus status;
 };
 
 struct GameCatalog {
-    static constexpr std::size_t kMaxGames = 96;
+    static constexpr std::size_t kMaxGames = 256;
     std::size_t count;
     u32 catalogVersion;
     CatalogGame games[kMaxGames];
@@ -64,6 +66,7 @@ struct InstalledGame {
     char format[12];
     u32 sizeBytes;
     u64 titleId;
+    u64 lastPlayed;
 };
 
 struct InstalledGameList {
@@ -73,6 +76,7 @@ struct InstalledGameList {
 };
 
 bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output);
+bool catalogParseWasTooLarge();
 bool parseHubManifestJson(const char* json, std::size_t length, HubManifest* output);
 bool parseInstalledGamesJson(const char* json, std::size_t length, InstalledGameList* output);
 int compareVersions(const char* left, const char* right);

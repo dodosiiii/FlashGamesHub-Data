@@ -7,11 +7,16 @@ enum class CatalogUpdateState : u8 {
     Downloading,
     Updated,
     Unavailable,
+    CatalogTooLarge,
+    InvalidCatalog,
+    InvalidSignature,
+    RollbackRejected,
 };
 
 enum class GamePackageState : u8 {
     Idle,
     Downloading,
+    Verifying,
     Installing,
     Installed,
     Failed,
@@ -32,7 +37,7 @@ struct ScreenshotCacheResult {
 
 bool loadCachedCatalog(GameCatalog* output);
 bool loadCachedHubManifest(HubManifest* output);
-bool startCatalogDownload();
+bool startCatalogDownload(u32 minimumCatalogVersion = 0);
 bool takeDownloadedCatalog(GameCatalog* output);
 bool takeDownloadedHubManifest(HubManifest* output);
 bool startGamePackageDownload(const CatalogGame* game, const char* format = nullptr, bool allowDowngrade = false);

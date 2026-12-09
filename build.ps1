@@ -28,6 +28,15 @@ if (-not (Test-Path -LiteralPath $DataPath)) {
 New-Item -ItemType Directory -Force -Path $RomfsPath | Out-Null
 Copy-Item -LiteralPath (Join-Path $DataPath 'catalog.json') -Destination (Join-Path $RomfsPath 'catalog.json') -Force
 Copy-Item -LiteralPath (Join-Path $DataPath 'hub.json') -Destination (Join-Path $RomfsPath 'hub.json') -Force
+Copy-Item -LiteralPath (Join-Path $DataPath 'catalog.json.sig') -Destination (Join-Path $RomfsPath 'catalog.json.sig') -Force
+Copy-Item -LiteralPath (Join-Path $DataPath 'hub.json.sig') -Destination (Join-Path $RomfsPath 'hub.json.sig') -Force
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'keys\manifest-signing-public.pem') -Destination (Join-Path $RomfsPath 'catalog-signing-public.pem') -Force
+$CoversSource = Join-Path $DataPath 'covers'
+if (Test-Path -LiteralPath $CoversSource) {
+    $CoversDestination = Join-Path $RomfsPath 'data\covers'
+    New-Item -ItemType Directory -Force -Path $CoversDestination | Out-Null
+    Copy-Item -Path (Join-Path $CoversSource '*.t3x') -Destination $CoversDestination -Force
+}
 Copy-Item -LiteralPath (Join-Path $DataPath 'catalog.json') -Destination (Join-Path $ProjectRoot 'catalog.json') -Force
 Copy-Item -LiteralPath (Join-Path $DataPath 'hub.json') -Destination (Join-Path $ProjectRoot 'hub.json') -Force
 

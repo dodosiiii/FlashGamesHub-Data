@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.2.3-dev",
-  "minimum_supported_version": "0.2.0-dev",
-  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.2.3-dev/FlashGamesHub.cia",
-  "sha256": "643af0d820130783d160db01a1bea5a53a4e67540f82b2cdee2773fd7255a4c1",
-  "release_notes": "v0.2.3-dev shows live download speed and estimated remaining time, and allows confirmed reinstall when the catalog version is older. Speed and ETA vary with Wi-Fi and SD performance."
+  "latest_version": "0.3",
+  "minimum_supported_version": "0.2.3-dev",
+  "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/flash-games-hub-v0.3/FlashGamesHub.cia",
+  "sha256": "a29ea54a06860ff9915e69d932a64f6ec565e14e27f0868e0062340428b67f41",
+  "release_notes": "v0.3 adds signed manifests, queued downloads, game cover icons, and improved catalog and installation reliability."
 }
