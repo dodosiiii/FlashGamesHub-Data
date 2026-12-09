@@ -386,7 +386,7 @@ private:
     static bool isValidVersion(const char* version) {
         if (!version || !*version) return false;
         const char* cursor = version;
-        for (int part = 0; part < 3; ++part) {
+        for (int part = 0; part < 2; ++part) {
             if (*cursor < '0' || *cursor > '9') return false;
             if (*cursor == '0' && cursor[1] >= '0' && cursor[1] <= '9') return false;
             u32 value = 0;
@@ -394,10 +394,22 @@ private:
                 if (value > (0x7FFFFFFFu - static_cast<u32>(*cursor - '0')) / 10u) return false;
                 value = value * 10 + static_cast<u32>(*cursor++ - '0');
             }
-            if (part < 2) {
+            if (part == 0) {
                 if (*cursor != '.') return false;
                 ++cursor;
             }
+        }
+        if (*cursor == '.') {
+            ++cursor;
+            if (*cursor < '0' || *cursor > '9') return false;
+            if (*cursor == '0' && cursor[1] >= '0' && cursor[1] <= '9') return false;
+            u32 value = 0;
+            while (*cursor >= '0' && *cursor <= '9') {
+                if (value > (0x7FFFFFFFu - static_cast<u32>(*cursor - '0')) / 10u) return false;
+                value = value * 10 + static_cast<u32>(*cursor++ - '0');
+            }
+        } else if (*cursor != '\0' && *cursor != '-' && *cursor != '+') {
+            return false;
         }
         if (*cursor == '\0') return true;
         if (*cursor != '-' && *cursor != '+') return false;
@@ -790,13 +802,23 @@ int compareVersions(const char* left, const char* right) {
     u32 parts[2][3] = {};
     const char* suffixes[2] = {nullptr, nullptr};
     for (int side = 0; side < 2; ++side) {
-        for (int part = 0; part < 3; ++part) {
+        for (int part = 0; part < 2; ++part) {
             if (*cursors[side] < '0' || *cursors[side] > '9') return 0;
             while (*cursors[side] >= '0' && *cursors[side] <= '9') {
                 if (parts[side][part] > (0xFFFFFFFFu - static_cast<u32>(*cursors[side] - '0')) / 10u) return 0;
                 parts[side][part] = parts[side][part] * 10 + static_cast<u32>(*cursors[side]++ - '0');
             }
-            if (part < 2 && *cursors[side]++ != '.') return 0;
+            if (part == 0 && *cursors[side]++ != '.') return 0;
+        }
+        if (*cursors[side] == '.') {
+            ++cursors[side];
+            if (*cursors[side] < '0' || *cursors[side] > '9') return 0;
+            while (*cursors[side] >= '0' && *cursors[side] <= '9') {
+                if (parts[side][2] > (0xFFFFFFFFu - static_cast<u32>(*cursors[side] - '0')) / 10u) return 0;
+                parts[side][2] = parts[side][2] * 10 + static_cast<u32>(*cursors[side]++ - '0');
+            }
+        } else if (*cursors[side] != '\0' && *cursors[side] != '-' && *cursors[side] != '+') {
+            return 0;
         }
         const char* suffix = cursors[side];
         const char* prerelease = std::strchr(suffix, '-');

@@ -60,6 +60,23 @@ void testCatalogCapacityAndVersionComparison() {
     check(catalogParseWasTooLarge(), "game count limit reports oversized catalog");
     check(compareVersions("1.2.3", "1.2.2") > 0, "numeric versions compare numerically");
     check(compareVersions("1.2.3-beta", "1.2.3") < 0, "prerelease sorts before release");
+    check(compareVersions("0.3", "0.2.3-dev") > 0, "two-component release sorts after prerelease");
+    check(compareVersions("0.3", "0.3.0") == 0, "missing patch version defaults to zero");
+}
+
+void testHubManifestWithTwoComponentVersion() {
+    const char* json =
+        "{\"schema_version\":1,\"published\":true,\"latest_version\":\"0.3\","
+        "\"minimum_supported_version\":\"0.2.3-dev\","
+        "\"cia_url\":\"https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/"
+        "github-upload/flash-games-hub-v0.3/FlashGamesHub.cia\","
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"release_notes\":\"Release\"}";
+    HubManifest manifest{};
+    check(parseHubManifestJson(json, std::strlen(json), &manifest),
+          "Hub manifest accepts its published two-component version");
+    check(std::string(manifest.latestVersion) == "0.3",
+          "two-component Hub version is preserved");
 }
 
 void testInstalledSchemaMigration() {
@@ -134,6 +151,7 @@ int main() {
     testFutureSchemaAndUnknownFields();
     testDownloadHostRestriction();
     testCatalogCapacityAndVersionComparison();
+    testHubManifestWithTwoComponentVersion();
     testInstalledSchemaMigration();
     testInstalledListSerialization();
     testMalformedInputFuzzSmoke();
