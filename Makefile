@@ -27,8 +27,9 @@ APP_BANNER := $(PROJECT_ROOT)/assets/hub-banner.png
 APP_BANNER_AUDIO := $(PROJECT_ROOT)/assets/silence.wav
 RSF := $(PROJECT_ROOT)/cia.rsf
 TOOLS := $(DEVKITPRO)/tools/bin
+HUB_VERSION ?= 0.3
 
-CFLAGS := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ $(INCLUDE)
+CFLAGS := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ -DHUB_VERSION=\"$(HUB_VERSION)\" $(INCLUDE)
 CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
 ASFLAGS := -g $(ARCH)
 LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections
@@ -45,12 +46,13 @@ export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
 export DEPSDIR := $(CURDIR)/$(BUILD)
 
 CPPFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-export OFILES_SOURCES := $(CPPFILES:.cpp=.o)
+ASMFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
+export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(ASMFILES:.S=.o)
 export OFILES := $(OFILES_SOURCES)
 export LD := $(CXX)
 export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 export INCLUDE
-export _3DSXDEPS := $(OUTPUT).smdh $(addprefix $(PROJECT_ROOT)/$(ROMFS)/,catalog.json hub.json ca-bundle.pem)
+export _3DSXDEPS := $(OUTPUT).smdh $(addprefix $(PROJECT_ROOT)/$(ROMFS)/,catalog.json hub.json catalog.json.sig hub.json.sig catalog-signing-public.pem ca-bundle.pem) $(wildcard $(PROJECT_ROOT)/$(ROMFS)/data/covers/*.t3x)
 export _3DSXFLAGS += --smdh=$(OUTPUT).smdh --romfs=$(CURDIR)/$(ROMFS)
 
 .PHONY: all clean prepare-romfs
@@ -65,6 +67,11 @@ prepare-romfs:
 	@mkdir -p "$(PROJECT_ROOT)/romfs"
 	@cmp -s "$(PROJECT_ROOT)/data/catalog.json" "$(PROJECT_ROOT)/romfs/catalog.json" || cp "$(PROJECT_ROOT)/data/catalog.json" "$(PROJECT_ROOT)/romfs/catalog.json"
 	@cmp -s "$(PROJECT_ROOT)/data/hub.json" "$(PROJECT_ROOT)/romfs/hub.json" || cp "$(PROJECT_ROOT)/data/hub.json" "$(PROJECT_ROOT)/romfs/hub.json"
+	@cmp -s "$(PROJECT_ROOT)/data/catalog.json.sig" "$(PROJECT_ROOT)/romfs/catalog.json.sig" || cp "$(PROJECT_ROOT)/data/catalog.json.sig" "$(PROJECT_ROOT)/romfs/catalog.json.sig"
+	@cmp -s "$(PROJECT_ROOT)/data/hub.json.sig" "$(PROJECT_ROOT)/romfs/hub.json.sig" || cp "$(PROJECT_ROOT)/data/hub.json.sig" "$(PROJECT_ROOT)/romfs/hub.json.sig"
+	@cmp -s "$(PROJECT_ROOT)/keys/manifest-signing-public.pem" "$(PROJECT_ROOT)/romfs/catalog-signing-public.pem" || cp "$(PROJECT_ROOT)/keys/manifest-signing-public.pem" "$(PROJECT_ROOT)/romfs/catalog-signing-public.pem"
+	@mkdir -p "$(PROJECT_ROOT)/romfs/data/covers"
+	@for file in "$(PROJECT_ROOT)"/data/covers/*.t3x; do [ -f "$$file" ] || continue; name=$$(basename "$$file"); cmp -s "$$file" "$(PROJECT_ROOT)/romfs/data/covers/$$name" || cp "$$file" "$(PROJECT_ROOT)/romfs/data/covers/$$name"; done
 
 $(BUILD):
 	@mkdir -p $@

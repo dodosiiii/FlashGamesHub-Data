@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <direct.h>
+#endif
 
 namespace {
 
@@ -14,6 +17,14 @@ constexpr const char* kTemporaryPath = "sdmc:/3ds/FlashGamesHub/installed.json.t
 constexpr const char* kBackupPath = "sdmc:/3ds/FlashGamesHub/installed.json.bak";
 constexpr std::size_t kMaxFileBytes = 32 * 1024;
 char gJsonBuffer[kMaxFileBytes];
+
+int makeDirectory(const char* path) {
+#if defined(_WIN32)
+    return _mkdir(path);
+#else
+    return mkdir(path, 0777);
+#endif
+}
 
 bool validId(const char* id) {
     if (!id || !*id || std::strlen(id) >= 64) return false;
@@ -45,30 +56,44 @@ bool validVersion(const char* version) {
     return dots == 2 && hasDigit;
 }
 
-bool writeList(const InstalledGameList& games) {
+} // namespace
+
+bool serializeInstalledGamesJson(const InstalledGameList& games, char* output, std::size_t capacity,
+                                 std::size_t* outLength) {
+    if (!output || capacity == 0 || !outLength || games.count > InstalledGameList::kMaxGames) return false;
+    *outLength = 0;
     std::size_t used = 0;
-    int written = std::snprintf(gJsonBuffer, sizeof(gJsonBuffer), "{\"schema_version\":2,\"games\":[");
-    if (written < 0 || static_cast<std::size_t>(written) >= sizeof(gJsonBuffer)) return false;
+    int written = std::snprintf(output, capacity, "{\"schema_version\":3,\"games\":[");
+    if (written < 0 || static_cast<std::size_t>(written) >= capacity) return false;
     used = static_cast<std::size_t>(written);
     for (std::size_t i = 0; i < games.count; ++i) {
         const InstalledGame& game = games.games[i];
         if (!validId(game.id) || !validVersion(game.version)) return false;
         const char* format = game.format[0] ? game.format : "3dsx";
         if (std::strcmp(format, "3dsx") != 0 && std::strcmp(format, "cia") != 0) return false;
-        written = std::snprintf(gJsonBuffer + used, sizeof(gJsonBuffer) - used,
-                                "%s{\"id\":\"%s\",\"version\":\"%s\",\"size_bytes\":%u,\"file_type\":\"%s\",\"title_id\":%llu}",
+        written = std::snprintf(output + used, capacity - used,
+                                "%s{\"id\":\"%s\",\"version\":\"%s\",\"size_bytes\":%u,\"file_type\":\"%s\",\"title_id\":%llu,\"last_played\":%llu}",
                                 i ? "," : "", game.id, game.version, static_cast<unsigned>(game.sizeBytes), format,
-                                static_cast<unsigned long long>(game.titleId));
-        if (written < 0 || static_cast<std::size_t>(written) >= sizeof(gJsonBuffer) - used) return false;
+                                static_cast<unsigned long long>(game.titleId),
+                                static_cast<unsigned long long>(game.lastPlayed));
+        if (written < 0 || static_cast<std::size_t>(written) >= capacity - used) return false;
         used += static_cast<std::size_t>(written);
     }
     constexpr char suffix[] = "]}\n";
-    if (sizeof(suffix) > sizeof(gJsonBuffer) - used) return false;
-    std::memcpy(gJsonBuffer + used, suffix, sizeof(suffix));
+    if (sizeof(suffix) > capacity - used) return false;
+    std::memcpy(output + used, suffix, sizeof(suffix));
     used += sizeof(suffix) - 1;
+    *outLength = used;
+    return true;
+}
 
-    mkdir("sdmc:/3ds", 0777);
-    mkdir(kDirectory, 0777);
+namespace {
+
+bool writeList(const InstalledGameList& games) {
+    std::size_t used = 0;
+    if (!serializeInstalledGamesJson(games, gJsonBuffer, sizeof(gJsonBuffer), &used)) return false;
+    makeDirectory("sdmc:/3ds");
+    makeDirectory(kDirectory);
     FILE* file = std::fopen(kTemporaryPath, "wb");
     if (!file) return false;
     const std::size_t outputSize = std::fwrite(gJsonBuffer, 1, used, file);
@@ -146,7 +171,11 @@ bool loadInstalledGamesFromSd(InstalledGameList* output) {
     if (primary == ReadListResult::Failed) return false;
 
     InstalledGameList backup{};
-    if (readList(kBackupPath, &backup) != ReadListResult::Valid) return false;
+    const ReadListResult backupResult = readList(kBackupPath, &backup);
+    // Premier lancement : ni installed.json ni sa sauvegarde n'existent.
+    // Ce n'est pas une erreur, la liste est simplement vide.
+    if (primary == ReadListResult::Missing && backupResult == ReadListResult::Missing) return true;
+    if (backupResult != ReadListResult::Valid) return false;
     if (primary == ReadListResult::Invalid && std::remove(kInstalledPath) != 0) {
         return false;
     }
@@ -173,12 +202,14 @@ bool registerInstalledGame(InstalledGameList* games, const char* id, const char*
         ++updated.count;
     }
     InstalledGame& game = updated.games[index];
+    const u64 lastPlayed = index < games->count ? game.lastPlayed : 0;
     std::memset(&game, 0, sizeof(game));
     std::memcpy(game.id, id, std::strlen(id) + 1);
     std::memcpy(game.version, version, std::strlen(version) + 1);
     std::memcpy(game.format, format, std::strlen(format) + 1);
     game.sizeBytes = sizeBytes;
     game.titleId = titleId;
+    game.lastPlayed = lastPlayed;
     if (!writeList(updated)) return false;
     *games = updated;
     return true;
@@ -196,4 +227,23 @@ bool unregisterInstalledGame(InstalledGameList* games, const char* id) {
     if (!writeList(updated)) return false;
     *games = updated;
     return true;
+}
+
+bool restoreInstalledGameList(InstalledGameList* games, const InstalledGameList* previous) {
+    if (!games || !previous || previous->count > InstalledGameList::kMaxGames || !writeList(*previous)) return false;
+    *games = *previous;
+    return true;
+}
+
+bool markInstalledGamePlayed(InstalledGameList* games, const char* id, u64 timestamp) {
+    if (!games || !validId(id)) return false;
+    InstalledGameList updated = *games;
+    for (std::size_t i = 0; i < updated.count; ++i) {
+        if (std::strcmp(updated.games[i].id, id) != 0) continue;
+        updated.games[i].lastPlayed = timestamp;
+        if (!writeList(updated)) return false;
+        *games = updated;
+        return true;
+    }
+    return false;
 }

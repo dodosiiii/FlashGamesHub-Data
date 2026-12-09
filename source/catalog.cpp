@@ -6,11 +6,20 @@
 
 namespace {
 
+constexpr const char* kGamesBaseUrl =
+    "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/";
+
+bool isAllowedDownloadUrl(const char* url) {
+    return url && std::strncmp(url, kGamesBaseUrl, std::strlen(kGamesBaseUrl)) == 0 &&
+           url[std::strlen(kGamesBaseUrl)] != '\0';
+}
+
 // Diagnostic : derniere cause d'echec du parseur, ecrite sur la SD par
 // parseCatalogJson (sdmc:/3ds/FlashGamesHub/parse_error.txt).
 char gParseError[192] = "";
 char gCurrentKey[64] = "";
 std::size_t gGameIndex = 0;
+bool gCatalogParseTooLarge = false;
 
 void noteParseError(const char* what, std::size_t a = 0, std::size_t b = 0) {
     if (gParseError[0]) return;  // garde la premiere cause (la plus proche de l'origine)
@@ -52,7 +61,7 @@ public:
 
             if (std::strcmp(key, "schema_version") == 0) {
                 u32 version = 0;
-                if (!parseUnsigned(version) || version != 1) return false;
+                if (!parseUnsigned(version) || version < 1) return false;
                 sawSchemaVersion = true;
             } else if (std::strcmp(key, "catalog_version") == 0) {
                 if (!parseUnsigned(output->catalogVersion)) return false;
@@ -85,7 +94,7 @@ public:
             if (!parseString(key, sizeof(key)) || !consume(':')) return false;
             if (std::strcmp(key, "schema_version") == 0) {
                 u32 version = 0;
-                if (!parseUnsigned(version) || version != 1) return false;
+                if (!parseUnsigned(version) || version < 1) return false;
                 sawSchemaVersion = true;
             } else if (std::strcmp(key, "published") == 0) {
                 if (!parseBoolean(output->published)) return false;
@@ -110,7 +119,7 @@ public:
         if (!sawSchemaVersion || !sawPublished || !sawReleaseNotes || mPosition != mLength) return false;
         if (!output->published) return true;
         if (!isValidVersion(output->latestVersion) || !isValidVersion(output->minimumSupportedVersion) ||
-            std::strncmp(output->ciaUrl, "https://", 8) != 0 || std::strlen(output->sha256) != 64) return false;
+            !isAllowedDownloadUrl(output->ciaUrl) || std::strlen(output->sha256) != 64) return false;
         for (const char* hash = output->sha256; *hash; ++hash) {
             if (!((*hash >= '0' && *hash <= '9') || (*hash >= 'a' && *hash <= 'f') || (*hash >= 'A' && *hash <= 'F'))) return false;
         }
@@ -128,7 +137,7 @@ public:
             if (!parseString(key, sizeof(key)) || !consume(':')) return false;
             if (std::strcmp(key, "schema_version") == 0) {
                 u32 version = 0;
-                if (!parseUnsigned(version) || (version != 1 && version != 2)) return false;
+                if (!parseUnsigned(version) || version < 1) return false;
                 sawSchemaVersion = true;
             } else if (std::strcmp(key, "games") == 0) {
                 if (sawGames || !parseInstalledList(output)) return false;
@@ -530,6 +539,8 @@ private:
                 if (!parseStringOrNull(game.description, sizeof(game.description), true)) return false;
             } else if (std::strcmp(key, "description_en") == 0) {
                 if (!parseStringOrNull(game.descriptionEn, sizeof(game.descriptionEn), true)) return false;
+            } else if (std::strcmp(key, "release_notes") == 0) {
+                if (!parseStringOrNull(game.releaseNotes, sizeof(game.releaseNotes), true)) return false;
             } else if (std::strcmp(key, "genre") == 0) {
                 if (!parseStringOrNull(game.genre, sizeof(game.genre), true)) return false;
             } else if (std::strcmp(key, "developer") == 0) {
@@ -561,6 +572,8 @@ private:
                 if (!parseSeries(game)) return false;
             } else if (std::strcmp(key, "size_bytes") == 0) {
                 if (!parseUnsignedOrNull(game.sizeBytes)) return false;
+            } else if (std::strcmp(key, "added_at") == 0) {
+                if (!parseUnsigned64OrNull(game.addedAt)) return false;
             } else if (std::strcmp(key, "status") == 0) {
                 char status[24]{};
                 if (!parseString(status, sizeof(status))) return false;
@@ -583,10 +596,11 @@ private:
                 for (const char* c = game.id; *c; ++c) {
                     if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '-')) return false;
                 }
+                if ((game.downloadUrl[0] && !isAllowedDownloadUrl(game.downloadUrl)) ||
+                    (game.ciaUrl[0] && !isAllowedDownloadUrl(game.ciaUrl))) return false;
                 if (game.status == GameStatus::Available) {
                     if (!game.version[0] || (std::strcmp(game.downloadFormat, "3dsx") != 0 &&
                         std::strcmp(game.downloadFormat, "cia") != 0) || !game.downloadUrl[0] ||
-                        std::strncmp(game.downloadUrl, "https://", 8) != 0 ||
                         game.sizeBytes == 0 || std::strlen(game.sha256) != 64) return false;
                     bool hasSupportedModel = std::strcmp(game.compatibility3ds, "supported") == 0 ||
                                              std::strcmp(game.compatibilityNew3ds, "supported") == 0;
@@ -597,8 +611,7 @@ private:
                 }
                 const bool anyCiaField = game.ciaUrl[0] || game.ciaSha256[0] || game.ciaSizeBytes || game.ciaTitleId;
                 if (anyCiaField) {
-                    if (!game.ciaUrl[0] || std::strncmp(game.ciaUrl, "https://", 8) != 0 ||
-                        game.ciaSizeBytes == 0 || std::strlen(game.ciaSha256) != 64) return false;
+                    if (!game.ciaUrl[0] || game.ciaSizeBytes == 0 || std::strlen(game.ciaSha256) != 64) return false;
                     for (const char* hash = game.ciaSha256; *hash; ++hash) {
                         if (!((*hash >= '0' && *hash <= '9') || (*hash >= 'a' && *hash <= 'f') || (*hash >= 'A' && *hash <= 'F'))) return false;
                     }
@@ -620,12 +633,11 @@ private:
             game.status = GameStatus::Unavailable;
             if (!parseGame(game)) return false;
             if (catalog->count >= GameCatalog::kMaxGames) {
-                // Catalogue plus grand que kMaxGames : on garde les premiers jeux
-                // au lieu de rejeter tout le fichier.
-                noteParseError("catalogue tronque: kMaxGames atteint", GameCatalog::kMaxGames);
-            } else {
-                catalog->games[catalog->count++] = game;
+                gCatalogParseTooLarge = true;
+                noteParseError("catalogue trop grand: kMaxGames atteint", GameCatalog::kMaxGames);
+                return false;
             }
+            catalog->games[catalog->count++] = game;
             skipWhitespace();
             if (consume(']')) return true;
             if (!consume(',')) return false;
@@ -654,6 +666,8 @@ private:
                 if (!parseString(game.format, sizeof(game.format))) return false;
             } else if (std::strcmp(key, "title_id") == 0) {
                 if (!parseUnsigned64(game.titleId)) return false;
+            } else if (std::strcmp(key, "last_played") == 0) {
+                if (!parseUnsigned64(game.lastPlayed)) return false;
             } else if (!skipValue(0)) return false;
             skipWhitespace();
             if (consume('}')) {
@@ -731,6 +745,7 @@ private:
 bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output) {
     if (!json || !output || length == 0) return false;
     *output = GameCatalog{};
+    gCatalogParseTooLarge = false;
     gParseError[0] = '\0';
     gCurrentKey[0] = '\0';
     gGameIndex = 0;
@@ -747,6 +762,10 @@ bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output)
     if (ok) return true;
     *output = GameCatalog{};  // ne jamais laisser un catalogue a moitie rempli
     return false;
+}
+
+bool catalogParseWasTooLarge() {
+    return gCatalogParseTooLarge;
 }
 
 bool parseHubManifestJson(const char* json, std::size_t length, HubManifest* output) {

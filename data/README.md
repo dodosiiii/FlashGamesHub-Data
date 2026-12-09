@@ -9,7 +9,15 @@ Depot : https://github.com/dodosiiii/FlashGamesHub-Data
 Liens publics utilises par le Hub :
 
 - https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/catalog.json
+- https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/catalog.json.sig
 - https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/hub.json
+- https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/hub.json.sig
+
+Le Hub accepte ces manifestes seulement si leur signature détachée
+ECDSA P-256/SHA-256 est valide avec `keys/manifest-signing-public.pem`.
+Le workflow GitHub Actions génère les signatures après toute modification
+des fichiers racine ou `data/`. La clé privée doit être enregistrée dans le
+secret de dépôt `HUB_SIGNING_KEY`, jamais dans le dépôt.
 
 Les dossiers `covers/`, `screenshots/` et `releases/` accueillent les medias
 et fichiers publies. Une fiche de jeu n'est marquee `available` qu'apres
