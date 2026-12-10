@@ -57,13 +57,13 @@ constexpr const char* kTabLabels[kPageCount] = {"Boutique", "Jeux", "Màj", "Sto
 
 // Palette : un fond sombre neutre, une seule couleur d'accent, des couleurs
 // d'etat reservees aux statuts.
-constexpr u32 kBg = C2D_Color32(14, 15, 20, 255);
-constexpr u32 kBgTop = C2D_Color32(24, 26, 36, 255);
-constexpr u32 kBgBottom = C2D_Color32(10, 11, 15, 255);
+constexpr u32 kBg = C2D_Color32(16, 18, 27, 255);
+constexpr u32 kBgTop = C2D_Color32(30, 34, 52, 255);
+constexpr u32 kBgBottom = C2D_Color32(11, 12, 19, 255);
 constexpr u32 kShadow = C2D_Color32(7, 8, 11, 255);
-constexpr u32 kSurface = C2D_Color32(24, 26, 34, 255);
-constexpr u32 kSurface2 = C2D_Color32(34, 37, 48, 255);
-constexpr u32 kBorder = C2D_Color32(46, 50, 64, 255);
+constexpr u32 kSurface = C2D_Color32(27, 31, 44, 255);
+constexpr u32 kSurface2 = C2D_Color32(39, 44, 62, 255);
+constexpr u32 kBorder = C2D_Color32(58, 65, 90, 255);
 constexpr u32 kText = C2D_Color32(235, 237, 243, 255);
 constexpr u32 kMutedDefault = C2D_Color32(172, 178, 196, 255);
 constexpr u32 kFaintDefault = C2D_Color32(128, 135, 154, 255);
@@ -594,9 +594,17 @@ void drawRect(float x, float y, float width, float height, u32 color) {
 
 // Rectangle aux coins legerement arrondis.
 void drawCard(float x, float y, float width, float height, u32 color) {
-    drawRect(x + 2, y, width - 4, height, color);
-    drawRect(x, y + 2, width, height - 4, color);
-    drawRect(x + 1, y + 1, width - 2, height - 2, color);
+    float r = 5.0f;
+    if (r > width / 2.0f) r = width / 2.0f;
+    if (r > height / 2.0f) r = height / 2.0f;
+    drawRect(x + r, y, width - 2 * r, height, color);
+    drawRect(x, y + r, r, height - 2 * r, color);
+    drawRect(x + width - r, y + r, r, height - 2 * r, color);
+    const float z = kDepth + gDepthOffset;
+    C2D_DrawCircleSolid(x + r, y + r, z, r, color);
+    C2D_DrawCircleSolid(x + width - r, y + r, z, r, color);
+    C2D_DrawCircleSolid(x + r, y + height - r, z, r, color);
+    C2D_DrawCircleSolid(x + width - r, y + height - r, z, r, color);
 }
 
 void drawCardOutlined(float x, float y, float width, float height, u32 fill, u32 border) {
@@ -608,8 +616,8 @@ void drawCardOutlined(float x, float y, float width, float height, u32 fill, u32
 void drawPill(float x, float y, float width, float height, u32 color) {
     const float radius = height / 2.0f;
     drawRect(x + radius, y, width - height, height, color);
-    C2D_DrawCircleSolid(x + radius, y + radius, kDepth, radius, color);
-    C2D_DrawCircleSolid(x + width - radius, y + radius, kDepth, radius, color);
+    C2D_DrawCircleSolid(x + radius, y + radius, kDepth + gDepthOffset, radius, color);
+    C2D_DrawCircleSolid(x + width - radius, y + radius, kDepth + gDepthOffset, radius, color);
 }
 
 void copyBoundedText(char* output, std::size_t capacity, const char* input) {
@@ -1126,7 +1134,6 @@ void loadFavorites() {
         ++gFavoriteCount;
     }
     std::fclose(file);
-    gStoreCiaFormat = gDefaultCiaFormat;
 }
 
 bool saveFavorites() {
@@ -2183,6 +2190,8 @@ void refreshCatalog() {
     if (getCatalogUpdateState() == CatalogUpdateState::Downloading ||
         getGamePackageState() != GamePackageState::Idle) return;
     stopScreenshotCache();
+    gScreenshotLoading = false;
+    gPendingScreenshotCachePath[0] = '\0';
     stopCatalogDownload();
     startCatalogDownload(gCatalogLoaded ? gCatalog.catalogVersion : 0);
 }
@@ -3720,6 +3729,8 @@ void updateAnimation() {
         aptSetHomeAllowed(!installingNow);
         gHomeBlocked = installingNow;
     }
+    // Fermer la console pendant un telechargement couperait le Wi-Fi.
+    aptSetSleepAllowed(getGamePackageState() == GamePackageState::Idle);
     auto smoothTo = [](float& current, float target, float speed) {
         current += (target - current) * speed;
         if (std::fabs(target - current) < 0.02f) current = target;
@@ -3832,6 +3843,8 @@ int main() {
     gConsoleModelKnown = R_SUCCEEDED(APT_CheckNew3DS(&gIsNew3DS));
     gRomfsReady = R_SUCCEEDED(romfsInit());
     loadSettings();
+    gStoreCiaFormat = gDefaultCiaFormat;
+    std::srand(static_cast<unsigned>(osGetTime()));
     loadFavorites();
     gInstalledGamesLoaded = loadInstalledGames();
     if (loadCachedHubManifest(&gHubManifest)) {
