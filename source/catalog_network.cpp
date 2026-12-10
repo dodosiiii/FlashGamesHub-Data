@@ -535,23 +535,18 @@ struct GameFileSink {
 
 void packageFileWriter(void* userData) {
     GameFileSink* sink = static_cast<GameFileSink*>(userData);
+    int nextBuffer = 0;  // les tampons sont remplis en alternance : ecrire dans le meme ordre
     for (;;) {
         LightLock_Lock(&sink->writerLock);
-        int bufferIndex = -1;
-        while (bufferIndex < 0) {
-            for (int i = 0; i < 2; ++i) {
-                if (sink->writerBufferStates[i] == PackageBufferState::Ready) {
-                    bufferIndex = i;
-                    break;
-                }
-            }
-            if (bufferIndex >= 0) break;
+        while (sink->writerBufferStates[nextBuffer] != PackageBufferState::Ready) {
             if (sink->writerStopping) {
                 LightLock_Unlock(&sink->writerLock);
                 return;
             }
             CondVar_Wait(&sink->writerWork, &sink->writerLock);
         }
+        const int bufferIndex = nextBuffer;
+        nextBuffer ^= 1;
 
         sink->writerBufferStates[bufferIndex] = PackageBufferState::Writing;
         const std::size_t bytes = sink->writerBufferSizes[bufferIndex];
@@ -1186,6 +1181,25 @@ void screenshotWorker(void*) {
     LightLock_Unlock(&gStateLock);
 }
 
+// Initialise le reseau une seule fois, meme si la verification automatique est desactivee.
+bool ensureNetwork() {
+    if (!gLockInitialized) {
+        LightLock_Init(&gStateLock);
+        gLockInitialized = true;
+    }
+    if (!gSocReady) {
+        gSocBuffer = static_cast<u32*>(memalign(0x1000, kSocBufferSize));
+        if (!gSocBuffer || R_FAILED(socInit(gSocBuffer, kSocBufferSize))) {
+            std::free(gSocBuffer);
+            gSocBuffer = nullptr;
+            return false;
+        }
+        gSocReady = true;
+    }
+    if (!gCurlReady) gCurlReady = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+    return gCurlReady;
+}
+
 } // namespace
 
 bool loadCachedCatalog(GameCatalog* output) {
@@ -1199,31 +1213,15 @@ bool loadCachedHubManifest(HubManifest* output) {
 bool startCatalogDownload(u32 minimumCatalogVersion) {
     if (gDownloadThread) return false;
     gMinimumCatalogVersion = minimumCatalogVersion;
-    LightLock_Init(&gStateLock);
-    gLockInitialized = true;
+    if (!ensureNetwork()) {
+        if (gLockInitialized) setState(CatalogUpdateState::Unavailable);
+        return false;
+    }
     gHasPendingCatalog = false;
     gHasPendingHubManifest = false;
     gCatalogJobFinished = false;
     gCancel.store(false);
     setState(CatalogUpdateState::Downloading);
-
-    gSocBuffer = static_cast<u32*>(memalign(0x1000, kSocBufferSize));
-    if (!gSocBuffer || R_FAILED(socInit(gSocBuffer, kSocBufferSize))) {
-        std::free(gSocBuffer);
-        gSocBuffer = nullptr;
-        setState(CatalogUpdateState::Unavailable);
-        return false;
-    }
-    gSocReady = true;
-    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
-        socExit();
-        gSocReady = false;
-        std::free(gSocBuffer);
-        gSocBuffer = nullptr;
-        setState(CatalogUpdateState::Unavailable);
-        return false;
-    }
-    gCurlReady = true;
 
     // Priorite juste en dessous du thread principal : le telechargement ne doit
     // jamais faire ramer l'affichage.
@@ -1271,7 +1269,7 @@ bool takeDownloadedHubManifest(HubManifest* output) {
 
 bool startGamePackageDownload(const CatalogGame* game, const char* format, bool allowDowngrade) {
     if (game && !format) format = game->downloadFormat;
-    if (!game || !gLockInitialized || !gSocReady || !gCurlReady || !game->id[0] ||
+    if (!game || !ensureNetwork() || !game->id[0] ||
         (game->status != GameStatus::Available && game->status != GameStatus::Development) ||
         !format || (std::strcmp(format, "3dsx") != 0 && std::strcmp(format, "cia") != 0) ||
         (std::strcmp(format, "3dsx") == 0 && (std::strcmp(game->downloadFormat, "3dsx") != 0 || !game->downloadUrl[0] || !game->sizeBytes || !game->sha256[0])) ||
@@ -1309,7 +1307,7 @@ bool startGamePackageDownload(const CatalogGame* game, const char* format, bool 
 }
 
 bool startHubUpdateDownload(const HubManifest* manifest) {
-    if (!manifest || !manifest->published || !gLockInitialized || !gSocReady || !gCurlReady ||
+    if (!manifest || !manifest->published || !ensureNetwork() ||
         std::strncmp(manifest->ciaUrl, "https://", 8) != 0 || std::strlen(manifest->sha256) != 64) {
         return false;
     }
@@ -1382,8 +1380,7 @@ bool takeGamePackageResult(GamePackageResult* output) {
 }
 
 bool startScreenshotCache(const char* sourcePath, const char* localPath) {
-    if (!sourcePath || !sourcePath[0] || !localPath || !localPath[0] || !gLockInitialized ||
-        !gSocReady || !gCurlReady || std::strlen(localPath) >= sizeof(gScreenshotRequest.localPath) - 4) return false;
+    if (!sourcePath || !sourcePath[0] || !localPath || !localPath[0] || !ensureNetwork() || std::strlen(localPath) >= sizeof(gScreenshotRequest.localPath) - 4) return false;
     LightLock_Lock(&gStateLock);
     const bool canStart = gScreenshotState == ScreenshotCacheState::Idle && !gScreenshotThread &&
                           gGamePackageState == GamePackageState::Idle;

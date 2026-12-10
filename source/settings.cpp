@@ -41,8 +41,11 @@ void loadHubSettings(HubSettings* settings) {
     FILE* file = openSettingsFile();
     if (!file) {
         u8 systemLanguage = CFG_LANGUAGE_FR;
-        if (R_SUCCEEDED(CFGU_GetSystemLanguage(&systemLanguage))) {
-            settings->language = systemLanguage == CFG_LANGUAGE_FR ? 0 : 1;
+        if (R_SUCCEEDED(cfguInit())) {
+            if (R_SUCCEEDED(CFGU_GetSystemLanguage(&systemLanguage))) {
+                settings->language = systemLanguage == CFG_LANGUAGE_FR ? 0 : 1;
+            }
+            cfguExit();
         }
         return;
     }
