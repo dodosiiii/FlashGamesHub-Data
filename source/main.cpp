@@ -15,10 +15,16 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <dirent.h>
+#include <initializer_list>
 #include <sys/stat.h>
 
 // Defini dans catalog_network.cpp : raison lisible du dernier echec d'installation.
 const char* getGamePackageError();
+bool cancelGamePackageDownload();
+
+// Marge de securite : la pile principale fait 32 Kio par defaut.
+extern "C" { u32 __stacksize__ = 64 * 1024; }
 
 namespace {
 
@@ -223,7 +229,7 @@ char gSeenGameIds[GameCatalog::kMaxGames][64]{};
 std::size_t gSeenGameCount = 0;
 bool gSeenGameListLoaded = false;
 
-char gToast[64]{};
+char gToast[128]{};
 
 // Mises a jour : memoire par image (evite de reparcourir catalogue x jeux installes
 // a chaque appel de dessin) et file "tout mettre a jour".
@@ -492,10 +498,14 @@ constexpr Translation kTranslations[] = {
     {"Démarrage de l'installation refusé", "Install start refused"},
     {"Le système a refusé le CIA", "System rejected the CIA"},
     {"Écriture de l'installation échouée", "Install write failed"},
+    {"Lecture du CIA impossible", "Could not read the CIA"},
+    {"Mémoire insuffisante", "Not enough memory"},
+    {"Finalisation du CIA échouée", "Could not finalize the CIA"},
     {"Installé, liste non mise à jour", "Installed, list not updated"},
     {"Impossible de remplacer l'ancienne version", "Cannot replace old version"},
     {"Liste des jeux non mise à jour", "Games list not updated"},
     {"Manifeste du Hub invalide", "Invalid Hub manifest"},
+    {"B : annuler", "B: cancel"},
 };
 
 constexpr std::size_t kTranslationIndexCapacity = 512;
@@ -1855,7 +1865,7 @@ bool storeGameAlreadyInstalled(const CatalogGame* game) {
     return installed && compareVersions(game->version, installed->version) <= 0;
 }
 
-void requestSelectedStoreDownload(bool reinstallConfirmed = false) {
+void requestSelectedStoreDownload(bool reinstallConfirmed = false, bool notesConfirmed = false) {
     const CatalogGame* game = activeStoreGame();
     if (!game) return;
     if (getGamePackageState() != GamePackageState::Idle) return;
@@ -1875,7 +1885,7 @@ void requestSelectedStoreDownload(bool reinstallConfirmed = false) {
         return;
     }
     const int installedVersionOrder = installed ? compareVersions(game->version, installed->version) : 1;
-    if (installed && installedVersionOrder > 0 && game->releaseNotes[0] && !gConfirmReleaseNotes) {
+    if (installed && installedVersionOrder > 0 && game->releaseNotes[0] && !notesConfirmed) {
         gConfirmReleaseNotes = true;
         return;
     }
@@ -2015,21 +2025,28 @@ void launchSelectedGame() {
         return;
     }
     if (installed.format[0] && std::strcmp(installed.format, "cia") == 0) {
-        if (!installed.titleId || R_FAILED(nsInit())) {
+        if (getGamePackageState() != GamePackageState::Idle) {
+            showToast(L("Téléchargement..."));
+            return;
+        }
+        AM_TitleEntry info{};
+        u64 titleId = installed.titleId;
+        bool found = false;
+        if (titleId && R_SUCCEEDED(amInit())) {
+            found = R_SUCCEEDED(AM_GetTitleInfo(MEDIATYPE_SD, 1, &titleId, &info));
+            amExit();
+        }
+        if (!found) {
             showToast(L("Titre CIA introuvable"));
             return;
         }
-        const Result result = NS_LaunchTitle(installed.titleId, 0, nullptr);
-        nsExit();
-        if (R_SUCCEEDED(result)) {
-            const std::time_t now = std::time(nullptr);
-            if (now > 0 && !markInstalledGamePlayed(&gInstalledGames, installed.id, static_cast<u64>(now)))
-                showToast(L("Échec de l'écriture sur la carte SD"));
-            gQuit = true;
-        } else {
-            logHubResult("cia launch", result);
-            showToast(L("Lancement CIA impossible"));
-        }
+        const std::time_t now = std::time(nullptr);
+        if (now > 0 && !markInstalledGamePlayed(&gInstalledGames, installed.id, static_cast<u64>(now)))
+            showToast(L("Échec de l'écriture sur la carte SD"));
+        // libctru lance le titre apres la fermeture propre du Hub.
+        aptSetChainloader(titleId, MEDIATYPE_SD);
+        logHubEvent("cia chainload requested");
+        gQuit = true;
         return;
     }
     char path[224];
@@ -2063,27 +2080,55 @@ u64 installedGamesBytes() {
     return total;
 }
 
+// Applique `action` a tous les fichiers de cache : manifestes, signatures,
+// sauvegardes .bak, ETags et captures.
+template <typename Action>
+void forEachCacheFile(Action action) {
+    const char* names[] = {"catalog.json", "catalog.json.sig", "catalog.etag",
+                           "hub.json", "hub.json.sig", "hub.etag"};
+    char path[512];
+    for (const char* name : names) {
+        for (const char* suffix : {"", ".bak"}) {
+            std::snprintf(path, sizeof(path), "%s/%s%s", kDataDirectory, name, suffix);
+            action(path);
+        }
+    }
+    char folder[128];
+    std::snprintf(folder, sizeof(folder), "%s/screenshots", kDataDirectory);
+    DIR* directory = opendir(folder);
+    if (!directory) return;
+    while (dirent* entry = readdir(directory)) {
+        if (entry->d_name[0] == '.') continue;
+        std::snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name);
+        action(path);
+    }
+    closedir(directory);
+}
+
 u64 cachedDataBytes() {
-    const char* paths[] = {kCachedCatalogPath, kCachedManifestPath,
-                           "sdmc:/3ds/FlashGamesHub/catalog.etag", "sdmc:/3ds/FlashGamesHub/hub.etag"};
     u64 total = 0;
-    for (const char* path : paths) {
+    forEachCacheFile([&total](const char* path) {
         struct stat info{};
         if (stat(path, &info) == 0 && info.st_size > 0) total += static_cast<u64>(info.st_size);
-    }
+    });
     return total;
 }
 
 void clearCatalogCache() {
-    const char* paths[] = {kCachedCatalogPath, kCachedManifestPath,
-                           "sdmc:/3ds/FlashGamesHub/catalog.etag", "sdmc:/3ds/FlashGamesHub/hub.etag"};
+    if (getCatalogUpdateState() == CatalogUpdateState::Downloading) {
+        showToast(L("Synchronisation..."));
+        return;
+    }
+    stopScreenshotCache();
+    gScreenshotLoading = false;
+    gPendingScreenshotCachePath[0] = '\0';
     bool ok = true;
-    for (const char* path : paths) {
+    forEachCacheFile([&ok](const char* path) {
         if (std::remove(path) != 0) {
             struct stat info{};
             if (stat(path, &info) == 0) ok = false;
         }
-    }
+    });
     readStorageStats();
     showToast(L(ok ? "Cache vidé" : "Échec du vidage du cache"));
 }
@@ -2156,8 +2201,13 @@ void connectionStatus(const char** text, u32* color) {
 }
 
 void applyDownloadedCatalog() {
+    // Une fenetre de confirmation vise un jeu precis : ne pas changer les listes dessous.
+    if (gConfirmUninstall || gConfirmReinstall || gConfirmReleaseNotes) return;
     if (takeDownloadedCatalog(&gDownloadedCatalog)) {
         if (!gCatalogLoaded || gDownloadedCatalog.catalogVersion >= gCatalog.catalogVersion) {
+            char selectedId[64]{};
+            if (const CatalogGame* selected = selectedStoreGame())
+                std::snprintf(selectedId, sizeof(selectedId), "%s", selected->id);
             gCatalog = gDownloadedCatalog;
             gCatalogLoaded = true;
             if (!gSeenGameListLoaded && !saveSeenGameIds()) {
@@ -2165,6 +2215,12 @@ void applyDownloadedCatalog() {
             }
             rebuildGenres();
             rebuildFilter();
+            for (std::size_t i = 0; i < gFilteredCount; ++i) {
+                if (std::strcmp(gCatalog.games[gFiltered[i]].id, selectedId) != 0) continue;
+                gStoreSel = i;
+                clampScroll(gStoreSel, gFilteredCount, kStoreRows, &gStoreScroll);
+                break;
+            }
             gDescriptionWrap.valid = false;
             if (gInstalledGamesLoaded && gLibrarySel >= gInstalledGames.count) gLibrarySel = 0;
             syncInstalledCiaGames();
@@ -2764,7 +2820,7 @@ void drawBottomFooter(const char* idleText) {
     const GamePackageState packageState = getGamePackageState();
     const bool packageDownloading = packageState == GamePackageState::Downloading;
     if (gToastFrames > 0) {
-        char fitted[64];
+        char fitted[128];
         fitText(gToast, 224.0f, 0.33f, fitted, sizeof(fitted));
         const float pillW = textWidth(fitted, 0.33f) + 18.0f;
         drawPill(10, 213, pillW, 20, kAccentDim);
@@ -2792,7 +2848,8 @@ void drawBottomFooter(const char* idleText) {
             u64 downloaded = 0;
             u64 total = 0;
             getGamePackageProgress(&downloaded, &total);
-            const unsigned percent = total ? static_cast<unsigned>((downloaded * 100) / total) : 0;
+            const u64 boundedDownloaded = total && downloaded > total ? total : downloaded;
+            const unsigned percent = total ? static_cast<unsigned>((boundedDownloaded * 100) / total) : 0;
             char progress[160];
             char fitted[128];
             char speed[24];
@@ -2819,6 +2876,9 @@ void drawBottomFooter(const char* idleText) {
                 }
             } else {
                 std::snprintf(progress, sizeof(progress), L("Téléchargement  %u %%"), percent);
+            }
+            if (gCurrentPage == kPageUpdates) {
+                std::snprintf(progress, sizeof(progress), "%u %% · %s", percent, L("B : annuler"));
             }
             fitText(progress, 274.0f, 0.29f, fitted, sizeof(fitted));
             drawText(fitted, 34, 216, 0.29f, kMuted);
@@ -3366,7 +3426,7 @@ void acceptConfirmation() {
     }
     if (releaseNotes) {
         if (queueAfterNotes) enqueueSelectedStoreGame(true);
-        else requestSelectedStoreDownload();
+        else requestSelectedStoreDownload(false, true);
         return;
     }
     gConfirmReinstallOlderVersion = false;
@@ -3614,6 +3674,14 @@ void handleInput() {
             else gConfirmUninstall = true;
         }
     } else if (gCurrentPage == kPageUpdates) {
+        if ((down & KEY_B) && cancelGamePackageDownload()) {
+            // Annuler vide aussi la file, sinon le paquet suivant demarrerait aussitot.
+            std::memset(gDownloadQueue, 0, sizeof(gDownloadQueue));
+            gDownloadQueueCount = 0;
+            gQueuedPackageActive = false;
+            gQueueIsUpdateAll = false;
+            return;
+        }
         if (down & KEY_A) {
             if (hubUpdateAvailable()) requestHubUpdate();
             else if (firstGameUpdate(nullptr, nullptr)) requestAllGameUpdates();
@@ -3747,7 +3815,9 @@ void updateAnimation() {
         u64 downloaded = 0;
         u64 total = 0;
         getGamePackageProgress(&downloaded, &total);
-        const float targetProgress = total > 0 ? static_cast<float>(downloaded) / static_cast<float>(total) : 0.0f;
+        const u64 boundedDownloaded = total && downloaded > total ? total : downloaded;
+        const float targetProgress = total > 0
+            ? static_cast<float>(boundedDownloaded) / static_cast<float>(total) : 0.0f;
         gProgressAnim += (targetProgress - gProgressAnim) * 0.25f;
         const u64 now = osGetTime();
         if (!gProgressSampleReady) {
@@ -3892,9 +3962,6 @@ int main() {
     if (gHomeBlocked) aptSetHomeAllowed(true);
     shutdownGraphics();
     if (gRomfsReady) romfsExit();
-    if (gRelaunchTitleId != 0) {
-        APT_PrepareToDoApplicationJump(0, gRelaunchTitleId, MEDIATYPE_SD);
-        APT_DoApplicationJump(nullptr, 0, nullptr);
-    }
+    if (gRelaunchTitleId != 0) aptSetChainloader(gRelaunchTitleId, MEDIATYPE_SD);
     return 0;
 }

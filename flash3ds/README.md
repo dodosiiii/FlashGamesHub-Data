@@ -40,6 +40,12 @@ move with the D-pad and press A to click. The virtual keyboard opens after
 selecting the name field.
 `make test` also runs queued-message checks for all three Windows cursor modes
 and headless one-frame input playback against the five checked-in game profiles.
+The 3DSX build stages a runtime-only RomFS: it packages generated T3X textures
+and BCFNT fonts, while leaving source PNG/JPG and TTF/OTF files out of the
+launchable artifact. F3DT version 18 also omits flattened root-frame
+rectangles when the interactive v14 sprite tree is present, avoiding a second
+copy of visuals already used by the runtime. The 3DS backend adjusts texture
+and text-cache limits for Old and New 3DS models.
 The converter tests include a minimal-valid-operand acceptance subtest for each
 of the 101 supported AVM1 opcodes and malformed-operand cases for all 19 long
 actions; independent runtime and deeper operand-edge coverage remains incomplete.

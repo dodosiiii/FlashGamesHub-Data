@@ -15,7 +15,11 @@ $DecodedSignature = Join-Path $TemporaryDirectory 'signature.bin'
 $TamperedManifest = Join-Path $TemporaryDirectory 'tampered.json'
 
 try {
-    foreach ($Manifest in @('catalog.json', 'hub.json', 'data\catalog.json', 'data\hub.json')) {
+    foreach ($Manifest in @(
+        'catalog.json', 'hub.json',
+        'data\catalog.json', 'data\hub.json',
+        'romfs\catalog.json', 'romfs\hub.json'
+    )) {
         $ManifestPath = Join-Path $Root $Manifest
         $SignaturePath = "$ManifestPath.sig"
         & $OpenSsl base64 -d -A -in $SignaturePath -out $DecodedSignature

@@ -30,7 +30,7 @@ else:
 
 
 MAGIC = b"F3DT"
-FORMAT_VERSION = 17
+FORMAT_VERSION = 18
 MAX_OBJECTS_PER_FRAME = 4096
 MAX_ACTION_SCRIPTS_PER_FRAME = 4096
 MAX_ACTION_SCRIPT_BYTES = 16 * 1024 * 1024
@@ -6503,6 +6503,12 @@ def encode_timeline(movie: dict) -> bytes:
         or len(clip_contexts) > 0xFFFF
     ):
         raise SWFError("métadonnées de frames incohérentes avec la timeline")
+    v14 = movie.get("v14_data") or {}
+    v14_sprite_defs = v14.get("sprite_defs", [])
+    has_v14_root_tree = any(
+        sprite.get("character_id") == 0 and sprite.get("frames")
+        for sprite in v14_sprite_defs
+    )
     output = bytearray(struct.pack(
         "<4sHHHHHI",
         MAGIC,
@@ -6687,23 +6693,23 @@ def encode_timeline(movie: dict) -> bytes:
             not 0 <= context_id < len(clip_contexts) for context_id in frame_rect_contexts
         ):
             raise SWFError("contexte de rectangle invalide")
-        output.extend(struct.pack("<H", len(frame)))
-        for (depth, x, y, object_width, object_height, color, bitmap_id, bitmap_format), context_id in zip(
-            frame, frame_rect_contexts
-        ):
+        for depth, x, y, object_width, object_height, color, bitmap_id, bitmap_format in frame:
             if (not 0 <= bitmap_id <= 0xFFFF or bitmap_id and bitmap_format not in (0, 1) or
                 not bitmap_id and bitmap_format != 0):
                 raise SWFError("référence de bitmap hors limites")
-            output.extend(struct.pack(
-                "<HiiiiIHBBH", depth, x, y, object_width, object_height,
-                color, context_id, int(bitmap_id != 0), bitmap_format, bitmap_id
-            ))
+        output.extend(struct.pack("<H", 0 if has_v14_root_tree else len(frame)))
+        if not has_v14_root_tree:
+            for (depth, x, y, object_width, object_height, color, bitmap_id, bitmap_format), context_id in zip(
+                frame, frame_rect_contexts
+            ):
+                output.extend(struct.pack(
+                    "<HiiiiIHBBH", depth, x, y, object_width, object_height,
+                    color, context_id, int(bitmap_id != 0), bitmap_format, bitmap_id
+                ))
     # F3DT v14+ extended section: graphics, edit_texts, buttons, full sprite_defs
-    v14 = movie.get("v14_data") or {}
     v14_graphics = v14.get("graphics", {})
     v14_edit_texts = v14.get("edit_texts", {})
     v14_buttons = v14.get("buttons", {})
-    v14_sprite_defs = v14.get("sprite_defs", [])
 
     output.extend(struct.pack("<I", len(v14_graphics)))
     for cid, (x_min, x_max, y_min, y_max, solid_color, is_bmp, bmp_fmt, bmp_id) in sorted(v14_graphics.items()):

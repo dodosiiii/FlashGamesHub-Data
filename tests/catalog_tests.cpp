@@ -3,7 +3,10 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <string>
 
@@ -161,6 +164,48 @@ void testInstalledListSerialization() {
           "invalid installed game ID is rejected");
 }
 
+void testInstalledListRecovery() {
+    const std::filesystem::path directory = "installed-games-test-data/FlashGamesHub";
+    std::error_code error;
+    std::filesystem::remove_all("installed-games-test-data", error);
+    std::filesystem::create_directories(directory);
+    {
+        std::ofstream primary(directory / "installed.json");
+        primary << "{broken";
+    }
+
+    InstalledGameList games{};
+    check(loadInstalledGamesFromSd(&games) && games.count == 0,
+          "corrupt installed list without a backup recovers as empty");
+    {
+        std::ifstream repaired(directory / "installed.json");
+        const std::string repairedJson((std::istreambuf_iterator<char>(repaired)),
+                                       std::istreambuf_iterator<char>());
+        check(parseInstalledGamesJson(repairedJson.c_str(), repairedJson.size(), &games) && games.count == 0,
+              "corrupt installed list is replaced by a valid empty registry");
+    }
+
+    std::filesystem::remove_all("installed-games-test-data", error);
+    std::filesystem::create_directories(directory);
+    {
+        std::ofstream primary(directory / "installed.json");
+        primary << "{broken";
+        std::ofstream backup(directory / "installed.json.bak");
+        backup << "{\"schema_version\":3,\"games\":[{\"id\":\"sample\",\"version\":\"1.0.0\","
+                  "\"size_bytes\":10}]}";
+    }
+    {
+        std::ifstream backup(directory / "installed.json.bak");
+        const std::string backupJson((std::istreambuf_iterator<char>(backup)), std::istreambuf_iterator<char>());
+        check(parseInstalledGamesJson(backupJson.c_str(), backupJson.size(), &games) && games.count == 1,
+              "installed-list backup fixture is valid");
+    }
+    check(loadInstalledGamesFromSd(&games) && games.count == 1 &&
+          std::strcmp(games.games[0].id, "sample") == 0,
+          "valid installed-list backup replaces corrupt primary");
+    std::filesystem::remove_all("installed-games-test-data", error);
+}
+
 void testMalformedInputFuzzSmoke() {
     unsigned state = 0xC0FFEEu;
     for (unsigned sample = 0; sample < 256; ++sample) {
@@ -188,6 +233,7 @@ int main() {
     testHubReleaseUrlAccepted();
     testInstalledSchemaMigration();
     testInstalledListSerialization();
+    testInstalledListRecovery();
     testMalformedInputFuzzSmoke();
     if (gFailures) return EXIT_FAILURE;
     std::cout << "All catalog tests passed.\n";

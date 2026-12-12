@@ -29,6 +29,7 @@ if (Test-Path -LiteralPath $CompilerRuntime) {
 $env:PATH = "$CompilerDirectory;$MsysRuntime;$env:PATH"
 try {
     $CompileOutput = & $Compiler -std=c++17 "-I$PSScriptRoot\stubs" "-I$Root\include" `
+        -DFLASHGAMESHUB_TEST_PATHS `
         "$Root\source\catalog.cpp" "$Root\source\installed_games.cpp" `
         "$PSScriptRoot\catalog_tests.cpp" -o $Output 2>&1
     $CompileExitCode = $LASTEXITCODE
@@ -36,8 +37,20 @@ try {
     if ($CompileExitCode -ne 0) { throw 'Compilation of catalog tests failed.' }
     & $Output
     if ($LASTEXITCODE -ne 0) { throw 'Catalog tests failed.' }
+    $CompileOutput = & $Compiler -std=c++17 -DFLASHGAMESHUB_TEST_PATHS `
+        "-I$Root\include" "$Root\source\save_manager.cpp" `
+        "$PSScriptRoot\save_manager_tests.cpp" -o $Output 2>&1
+    $CompileExitCode = $LASTEXITCODE
+    if ($CompileOutput) { $CompileOutput | Write-Output }
+    if ($CompileExitCode -ne 0) { throw 'Compilation of save manager tests failed.' }
+    & $Output
+    if ($LASTEXITCODE -ne 0) { throw 'Save manager tests failed.' }
     & (Join-Path $PSScriptRoot 'verify_manifest_signatures.ps1')
 }
 finally {
     if (Test-Path -LiteralPath $Output) { Remove-Item -LiteralPath $Output -Force }
+    foreach ($TestDirectory in @('installed-games-test-data', 'save-manager-test-data')) {
+        $TestPath = Join-Path $Root $TestDirectory
+        if (Test-Path -LiteralPath $TestPath) { Remove-Item -LiteralPath $TestPath -Recurse -Force }
+    }
 }

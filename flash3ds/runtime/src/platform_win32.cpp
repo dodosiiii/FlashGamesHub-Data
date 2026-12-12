@@ -882,7 +882,9 @@ bool f3d_platform_is_paused(void)
     return false;
 }
 
-void f3d_platform_set_runtime_timings(uint32_t, uint32_t)
+void f3d_platform_set_runtime_timings(
+    uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+    uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)
 {
 }
 

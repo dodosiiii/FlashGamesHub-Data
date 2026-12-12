@@ -115,6 +115,16 @@ bool g_zoom_close_b_suppressed = false;
 size_t g_pause_selection = 0;
 uint32_t g_action_time_ms = 0;
 uint32_t g_render_time_ms = 0;
+uint32_t g_action_instruction_count = 0;
+uint32_t g_action_script_call_count = 0;
+uint32_t g_action_vm_time_ms = 0;
+uint32_t g_action_input_time_ms = 0;
+uint32_t g_action_update_time_ms = 0;
+uint32_t g_action_max_script_instructions = 0;
+uint32_t g_action_max_script_context = 0;
+uint32_t g_action_max_script_frame = 0;
+uint32_t g_action_movieclip_count = 0;
+uint32_t g_action_active_clip_count = 0;
 uint8_t g_last_key_code = 0;
 uint32_t g_frame_clip_count = 0;
 // DIAG temporaire : compteurs de dessin de la frame courante.
@@ -1055,39 +1065,59 @@ void draw_hud_screen(void)
         char line[96];
         snprintf(line, sizeof(line), "FPS %lu  FRAME %lu MS",
                  (unsigned long)g_current_fps, (unsigned long)g_frame_duration_ms);
-        draw_bitmap_text(line, 8.0f, 30.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 28.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "AS %lu MS  RENDER %lu MS",
                  (unsigned long)g_action_time_ms,
                  (unsigned long)g_render_time_ms);
-        draw_bitmap_text(line, 8.0f, 49.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 41.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "OPS %lu  CALLS %lu",
+                 (unsigned long)g_action_instruction_count,
+                 (unsigned long)g_action_script_call_count);
+        draw_bitmap_text(line, 8.0f, 54.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "MAX %lu  CLIP %lu FRAME %lu",
+                 (unsigned long)g_action_max_script_instructions,
+                 (unsigned long)g_action_max_script_context,
+                 (unsigned long)g_action_max_script_frame);
+        draw_bitmap_text(line, 8.0f, 67.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "VM %lu MS  INPUT %lu MS",
+                 (unsigned long)g_action_vm_time_ms,
+                 (unsigned long)g_action_input_time_ms);
+        draw_bitmap_text(line, 8.0f, 80.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "UPDATE %lu MS",
+                 (unsigned long)g_action_update_time_ms);
+        draw_bitmap_text(line, 8.0f, 93.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "CLIPS %lu  ACTIVE %lu",
+                 (unsigned long)g_action_movieclip_count,
+                 (unsigned long)g_action_active_clip_count);
+        draw_bitmap_text(line, 8.0f, 106.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "LINEAR FREE %lu KB",
                  (unsigned long)(linearSpaceFree() / 1024));
-        draw_bitmap_text(line, 8.0f, 68.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 119.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "HEAP USED %lu KB FREE %lu KB",
                  (unsigned long)(heap.uordblks / 1024),
                  (unsigned long)(heap.fordblks / 1024));
-        draw_bitmap_text(line, 8.0f, 87.0f, C2D_Color32(235, 239, 248, 255));
-        snprintf(line, sizeof(line), "GAME %s", g_config.game_id);
-        draw_bitmap_text(line, 8.0f, 106.0f, C2D_Color32(235, 239, 248, 255));
-        snprintf(line, sizeof(line), "CURSOR %s  MODEL %s",
+        draw_bitmap_text(line, 8.0f, 132.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "GAME %s  MODEL %s",
+                 g_config.game_id, g_is_new_3ds ? "NEW3DS" : "3DS");
+        draw_bitmap_text(line, 8.0f, 145.0f, C2D_Color32(235, 239, 248, 255));
+        snprintf(line, sizeof(line), "CURSOR %s",
                  g_config.cursor_mode == F3D_CURSOR_TOUCH ? "TOUCH" :
-                 g_config.cursor_mode == F3D_CURSOR_STICK ? "STICK" : "DPAD",
-                 g_is_new_3ds ? "NEW3DS" : "3DS");
-        draw_bitmap_text(line, 8.0f, 125.0f, C2D_Color32(235, 239, 248, 255));
+                 g_config.cursor_mode == F3D_CURSOR_STICK ? "STICK" : "DPAD");
+        draw_bitmap_text(line, 8.0f, 158.0f, C2D_Color32(235, 239, 248, 255));
         size_t learned_count = 0;
         for (unsigned code = 1; code < 256; ++code)
             if (g_learned_keys[code]) ++learned_count;
         snprintf(line, sizeof(line), "LEARNED %lu  VIRTUAL %lu",
                  (unsigned long)learned_count,
                  (unsigned long)g_virtual_key_count);
-        draw_bitmap_text(line, 8.0f, 144.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 171.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "STAGE %dx%d  SCALE %.3f",
                  g_stage_width, g_stage_height, g_view_scale);
-        draw_bitmap_text(line, 8.0f, 163.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 184.0f, C2D_Color32(235, 239, 248, 255));
         snprintf(line, sizeof(line), "LAST KEY %s  CLIP SETS %lu",
                  flash_key_name(g_last_key_code),
                  (unsigned long)g_frame_clip_count);
-        draw_bitmap_text(line, 8.0f, 182.0f, C2D_Color32(235, 239, 248, 255));
+        draw_bitmap_text(line, 8.0f, 197.0f, C2D_Color32(235, 239, 248, 255));
         size_t active_audio_voices = 0;
         for (const AudioVoice &voice : g_audio_voices)
             if (voice.pcm) ++active_audio_voices;
@@ -1095,10 +1125,10 @@ void draw_hud_screen(void)
                  g_audio_ready ? "ON" : "OFF",
                  (unsigned long)active_audio_voices,
                  (unsigned long)g_hud_draw_failures_last);
-        draw_bitmap_text(line, 8.0f, 201.0f,
+        draw_bitmap_text(line, 8.0f, 210.0f,
                          C2D_Color32(235, 239, 248, 255));
         draw_bitmap_text("L+R+START PAUSE  TOUCH HEADER CONTROLS",
-                         8.0f, 220.0f, C2D_Color32(255, 226, 130, 255));
+                         8.0f, 223.0f, C2D_Color32(255, 226, 130, 255));
         return;
     }
 
@@ -1539,10 +1569,25 @@ bool f3d_platform_is_paused(void)
     return g_pause_open || g_remap_open;
 }
 
-void f3d_platform_set_runtime_timings(uint32_t action_ms, uint32_t render_ms)
+void f3d_platform_set_runtime_timings(
+    uint32_t action_ms, uint32_t render_ms, uint32_t instruction_count,
+    uint32_t script_call_count, uint32_t max_script_instructions,
+    uint32_t max_script_context, uint32_t max_script_frame,
+    uint32_t vm_time_ms, uint32_t input_time_ms, uint32_t update_time_ms,
+    uint32_t movieclip_count, uint32_t active_clip_count)
 {
     g_action_time_ms = action_ms;
     g_render_time_ms = render_ms;
+    g_action_instruction_count = instruction_count;
+    g_action_script_call_count = script_call_count;
+    g_action_vm_time_ms = vm_time_ms;
+    g_action_input_time_ms = input_time_ms;
+    g_action_update_time_ms = update_time_ms;
+    g_action_max_script_instructions = max_script_instructions;
+    g_action_max_script_context = max_script_context;
+    g_action_max_script_frame = max_script_frame;
+    g_action_movieclip_count = movieclip_count;
+    g_action_active_clip_count = active_clip_count;
 }
 
 void f3d_platform_learn_key(uint8_t code)

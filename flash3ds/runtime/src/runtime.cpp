@@ -34,6 +34,7 @@ const size_t kMaxAVM1CapturedVariables = 1024;
 const size_t kMaxAVM1Objects = 16384;
 const size_t kMaxAVM1ObjectProperties = 65536;
 const size_t kMaxAVM1ObjectBytes = 8 * 1024 * 1024;
+const size_t kMaxAVM1DecodedActionCacheBytes = 64 * 1024;
 const uint32_t kMaxAVM1ArrayLength = 4096;
 const size_t kMaxAVM1StringBytes = 4096;
 const uint32_t kMaxAVM1Instructions = 500000;
@@ -170,15 +171,36 @@ struct AVM1Variable {
     AVM1Value value;
 };
 
+struct AVM1ActionRecord {
+    uint8_t opcode;
+    size_t offset;
+    size_t payload_offset;
+    uint16_t payload_length;
+    size_t next_offset;
+};
+
+struct AVM1Program {
+    std::vector<uint8_t> bytecode;
+    std::vector<AVM1ActionRecord> decoded_actions;
+    size_t cache_bytes = 0;
+    bool decoded = false;
+};
+
+struct AVM1ScriptCacheEntry {
+    uint32_t hash = 0;
+    std::shared_ptr<AVM1Program> program;
+};
+
 struct AVM1Scope {
     std::vector<AVM1Variable> variables;
     bool captured = false;
 };
 
 struct AVM1Function {
+    uint32_t id = UINT32_MAX;
     std::string name;
     std::vector<std::string> parameters;
-    std::vector<uint8_t> bytecode;
+    std::shared_ptr<AVM1Program> program;
     std::vector<std::string> constants;
     uint8_t register_count = 0;
     uint16_t flags = 0;
@@ -268,14 +290,6 @@ struct AVM1Timer {
     std::vector<AVM1Value> arguments;
 };
 
-struct AVM1ActionRecord {
-    uint8_t opcode;
-    size_t offset;
-    size_t payload_offset;
-    uint16_t payload_length;
-    size_t next_offset;
-};
-
 struct RuntimeState {
     F3DConfig config;
     F3DGameHooks hooks;
@@ -289,6 +303,14 @@ struct RuntimeState {
     bool avm1_trace_active = false;
     size_t avm1_trace_offset = 0;
     uint8_t avm1_trace_opcode = 0;
+    uint32_t avm1_frame_instruction_count = 0;
+    uint32_t avm1_frame_script_call_count = 0;
+    uint32_t avm1_frame_vm_time_ms = 0;
+    uint32_t avm1_frame_input_time_ms = 0;
+    uint32_t avm1_frame_update_time_ms = 0;
+    uint32_t avm1_frame_max_script_instructions = 0;
+    uint32_t avm1_frame_max_script_context = 0;
+    uint32_t avm1_frame_max_script_frame = 0;
     uint32_t last_frame_time;
     float movie_frame_rate;
     uint8_t swf_version = 10;
@@ -298,6 +320,9 @@ struct RuntimeState {
     size_t avm1_live_object_count = 0;
     size_t avm1_execution_depth = 0;
     std::deque<AVM1Function> avm1_functions;
+    size_t avm1_decoded_action_cache_bytes = 0;
+    std::array<AVM1ScriptCacheEntry, 64> avm1_script_cache;
+    size_t avm1_script_cache_bytes = 0;
     uint32_t avm1_global_object_id = UINT32_MAX;
     std::vector<std::shared_ptr<AVM1Scope>> avm1_local_scopes;
     size_t avm1_closure_scope_references = 0;
@@ -306,6 +331,8 @@ struct RuntimeState {
     std::vector<AVM1Value> avm1_with_scopes;
     std::deque<AVM1MovieClip> avm1_movieclips;
     std::deque<uint32_t> free_clip_ids;
+    std::map<uint32_t, std::vector<uint32_t>> avm1_dynamic_clip_children;
+    size_t avm1_live_dynamic_clip_count = 0;
     uint32_t avm1_math_object_id = UINT32_MAX;
     AVM1Value current_this;
     int32_t drag_clip_id = -1;
@@ -1147,15 +1174,19 @@ bool avm1_push(std::vector<AVM1Value> *stack, const AVM1Value &value)
 
 AVM1Value avm1_find_child_clip(uint32_t parent_id, const std::string &name)
 {
-    for (size_t context_id = g_state.avm1_movieclips.size(); context_id > 1; --context_id) {
-        const size_t id = context_id - 1;
-        const AVM1MovieClip &child = g_state.avm1_movieclips[id];
-        if (!child.dynamic || child.removed || child.parent_id != parent_id || child.name != name)
-            continue;
-        AVM1Value value;
-        value.type = AVM1ValueType::MovieClip;
-        value.object_id = (uint32_t)id;
-        return value;
+    auto dynamic_children = g_state.avm1_dynamic_clip_children.find(parent_id);
+    if (dynamic_children != g_state.avm1_dynamic_clip_children.end()) {
+        for (auto it = dynamic_children->second.rbegin();
+             it != dynamic_children->second.rend(); ++it) {
+            if (*it >= g_state.avm1_movieclips.size()) continue;
+            const AVM1MovieClip &child = g_state.avm1_movieclips[*it];
+            if (!child.dynamic || child.removed || child.parent_id != parent_id ||
+                child.name != name) continue;
+            AVM1Value value;
+            value.type = AVM1ValueType::MovieClip;
+            value.object_id = *it;
+            return value;
+        }
     }
     if (!g_state.frames.empty() && g_state.current_frame < g_state.frames.size()) {
         const F3DFrame &frame = g_state.frames[g_state.current_frame];
@@ -1172,6 +1203,45 @@ AVM1Value avm1_find_child_clip(uint32_t parent_id, const std::string &name)
         }
     }
     return avm1_undefined();
+}
+
+void avm1_index_dynamic_clip(uint32_t clip_id)
+{
+    if (clip_id >= g_state.avm1_movieclips.size()) return;
+    const AVM1MovieClip &clip = g_state.avm1_movieclips[clip_id];
+    if (!clip.dynamic || clip.removed) return;
+    std::vector<uint32_t> &children =
+        g_state.avm1_dynamic_clip_children[clip.parent_id];
+    auto position = std::lower_bound(children.begin(), children.end(), clip_id);
+    if (position != children.end() && *position == clip_id) return;
+    children.insert(position, clip_id);
+    if (clip_id >= g_state.clip_contexts.size())
+        ++g_state.avm1_live_dynamic_clip_count;
+}
+
+void avm1_unindex_dynamic_clip(uint32_t clip_id)
+{
+    if (clip_id >= g_state.avm1_movieclips.size()) return;
+    const AVM1MovieClip &clip = g_state.avm1_movieclips[clip_id];
+    auto parent = g_state.avm1_dynamic_clip_children.find(clip.parent_id);
+    if (parent == g_state.avm1_dynamic_clip_children.end()) return;
+    std::vector<uint32_t> &children = parent->second;
+    auto child = std::lower_bound(children.begin(), children.end(), clip_id);
+    if (child == children.end() || *child != clip_id) return;
+    children.erase(child);
+    if (clip.dynamic && !clip.removed &&
+        clip_id >= g_state.clip_contexts.size() &&
+        g_state.avm1_live_dynamic_clip_count) {
+        --g_state.avm1_live_dynamic_clip_count;
+    }
+    if (children.empty()) g_state.avm1_dynamic_clip_children.erase(parent);
+}
+
+std::vector<uint32_t> avm1_dynamic_child_ids(uint32_t parent_id)
+{
+    auto children = g_state.avm1_dynamic_clip_children.find(parent_id);
+    return children == g_state.avm1_dynamic_clip_children.end()
+        ? std::vector<uint32_t>() : children->second;
 }
 
 AVM1Value avm1_native_global(const std::string &name);
@@ -1201,11 +1271,7 @@ std::string avm1_utf8_from_cp(uint32_t cp);
 
 size_t v14_active_dynamic_count()
 {
-    size_t count = 0;
-    for (size_t i = g_state.clip_contexts.size(); i < g_state.avm1_movieclips.size(); ++i) {
-        if (!g_state.avm1_movieclips[i].removed) ++count;
-    }
-    return count;
+    return g_state.avm1_live_dynamic_clip_count;
 }
 
 const F3DSpriteDef *v14_find_sprite(uint16_t cid)
@@ -1352,13 +1418,17 @@ uint32_t v14_alloc_clip(AVM1MovieClip &&clip)
         uint32_t id = g_state.free_clip_ids.front();
         g_state.free_clip_ids.pop_front();
         if (id > 0 && id < g_state.avm1_movieclips.size() && g_state.avm1_movieclips[id].removed) {
+            avm1_unindex_dynamic_clip(id);
             g_state.avm1_movieclips[id] = std::move(clip);
+            avm1_index_dynamic_clip(id);
             return id;
         }
     }
     if (g_state.avm1_movieclips.size() >= 65535) return UINT32_MAX;
     g_state.avm1_movieclips.push_back(std::move(clip));
-    return (uint32_t)(g_state.avm1_movieclips.size() - 1);
+    const uint32_t id = (uint32_t)(g_state.avm1_movieclips.size() - 1);
+    avm1_index_dynamic_clip(id);
+    return id;
 }
 
 void v14_remove_clip_recursive(uint32_t clip_id)
@@ -1370,6 +1440,7 @@ void v14_remove_clip_recursive(uint32_t clip_id)
     auto mark_removed = [&](uint32_t id) {
         AVM1MovieClip &c = g_state.avm1_movieclips[id];
         if (c.removed) return false;
+        avm1_unindex_dynamic_clip(id);
         c.removed = true;
         c.visible = false;
         if (id >= g_state.clip_contexts.size()) {
@@ -1380,6 +1451,16 @@ void v14_remove_clip_recursive(uint32_t clip_id)
     mark_removed(clip_id);
     for (size_t idx = 0; idx < work.size(); ++idx) {
         const uint32_t cur = work[idx];
+        auto indexed_children = g_state.avm1_dynamic_clip_children.find(cur);
+        if (indexed_children != g_state.avm1_dynamic_clip_children.end()) {
+            const std::vector<uint32_t> children = indexed_children->second;
+            for (uint32_t cid : children) {
+                if (cid > 0 && cid < g_state.avm1_movieclips.size() &&
+                    mark_removed(cid)) {
+                    work.push_back(cid);
+                }
+            }
+        }
         for (const auto &kv : g_state.avm1_movieclips[cur].timeline_children) {
             uint32_t cid = kv.second;
             if (cid > 0 && cid < g_state.avm1_movieclips.size() && mark_removed(cid)) {
@@ -1387,26 +1468,6 @@ void v14_remove_clip_recursive(uint32_t clip_id)
             }
         }
         g_state.avm1_movieclips[cur].timeline_children.clear();
-    }
-    // Also catch any dynamic children (attached/duplicated) whose parent_id was removed.
-    bool added = true;
-    while (added) {
-        added = false;
-        const size_t start = std::max<size_t>(1, g_state.clip_contexts.size());
-        for (size_t i = start; i < g_state.avm1_movieclips.size(); ++i) {
-            AVM1MovieClip &c = g_state.avm1_movieclips[i];
-            if (!c.removed && c.parent_id < g_state.avm1_movieclips.size() &&
-                g_state.avm1_movieclips[c.parent_id].removed) {
-                if (mark_removed((uint32_t)i)) {
-                    for (const auto &kv : c.timeline_children) {
-                        uint32_t cid = kv.second;
-                        if (cid > 0 && cid < g_state.avm1_movieclips.size()) mark_removed(cid);
-                    }
-                    c.timeline_children.clear();
-                    added = true;
-                }
-            }
-        }
     }
 }
 
@@ -1467,7 +1528,11 @@ void v14_sync_clip_frame(uint32_t clip_id, uint32_t frame_index, bool queue_acti
                 }
                 if (!pl.name.empty() && pl.name != child.last_timeline_name) {
                     child.last_timeline_name = pl.name;
-                    if (!child.name_override) child.name = pl.name;
+                    if (!child.name_override && child.name != pl.name) {
+                        avm1_unindex_dynamic_clip(child_id);
+                        child.name = pl.name;
+                        avm1_index_dynamic_clip(child_id);
+                    }
                 }
             }
             continue;
@@ -1657,7 +1722,10 @@ void v14_accumulate_bounds(
             }
         }
     }
-    for (size_t i = 1; i < g_state.avm1_movieclips.size(); ++i) {
+    const size_t first_child_id = clip.is_v14_node
+        ? std::max<size_t>(1, g_state.clip_contexts.size())
+        : 1;
+    for (size_t i = first_child_id; i < g_state.avm1_movieclips.size(); ++i) {
         const AVM1MovieClip &child = g_state.avm1_movieclips[i];
         if (!child.removed && child.parent_id == clip_id) {
             F3DMatrix2D cm = v14_compose_matrix(mat, v14_clip_local_matrix(child));
@@ -2303,10 +2371,16 @@ void avm1_collect_garbage(
     collector.function_marks.resize(g_state.avm1_functions.size(), 0);
     collector.clip_marks.resize(g_state.avm1_movieclips.size(), 0);
     if (function) {
-        for (size_t id = 0; id < g_state.avm1_functions.size(); ++id) {
-            if (&g_state.avm1_functions[id] == function) {
-                collector.mark_function((uint32_t)id);
-                break;
+        uint32_t function_id = function->id;
+        if (function_id < g_state.avm1_functions.size() &&
+            &g_state.avm1_functions[function_id] == function) {
+            collector.mark_function(function_id);
+        } else {
+            for (size_t id = 0; id < g_state.avm1_functions.size(); ++id) {
+                if (&g_state.avm1_functions[id] == function) {
+                    collector.mark_function((uint32_t)id);
+                    break;
+                }
             }
         }
     }
@@ -6130,15 +6204,12 @@ void avm1_unload_movie(const AVM1Value &target)
     if (target.type != AVM1ValueType::MovieClip ||
         target.object_id >= g_state.avm1_movieclips.size()) return;
     uint32_t tid = target.object_id;
-    std::vector<uint32_t> children;
-    for (size_t i = 1; i < g_state.avm1_movieclips.size(); ++i) {
-        if (!g_state.avm1_movieclips[i].removed &&
-            g_state.avm1_movieclips[i].parent_id == tid &&
-            g_state.avm1_movieclips[i].dynamic) {
-            children.push_back((uint32_t)i);
+    for (uint32_t child_id : avm1_dynamic_child_ids(tid)) {
+        if (child_id < g_state.avm1_movieclips.size() &&
+            !g_state.avm1_movieclips[child_id].removed) {
+            v14_remove_clip_recursive(child_id);
         }
     }
-    for (uint32_t cid : children) v14_remove_clip_recursive(cid);
     AVM1MovieClip &clip = g_state.avm1_movieclips[tid];
     for (uint16_t sound_id : clip.loaded_sound_ids) {
         f3d_platform_stop_sound(sound_id);
@@ -6487,6 +6558,7 @@ bool avm1_load_movie_into(const std::string &url, const AVM1Value &target)
         g_state.sound_asset_file_ids[entry.second] = entry.first;
     }
 
+    avm1_unindex_dynamic_clip(target.object_id);
     AVM1MovieClip &clip = g_state.avm1_movieclips[target.object_id];
     clip.character_id = character_id(0);
     clip.kind = 1;
@@ -6502,6 +6574,7 @@ bool avm1_load_movie_into(const std::string &url, const AVM1Value &target)
     clip.loaded_character_ids = std::move(imported_character_ids);
     clip.loaded_bitmap_ids = std::move(imported_bitmap_ids);
     clip.loaded_sound_ids = std::move(imported_sound_ids);
+    avm1_index_dynamic_clip(target.object_id);
     if (clip.is_v14_node) v14_sync_clip_frame(target.object_id, 0, true);
     avm1_call_member(target, "onLoad", {avm1_boolean(true)});
     return true;
@@ -6977,12 +7050,17 @@ AVM1Value avm1_duplicate_clip(uint32_t clip_id, const std::string &duplicate_nam
     const uint32_t source_id = clip.dynamic ? clip.source_context_id : clip_id;
     if (source_id >= g_state.clip_contexts.size()) return result;
     const int32_t depth = (int32_t)raw_depth;
-    for (AVM1MovieClip &sibling : g_state.avm1_movieclips) {
-        if (sibling.dynamic && !sibling.removed &&
-            sibling.parent_id == clip.parent_id &&
-            sibling.depth == depth) {
-            sibling.removed = true;
-            sibling.visible = false;
+    auto siblings = g_state.avm1_dynamic_clip_children.find(clip.parent_id);
+    if (siblings != g_state.avm1_dynamic_clip_children.end()) {
+        const std::vector<uint32_t> sibling_ids = siblings->second;
+        for (uint32_t sibling_id : sibling_ids) {
+            if (sibling_id >= g_state.avm1_movieclips.size()) continue;
+            AVM1MovieClip &sibling = g_state.avm1_movieclips[sibling_id];
+            if (!sibling.removed && sibling.depth == depth) {
+                avm1_unindex_dynamic_clip(sibling_id);
+                sibling.removed = true;
+                sibling.visible = false;
+            }
         }
     }
     AVM1MovieClip duplicate = g_state.avm1_movieclips[clip_id];
@@ -6999,6 +7077,7 @@ AVM1Value avm1_duplicate_clip(uint32_t clip_id, const std::string &duplicate_nam
     duplicate.initialize_event_fired = false;
     duplicate.frame_action_pending = true;
     g_state.avm1_movieclips.push_back(std::move(duplicate));
+    avm1_index_dynamic_clip((uint32_t)g_state.avm1_movieclips.size() - 1);
     result.type = AVM1ValueType::MovieClip;
     result.object_id = (uint32_t)g_state.avm1_movieclips.size() - 1;
     return result;
@@ -7113,6 +7192,15 @@ std::string avm1_utf16_extract(
     return result;
 }
 
+uint32_t avm1_bytecode_hash(const std::vector<uint8_t> &bytecode)
+{
+    uint32_t hash = 2166136261u;
+    for (uint8_t value : bytecode) {
+        hash = (hash ^ value) * 16777619u;
+    }
+    return hash;
+}
+
 int execute_avm1_action_script(
     const F3DFrame::ActionScript &script,
     const AVM1Function *function = NULL,
@@ -7123,6 +7211,15 @@ int execute_avm1_action_script(
     std::vector<AVM1Value> *shared_registers = NULL,
     const std::vector<std::string> *shared_constants = NULL)
 {
+    const std::shared_ptr<AVM1Program> function_program =
+        function ? function->program : std::shared_ptr<AVM1Program>();
+    if (function && !function_program) {
+        set_error("Programme AVM1 introuvable pour une fonction");
+        return -1;
+    }
+    const std::vector<uint8_t> &action_bytecode =
+        function_program ? function_program->bytecode :
+        (script.bytecode_ref ? *script.bytecode_ref : script.bytecode);
     if (g_state.avm1_execution_depth == 0 &&
         (g_state.avm1_live_object_count >= kMaxAVM1Objects * 3 / 4 ||
          g_state.avm1_object_property_count >= kMaxAVM1ObjectProperties * 3 / 4 ||
@@ -7155,11 +7252,33 @@ int execute_avm1_action_script(
         AVM1Value previous;
         ~ThisGuard() { g_state.current_this = previous; }
     } this_guard = {previous_this};
-    std::vector<AVM1ActionRecord> actions;
+    std::vector<AVM1ActionRecord> decoded_actions;
+    const std::vector<AVM1ActionRecord> *actions_ptr = NULL;
+    std::shared_ptr<AVM1Program> script_program;
+    uint32_t script_hash = 0;
+    size_t script_cache_slot = 0;
+    const bool cache_script = !function && !allow_missing_action_end &&
+        !action_bytecode.empty();
     size_t failure_offset = 0;
     uint8_t failure_opcode = 0;
-    if (!decode_avm1_action_script(
-            script.bytecode, &actions, function == NULL && !allow_missing_action_end,
+    if (function_program && function_program->decoded) {
+        actions_ptr = &function_program->decoded_actions;
+    } else if (cache_script) {
+        script_hash = avm1_bytecode_hash(action_bytecode);
+        script_cache_slot = script_hash % g_state.avm1_script_cache.size();
+        const AVM1ScriptCacheEntry &entry =
+            g_state.avm1_script_cache[script_cache_slot];
+        if (entry.program && entry.hash == script_hash &&
+            entry.program->bytecode.size() == action_bytecode.size() &&
+            std::equal(action_bytecode.begin(), action_bytecode.end(),
+                       entry.program->bytecode.begin())) {
+            script_program = entry.program;
+            actions_ptr = &script_program->decoded_actions;
+        }
+    }
+    if (!actions_ptr && !decode_avm1_action_script(
+            action_bytecode, &decoded_actions,
+            function == NULL && !allow_missing_action_end,
             &failure_offset, &failure_opcode)) {
         if (function && !function->name.empty()) {
             char error[256];
@@ -7175,7 +7294,55 @@ int execute_avm1_action_script(
             set_error(error);
         }
         return -1;
+    } else if (!actions_ptr) {
+        if (function_program) {
+            const size_t cache_bytes =
+                decoded_actions.capacity() * sizeof(AVM1ActionRecord);
+            if (g_state.avm1_decoded_action_cache_bytes <=
+                    kMaxAVM1DecodedActionCacheBytes &&
+                cache_bytes <= kMaxAVM1DecodedActionCacheBytes -
+                                   g_state.avm1_decoded_action_cache_bytes) {
+                function_program->decoded_actions = std::move(decoded_actions);
+                function_program->decoded = true;
+                g_state.avm1_decoded_action_cache_bytes += cache_bytes;
+                actions_ptr = &function_program->decoded_actions;
+            }
+        } else if (cache_script) {
+            AVM1ScriptCacheEntry &entry =
+                g_state.avm1_script_cache[script_cache_slot];
+            const bool can_replace = !entry.program || entry.program.use_count() == 1;
+            const size_t old_cache_bytes = can_replace && entry.program
+                ? entry.program->cache_bytes : 0;
+            const size_t cache_bytes_without_old =
+                g_state.avm1_script_cache_bytes - old_cache_bytes;
+            const size_t estimated_cache_bytes = action_bytecode.size() +
+                decoded_actions.capacity() * sizeof(AVM1ActionRecord);
+            if (can_replace &&
+                cache_bytes_without_old <= kMaxAVM1DecodedActionCacheBytes &&
+                estimated_cache_bytes <=
+                    kMaxAVM1DecodedActionCacheBytes - cache_bytes_without_old) {
+                auto program = std::make_shared<AVM1Program>();
+                program->bytecode = action_bytecode;
+                program->decoded_actions = std::move(decoded_actions);
+                program->decoded = true;
+                program->cache_bytes = program->bytecode.capacity() +
+                    program->decoded_actions.capacity() * sizeof(AVM1ActionRecord);
+                if (program->cache_bytes <=
+                    kMaxAVM1DecodedActionCacheBytes - cache_bytes_without_old) {
+                    entry.hash = script_hash;
+                    entry.program = program;
+                    g_state.avm1_script_cache_bytes =
+                        cache_bytes_without_old + program->cache_bytes;
+                    script_program = std::move(program);
+                    actions_ptr = &script_program->decoded_actions;
+                } else {
+                    decoded_actions = std::move(program->decoded_actions);
+                }
+            }
+        }
+        if (!actions_ptr) actions_ptr = &decoded_actions;
     }
+    const std::vector<AVM1ActionRecord> &actions = *actions_ptr;
 
     struct ScopeGuard {
         bool active;
@@ -7201,11 +7368,15 @@ int execute_avm1_action_script(
             set_error("Profondeur d'appels de fonctions AVM1 dépassée");
             return -1;
         }
-        uint32_t function_id = UINT32_MAX;
-        for (size_t index = 0; index < g_state.avm1_functions.size(); ++index) {
-            if (&g_state.avm1_functions[index] == function) {
-                function_id = (uint32_t)index;
-                break;
+        uint32_t function_id = function->id;
+        if (function_id >= g_state.avm1_functions.size() ||
+            &g_state.avm1_functions[function_id] != function) {
+            function_id = UINT32_MAX;
+            for (size_t index = 0; index < g_state.avm1_functions.size(); ++index) {
+                if (&g_state.avm1_functions[index] == function) {
+                    function_id = (uint32_t)index;
+                    break;
+                }
             }
         }
         if (function_id != UINT32_MAX) {
@@ -7344,6 +7515,46 @@ int execute_avm1_action_script(
     constants.reserve(16);
     size_t pc = 0;
     uint32_t instructions_executed = 0;
+    const uint32_t script_start_ms = f3d_platform_milliseconds();
+    uint32_t profile_context_id = script.context_id;
+    uint32_t profile_frame = (uint32_t)script.context_frame + 1;
+    if (g_state.current_this.type == AVM1ValueType::MovieClip) {
+        profile_context_id = g_state.current_this.object_id;
+        if (profile_context_id < g_state.avm1_movieclips.size()) {
+            profile_frame =
+                g_state.avm1_movieclips[profile_context_id].current_frame + 1;
+        }
+    }
+    struct InstructionStatsGuard {
+        uint32_t &instructions;
+        uint32_t context_id;
+        uint32_t frame;
+        uint32_t started_ms;
+        ~InstructionStatsGuard()
+        {
+            RuntimeState &state = g_state;
+            const uint32_t elapsed_ms =
+                f3d_platform_milliseconds() - started_ms;
+            if (elapsed_ms > UINT32_MAX - state.avm1_frame_vm_time_ms)
+                state.avm1_frame_vm_time_ms = UINT32_MAX;
+            else
+                state.avm1_frame_vm_time_ms += elapsed_ms;
+            if (instructions > UINT32_MAX - state.avm1_frame_instruction_count)
+                state.avm1_frame_instruction_count = UINT32_MAX;
+            else
+                state.avm1_frame_instruction_count += instructions;
+            if (state.avm1_frame_script_call_count < UINT32_MAX)
+                ++state.avm1_frame_script_call_count;
+            if (instructions > state.avm1_frame_max_script_instructions) {
+                state.avm1_frame_max_script_instructions = instructions;
+                state.avm1_frame_max_script_context = context_id;
+                state.avm1_frame_max_script_frame = frame;
+            }
+        }
+    } instruction_stats_guard = {
+        instructions_executed, profile_context_id, profile_frame,
+        script_start_ms
+    };
     while (pc < actions.size()) {
         if (++instructions_executed > kMaxAVM1Instructions) {
             set_error("Budget d'instructions AVM1 dépassé");
@@ -7352,7 +7563,7 @@ int execute_avm1_action_script(
         const AVM1ActionRecord &action = actions[pc++];
         g_state.avm1_trace_offset = action.offset;
         g_state.avm1_trace_opcode = action.opcode;
-        const uint8_t *bytecode = script.bytecode.data();
+        const uint8_t *bytecode = action_bytecode.data();
         const uint8_t *operands = bytecode + action.payload_offset;
         AVM1Value first;
         AVM1Value second;
@@ -7360,8 +7571,8 @@ int execute_avm1_action_script(
         case 0:
         {
             bool has_following_actions = false;
-            for (size_t tail = action.next_offset; tail < script.bytecode.size(); ++tail) {
-                if (script.bytecode[tail] != 0) { has_following_actions = true; break; }
+            for (size_t tail = action.next_offset; tail < action_bytecode.size(); ++tail) {
+                if (action_bytecode[tail] != 0) { has_following_actions = true; break; }
             }
             if (has_following_actions) break;
             if (return_value) *return_value = avm1_undefined();
@@ -7903,7 +8114,6 @@ int execute_avm1_action_script(
                 const AVM1Function &target = g_state.avm1_functions[callable.object_id];
                 F3DFrame::ActionScript function_script = {};
                 function_script.flags = 1;
-                function_script.bytecode = target.bytecode;
                 AVM1Value this_context = g_state.current_this;
                 if (execute_avm1_action_script(
                     function_script, &target, &args, &result, &this_context) != 0) {
@@ -8178,7 +8388,6 @@ int execute_avm1_action_script(
                         const AVM1Function &target = g_state.avm1_functions[constructor.object_id];
                         F3DFrame::ActionScript function_script = {};
                         function_script.flags = 1;
-                        function_script.bytecode = target.bytecode;
                         AVM1Value ignored;
                         if (execute_avm1_action_script(
                             function_script, &target, &args, &ignored, &created) != 0) return -1;
@@ -8253,10 +8462,12 @@ int execute_avm1_action_script(
             if (offset + 2 > end) { set_error("Corps de fonction AVM1 absent"); return -1; }
             uint16_t code_size = (uint16_t)(bytecode[offset] | ((uint16_t)bytecode[offset + 1] << 8));
             offset += 2;
-            if (offset != end || code_size > script.bytecode.size() - end) {
+            if (offset != end || code_size > action_bytecode.size() - end) {
                 set_error("Taille du corps de fonction AVM1 invalide"); return -1;
             }
-            definition.bytecode.assign(bytecode + end, bytecode + end + code_size);
+            definition.program = std::make_shared<AVM1Program>();
+            definition.program->bytecode.assign(
+                bytecode + end, bytecode + end + code_size);
             definition.constants = constants;
             definition.captured_scopes = g_state.avm1_local_scopes;
             size_t new_captured_variables = 0;
@@ -8297,23 +8508,35 @@ int execute_avm1_action_script(
             if (replacing_function) {
                 AVM1Function &old_function = g_state.avm1_functions[previous.object_id];
                 definition.prototype_id = old_function.prototype_id;
-                size_t remaining = g_state.avm1_function_bytes - old_function.bytecode.size();
-                if (definition.bytecode.size() > kMaxAVM1FunctionBytes - remaining) {
+                definition.id = previous.object_id;
+                const size_t old_bytecode_size = old_function.program
+                    ? old_function.program->bytecode.size() : 0;
+                size_t remaining = g_state.avm1_function_bytes - old_bytecode_size;
+                if (definition.program->bytecode.size() >
+                    kMaxAVM1FunctionBytes - remaining) {
                     set_error("Mémoire des fonctions AVM1 dépassée"); return -1;
                 }
                 retain_captured_scopes();
-                g_state.avm1_function_bytes = remaining + definition.bytecode.size();
+                g_state.avm1_function_bytes =
+                    remaining + definition.program->bytecode.size();
                 g_state.avm1_closure_scope_references =
                     g_state.avm1_closure_scope_references - previous_scope_references +
                     definition.captured_scopes.size();
+                if (old_function.program) {
+                    g_state.avm1_decoded_action_cache_bytes -=
+                        old_function.program->decoded_actions.capacity() *
+                        sizeof(AVM1ActionRecord);
+                }
                 old_function = std::move(definition);
                 function_value.object_id = previous.object_id;
             } else {
                 if (g_state.avm1_functions.size() >= kMaxAVM1Functions ||
-                    definition.bytecode.size() > kMaxAVM1FunctionBytes - g_state.avm1_function_bytes) {
+                    definition.program->bytecode.size() >
+                        kMaxAVM1FunctionBytes - g_state.avm1_function_bytes) {
                     set_error("Limite mémoire des fonctions AVM1 dépassée"); return -1;
                 }
-                g_state.avm1_function_bytes += definition.bytecode.size();
+                g_state.avm1_function_bytes += definition.program->bytecode.size();
+                definition.id = (uint32_t)g_state.avm1_functions.size();
                 AVM1Value prototype;
                 if (!avm1_create_object(false, &prototype)) return -1;
                 definition.prototype_id = prototype.object_id;
@@ -8548,7 +8771,6 @@ int execute_avm1_action_script(
                 const AVM1Function &target = g_state.avm1_functions[method_callable.object_id];
                 F3DFrame::ActionScript function_script = {};
                 function_script.flags = 1;
-                function_script.bytecode = target.bytecode;
                 if (execute_avm1_action_script(
                     function_script, &target, &call_args, &result, &call_this) != 0) {
                     return -1;
@@ -8865,11 +9087,12 @@ int execute_avm1_action_script(
                         g_state.avm1_movieclips.size() < 65535 &&
                         v14_active_dynamic_count() < kMaxDynamicClipInstances) {
                         const int32_t depth = (int32_t)raw_depth;
-                        for (size_t idx = 1; idx < g_state.avm1_movieclips.size(); ++idx) {
-                            AVM1MovieClip &sibling = g_state.avm1_movieclips[idx];
-                            if (sibling.dynamic && !sibling.removed &&
-                                sibling.parent_id == object.object_id && sibling.depth == depth) {
-                                v14_remove_clip_recursive((uint32_t)idx);
+                        for (uint32_t sibling_id :
+                             avm1_dynamic_child_ids(object.object_id)) {
+                            if (sibling_id < g_state.avm1_movieclips.size() &&
+                                !g_state.avm1_movieclips[sibling_id].removed &&
+                                g_state.avm1_movieclips[sibling_id].depth == depth) {
+                                v14_remove_clip_recursive(sibling_id);
                             }
                         }
                         AVM1MovieClip created;
@@ -8881,6 +9104,8 @@ int execute_avm1_action_script(
                         created.dynamic = true;
                         created.is_v14_node = g_state.has_v14_tree;
                         g_state.avm1_movieclips.push_back(std::move(created));
+                        avm1_index_dynamic_clip(
+                            (uint32_t)g_state.avm1_movieclips.size() - 1);
                         result.type = AVM1ValueType::MovieClip;
                         result.object_id = (uint32_t)g_state.avm1_movieclips.size() - 1;
                     }
@@ -8981,11 +9206,12 @@ int execute_avm1_action_script(
                         g_state.avm1_movieclips.size() < 65535 &&
                         v14_active_dynamic_count() < kMaxDynamicClipInstances) {
                         const int32_t depth = (int32_t)raw_depth;
-                        for (size_t idx = 1; idx < g_state.avm1_movieclips.size(); ++idx) {
-                            AVM1MovieClip &sibling = g_state.avm1_movieclips[idx];
-                            if (sibling.dynamic && !sibling.removed &&
-                                sibling.parent_id == object.object_id && sibling.depth == depth) {
-                                v14_remove_clip_recursive((uint32_t)idx);
+                        for (uint32_t sibling_id :
+                             avm1_dynamic_child_ids(object.object_id)) {
+                            if (sibling_id < g_state.avm1_movieclips.size() &&
+                                !g_state.avm1_movieclips[sibling_id].removed &&
+                                g_state.avm1_movieclips[sibling_id].depth == depth) {
+                                v14_remove_clip_recursive(sibling_id);
                             }
                         }
                         AVM1MovieClip tf;
@@ -9005,6 +9231,8 @@ int execute_avm1_action_script(
                         tf.text_props.width = std::max(0.0, avm1_to_number(args[4]));
                         tf.text_props.height = std::max(0.0, avm1_to_number(args[5]));
                         g_state.avm1_movieclips.push_back(std::move(tf));
+                        avm1_index_dynamic_clip(
+                            (uint32_t)g_state.avm1_movieclips.size() - 1);
                         result.type = AVM1ValueType::MovieClip;
                         result.object_id = (uint32_t)g_state.avm1_movieclips.size() - 1;
                     }
@@ -9168,10 +9396,13 @@ int execute_avm1_action_script(
                             ? clip.source_context_id : object.object_id;
                         if (source_id < g_state.clip_contexts.size()) {
                             const int32_t depth = (int32_t)raw_depth;
-                            for (AVM1MovieClip &sibling : g_state.avm1_movieclips) {
-                                if (sibling.dynamic && !sibling.removed &&
-                                    sibling.parent_id == clip.parent_id &&
-                                    sibling.depth == depth) {
+                            for (uint32_t sibling_id :
+                                 avm1_dynamic_child_ids(clip.parent_id)) {
+                                if (sibling_id >= g_state.avm1_movieclips.size()) continue;
+                                AVM1MovieClip &sibling =
+                                    g_state.avm1_movieclips[sibling_id];
+                                if (!sibling.removed && sibling.depth == depth) {
+                                    avm1_unindex_dynamic_clip(sibling_id);
                                     sibling.removed = true;
                                     sibling.visible = false;
                                 }
@@ -9192,6 +9423,8 @@ int execute_avm1_action_script(
                             duplicate.initialize_event_fired = false;
                             duplicate.frame_action_pending = true;
                             g_state.avm1_movieclips.push_back(std::move(duplicate));
+                            avm1_index_dynamic_clip(
+                                (uint32_t)g_state.avm1_movieclips.size() - 1);
                             result.type = AVM1ValueType::MovieClip;
                             result.object_id = (uint32_t)g_state.avm1_movieclips.size() - 1;
                             if (args.size() > 2 && args[2].type == AVM1ValueType::Object &&
@@ -9227,11 +9460,12 @@ int execute_avm1_action_script(
                         if ((v14_sym && !v14_sym->frames.empty()) ||
                             (symbol && !symbol->frames.empty())) {
                             const int32_t depth = (int32_t)raw_depth;
-                            for (size_t idx = 1; idx < g_state.avm1_movieclips.size(); ++idx) {
-                                AVM1MovieClip &sibling = g_state.avm1_movieclips[idx];
-                                if (sibling.dynamic && !sibling.removed &&
-                                    sibling.parent_id == object.object_id && sibling.depth == depth) {
-                                    v14_remove_clip_recursive((uint32_t)idx);
+                            for (uint32_t sibling_id :
+                                 avm1_dynamic_child_ids(object.object_id)) {
+                                if (sibling_id < g_state.avm1_movieclips.size() &&
+                                    !g_state.avm1_movieclips[sibling_id].removed &&
+                                    g_state.avm1_movieclips[sibling_id].depth == depth) {
+                                    v14_remove_clip_recursive(sibling_id);
                                 }
                             }
                             AVM1MovieClip attached;
@@ -9251,6 +9485,8 @@ int execute_avm1_action_script(
                             attached.standalone_symbol = v14_sym == NULL;
                             attached.frame_action_pending = true;
                             g_state.avm1_movieclips.push_back(std::move(attached));
+                            avm1_index_dynamic_clip(
+                                (uint32_t)g_state.avm1_movieclips.size() - 1);
                             result.type = AVM1ValueType::MovieClip;
                             result.object_id = (uint32_t)g_state.avm1_movieclips.size() - 1;
                             if (v14_sym) {
@@ -9786,7 +10022,7 @@ int execute_avm1_action_script(
                 instance_object.constructor_id = callable.object_id;
                 instance_object.prototype_id = target.prototype_id;
                 F3DFrame::ActionScript function_script = {};
-                function_script.flags = 1; function_script.bytecode = target.bytecode;
+                function_script.flags = 1;
                 if (execute_avm1_action_script(function_script, &target, &args, &result, &instance) != 0) return -1;
                 result = instance;
             }
@@ -9911,7 +10147,7 @@ int execute_avm1_action_script(
             }
             const size_t body_off = action.payload_offset + action.payload_length;
             if ((size_t)try_size + (size_t)catch_size + (size_t)finally_size >
-                script.bytecode.size() - body_off || g_state.try_depth >= 64) {
+                action_bytecode.size() - body_off || g_state.try_depth >= 64) {
                 set_error("Bloc Try AVM1 invalide ou trop profond");
                 return -1;
             }
@@ -9921,8 +10157,8 @@ int execute_avm1_action_script(
                 sub.flags = 1;
                 sub.context_id = script.context_id;
                 sub.context_frame = script.context_frame;
-                sub.bytecode.assign(script.bytecode.begin() + start,
-                                    script.bytecode.begin() + start + len);
+                sub.bytecode.assign(action_bytecode.begin() + start,
+                                    action_bytecode.begin() + start + len);
                 return execute_avm1_action_script(
                     sub, NULL, NULL, NULL, NULL, true, &registers, &constants);
             };
@@ -9976,7 +10212,7 @@ int execute_avm1_action_script(
             if (!avm1_pop(&stack, &first)) return -1;
             const uint16_t with_size = (uint16_t)(operands[0] | ((uint16_t)operands[1] << 8));
             const size_t body_offset = action.payload_offset + action.payload_length;
-            if (with_size > script.bytecode.size() - body_offset ||
+            if (with_size > action_bytecode.size() - body_offset ||
                 g_state.avm1_with_scopes.size() >= 64) {
                 set_error("Portée With AVM1 invalide ou trop profonde");
                 return -1;
@@ -9985,8 +10221,8 @@ int execute_avm1_action_script(
             nested.flags = 1;
             nested.context_id = script.context_id;
             nested.context_frame = script.context_frame;
-            nested.bytecode.assign(script.bytecode.begin() + body_offset,
-                script.bytecode.begin() + body_offset + with_size);
+            nested.bytecode.assign(action_bytecode.begin() + body_offset,
+                action_bytecode.begin() + body_offset + with_size);
             g_state.avm1_with_scopes.push_back(first);
             struct WithScopeGuard {
                 ~WithScopeGuard() { g_state.avm1_with_scopes.pop_back(); }
@@ -10274,11 +10510,11 @@ int execute_avm1_action_script(
                 ? (int32_t)raw_offset
                 : (int32_t)raw_offset - 0x10000;
             int64_t target = (int64_t)action.next_offset + branch_offset;
-            if (target < 0 || target > (int64_t)script.bytecode.size()) {
+            if (target < 0 || target > (int64_t)action_bytecode.size()) {
                 if (return_value) *return_value = avm1_undefined();
                 return 0;
             }
-            if (target == (int64_t)script.bytecode.size() && function) {
+            if (target == (int64_t)action_bytecode.size() && function) {
                 pc = actions.size();
                 break;
             }
@@ -10315,9 +10551,23 @@ bool avm1_call_value(const AVM1Value &callable, const AVM1Value &this_value,
     const AVM1Function &target = g_state.avm1_functions[callable.object_id];
     F3DFrame::ActionScript function_script = {};
     function_script.flags = 1;
-    function_script.bytecode = target.bytecode;
     AVM1Value this_copy = this_value;
     return execute_avm1_action_script(function_script, &target, &args, result, &this_copy) == 0;
+}
+
+template <typename Callback>
+int v14_for_each_clip_id(size_t end, Callback callback)
+{
+    if (end == 0) return 0;
+    int result = callback(0);
+    if (result != 0) return result;
+    const size_t first_dynamic_id = std::min(
+        end, std::max<size_t>(1, g_state.clip_contexts.size()));
+    for (size_t id = first_dynamic_id; id < end; ++id) {
+        result = callback(id);
+        if (result != 0) return result;
+    }
+    return 0;
 }
 
 int v14_process_pending_frame()
@@ -10332,9 +10582,9 @@ int v14_process_pending_frame()
 
     if (animation_tick) {
         const size_t advance_count = g_state.avm1_movieclips.size();
-        for (size_t id = 0; id < advance_count; ++id) {
+        if (v14_for_each_clip_id(advance_count, [&](size_t id) {
             AVM1MovieClip &clip = g_state.avm1_movieclips[id];
-            if (!clip.is_v14_node || clip.removed || clip.kind != 1) continue;
+            if (!clip.is_v14_node || clip.removed || clip.kind != 1) return 0;
             if (id == 0) {
                 if (clip.playing && !g_state.root_frame_held && !clip.frame_action_pending) {
                     clip.current_frame = g_state.current_frame;
@@ -10345,18 +10595,19 @@ int v14_process_pending_frame()
                 clip.current_frame = next_frame;
                 v14_sync_clip_frame((uint32_t)id, next_frame, true);
             }
-        }
+            return 0;
+        }) != 0) return -1;
     }
 
     for (int pass = 0; pass < 8; ++pass) {
         bool any_ran = false;
         const size_t clip_count = g_state.avm1_movieclips.size();
-        for (size_t id = 0; id < clip_count; ++id) {
-            if (id >= g_state.avm1_movieclips.size()) break;
+        const int pass_result = v14_for_each_clip_id(clip_count, [&](size_t id) {
+            if (id >= g_state.avm1_movieclips.size()) return 0;
             if (!g_state.avm1_movieclips[id].is_v14_node ||
                 g_state.avm1_movieclips[id].removed ||
                 g_state.avm1_movieclips[id].kind != 1) {
-                continue;
+                return 0;
             }
             const uint16_t char_id = g_state.avm1_movieclips[id].character_id;
             const F3DSpriteDef *sdef = v14_find_sprite(char_id);
@@ -10368,41 +10619,35 @@ int v14_process_pending_frame()
                 g_state.v14_init_done.find(char_id) == g_state.v14_init_done.end()) {
                 g_state.v14_init_done[char_id] = true;
                 any_ran = true;
-                const auto init_actions = sdef->init_actions;
-                for (const F3DSymbolAction &act : init_actions) {
+                for (const F3DSymbolAction &act : sdef->init_actions) {
                     if (!act.executable) continue;
                     F3DFrame::ActionScript script = {};
                     script.flags = 1;
                     script.context_id = (uint16_t)std::min<size_t>(id, 0xFFFF);
                     script.context_frame = (uint16_t)g_state.avm1_movieclips[id].current_frame;
-                    script.bytecode = act.bytecode;
+                    script.bytecode_ref = &act.bytecode;
                     if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
                         return -1;
                 }
             }
 
             if (id >= g_state.avm1_movieclips.size() || g_state.avm1_movieclips[id].removed)
-                continue;
+                return 0;
 
             auto fire_v14_clip_events = [&](uint32_t mask) -> int {
                 const auto &src_events = g_state.avm1_movieclips[id].dynamic_events;
                 if (src_events.empty()) return 0;
-                bool has_match = false;
+                std::vector<F3DClipContext::EventScript> events;
                 for (const F3DClipContext::EventScript &ev : src_events) {
-                    if (ev.executable && (ev.event_flags & mask)) {
-                        has_match = true;
-                        break;
-                    }
+                    if (ev.executable && (ev.event_flags & mask)) events.push_back(ev);
                 }
-                if (!has_match) return 0;
-                const auto events = src_events;
+                if (events.empty()) return 0;
                 for (const F3DClipContext::EventScript &ev : events) {
-                    if (!ev.executable || !(ev.event_flags & mask)) continue;
                     F3DFrame::ActionScript script = {};
                     script.flags = ev.executable;
                     script.context_id = (uint16_t)std::min<size_t>(id, 0xFFFF);
                     script.context_frame = (uint16_t)g_state.avm1_movieclips[id].current_frame;
-                    script.bytecode = ev.bytecode;
+                    script.bytecode_ref = &ev.bytecode;
                     if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
                         return -1;
                 }
@@ -10415,7 +10660,7 @@ int v14_process_pending_frame()
                 if (fire_v14_clip_events(0x00000200) != 0) return -1;
             }
             if (id >= g_state.avm1_movieclips.size() || g_state.avm1_movieclips[id].removed)
-                continue;
+                return 0;
 
             if (!g_state.avm1_movieclips[id].load_event_fired) {
                 g_state.avm1_movieclips[id].load_event_fired = true;
@@ -10423,7 +10668,7 @@ int v14_process_pending_frame()
                 if (fire_v14_clip_events(F3D_CLIP_EVENT_LOAD) != 0) return -1;
             }
             if (id >= g_state.avm1_movieclips.size() || g_state.avm1_movieclips[id].removed)
-                continue;
+                return 0;
 
             if (g_state.avm1_movieclips[id].frame_action_pending) {
                 g_state.avm1_movieclips[id].frame_action_pending = false;
@@ -10444,8 +10689,7 @@ int v14_process_pending_frame()
                         }
                     }
                     if (!sfr.action_scripts.empty()) {
-                        const auto acts = sfr.action_scripts;
-                        for (const F3DSymbolAction &act : acts) {
+                        for (const F3DSymbolAction &act : sfr.action_scripts) {
                             if (!act.executable) continue;
                             if (id >= g_state.avm1_movieclips.size() ||
                                 g_state.avm1_movieclips[id].removed) break;
@@ -10453,64 +10697,67 @@ int v14_process_pending_frame()
                             script.flags = 1;
                             script.context_id = (uint16_t)std::min<size_t>(id, 0xFFFF);
                             script.context_frame = (uint16_t)fidx;
-                            script.bytecode = act.bytecode;
+                            script.bytecode_ref = &act.bytecode;
                             if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
                                 return -1;
                         }
                     }
                 }
             }
-        }
+            return 0;
+        });
+        if (pass_result != 0) return pass_result;
         if (!any_ran) break;
     }
 
     if (animation_tick) {
         static const std::string kOnEnterFrame("onEnterFrame");
         const size_t clip_count = g_state.avm1_movieclips.size();
-        for (size_t id = 0; id < clip_count; ++id) {
-            if (id >= g_state.avm1_movieclips.size()) break;
-            if (!g_state.avm1_movieclips[id].is_v14_node ||
-                g_state.avm1_movieclips[id].removed ||
-                g_state.avm1_movieclips[id].kind != 1) {
-                continue;
-            }
-            AVM1Value context = {};
-            context.type = AVM1ValueType::MovieClip;
-            context.object_id = (uint32_t)id;
-            const auto &src_events = g_state.avm1_movieclips[id].dynamic_events;
-            if (!src_events.empty()) {
-                bool has_ef = false;
-                for (const F3DClipContext::EventScript &ev : src_events) {
-                    if (ev.executable && (ev.event_flags & F3D_CLIP_EVENT_ENTER_FRAME)) {
-                        has_ef = true;
-                        break;
+        const int enter_frame_result = v14_for_each_clip_id(
+            clip_count, [&](size_t id) {
+                if (id >= g_state.avm1_movieclips.size()) return 0;
+                if (!g_state.avm1_movieclips[id].is_v14_node ||
+                    g_state.avm1_movieclips[id].removed ||
+                    g_state.avm1_movieclips[id].kind != 1) {
+                    return 0;
+                }
+                AVM1Value context = {};
+                context.type = AVM1ValueType::MovieClip;
+                context.object_id = (uint32_t)id;
+                const auto &src_events = g_state.avm1_movieclips[id].dynamic_events;
+                if (!src_events.empty()) {
+                    std::vector<F3DClipContext::EventScript> events;
+                    for (const F3DClipContext::EventScript &ev : src_events) {
+                        if (ev.executable &&
+                            (ev.event_flags & F3D_CLIP_EVENT_ENTER_FRAME))
+                            events.push_back(ev);
+                    }
+                    if (!events.empty()) {
+                        for (const F3DClipContext::EventScript &ev : events) {
+                            F3DFrame::ActionScript script = {};
+                            script.flags = ev.executable;
+                            script.context_id = (uint16_t)std::min<size_t>(id, 0xFFFF);
+                            script.context_frame =
+                                (uint16_t)g_state.avm1_movieclips[id].current_frame;
+                            script.bytecode_ref = &ev.bytecode;
+                            if (execute_avm1_action_script(
+                                    script, NULL, NULL, NULL, &context) != 0) return -1;
+                        }
                     }
                 }
-                if (has_ef) {
-                    const auto events = src_events;
-                    for (const F3DClipContext::EventScript &ev : events) {
-                        if (!ev.executable || !(ev.event_flags & F3D_CLIP_EVENT_ENTER_FRAME)) continue;
-                        F3DFrame::ActionScript script = {};
-                        script.flags = ev.executable;
-                        script.context_id = (uint16_t)std::min<size_t>(id, 0xFFFF);
-                        script.context_frame = (uint16_t)g_state.avm1_movieclips[id].current_frame;
-                        script.bytecode = ev.bytecode;
-                        if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
-                            return -1;
+                if (id >= g_state.avm1_movieclips.size() ||
+                    g_state.avm1_movieclips[id].removed) return 0;
+                if (!g_state.avm1_movieclips[id].properties.empty()) {
+                    auto on_ef = g_state.avm1_movieclips[id].properties.find(kOnEnterFrame);
+                    if (on_ef != g_state.avm1_movieclips[id].properties.end() &&
+                        on_ef->second.type == AVM1ValueType::Function) {
+                        AVM1Value fn = on_ef->second;
+                        if (!avm1_call_value(fn, context, {}, NULL)) return -1;
                     }
                 }
-            }
-            if (id >= g_state.avm1_movieclips.size() || g_state.avm1_movieclips[id].removed)
-                continue;
-            if (!g_state.avm1_movieclips[id].properties.empty()) {
-                auto on_ef = g_state.avm1_movieclips[id].properties.find(kOnEnterFrame);
-                if (on_ef != g_state.avm1_movieclips[id].properties.end() &&
-                    on_ef->second.type == AVM1ValueType::Function) {
-                    AVM1Value fn = on_ef->second;
-                    if (!avm1_call_value(fn, context, {}, NULL)) return -1;
-                }
-            }
-        }
+                return 0;
+            });
+        if (enter_frame_result != 0) return enter_frame_result;
     }
 
     if (!g_state.avm1_movieclips.empty() && !g_state.frames.empty()) {
@@ -10542,6 +10789,7 @@ int process_pending_frame()
         AVM1MovieClip &clip = g_state.avm1_movieclips[active.context_id];
         if (run_root_frame_actions) {
             clip.removed = false;
+            avm1_index_dynamic_clip(active.context_id);
         }
         if (clip.playing && !clip.frame_action_pending && clip.total_frames &&
             (animation_tick || g_state.playing)) {
@@ -10582,20 +10830,19 @@ int process_pending_frame()
         context.object_id = (uint32_t)id;
         if (!g_state.avm1_movieclips[id].initialize_event_fired) {
             g_state.avm1_movieclips[id].initialize_event_fired = true;
-            const auto init_actions = symbol->init_actions;
-            for (const F3DSymbolAction &action : init_actions) {
+            for (const F3DSymbolAction &action : symbol->init_actions) {
                 if (!action.executable) continue;
                 F3DFrame::ActionScript script = {};
                 script.flags = 1;
                 script.context_id = context_id;
                 script.context_frame = (uint16_t)g_state.avm1_movieclips[id].current_frame;
-                script.bytecode = action.bytecode;
+                script.bytecode_ref = &action.bytecode;
                 if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
                     return -1;
             }
         }
         if (run_frame_actions) {
-            const std::vector<F3DSymbolAction> actions =
+            const std::vector<F3DSymbolAction> &actions =
                 symbol->frames[g_state.avm1_movieclips[id].current_frame %
                                symbol->frames.size()].action_scripts;
             for (const F3DSymbolAction &action : actions) {
@@ -10604,7 +10851,7 @@ int process_pending_frame()
                 script.flags = 1;
                 script.context_id = context_id;
                 script.context_frame = (uint16_t)g_state.avm1_movieclips[id].current_frame;
-                script.bytecode = action.bytecode;
+                script.bytecode_ref = &action.bytecode;
                 if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
                     return -1;
             }
@@ -10622,8 +10869,13 @@ int process_pending_frame()
                 if (source_script.context_id != clip.source_context_id ||
                     source_script.context_frame != clip.current_frame ||
                     !(source_script.flags & 0x01)) continue;
-                F3DFrame::ActionScript script = source_script;
+                F3DFrame::ActionScript script = {};
+                script.flags = source_script.flags;
                 script.context_id = (uint16_t)id;
+                script.context_frame = source_script.context_frame;
+                script.event_flags = source_script.event_flags;
+                script.key_code = source_script.key_code;
+                script.bytecode_ref = &source_script.bytecode;
                 scripts.push_back(std::move(script));
             }
         }
@@ -10639,11 +10891,15 @@ int process_pending_frame()
         if (context_id >= g_state.avm1_movieclips.size()) return 0;
         const uint16_t frame_index = static_cast<uint16_t>(
             g_state.avm1_movieclips[context_id].current_frame);
-        const auto events = context_id < g_state.clip_contexts.size()
+        const auto &src_events = context_id < g_state.clip_contexts.size()
             ? g_state.clip_contexts[context_id].event_scripts
             : g_state.avm1_movieclips[context_id].dynamic_events;
+        std::vector<F3DClipContext::EventScript> events;
+        for (const F3DClipContext::EventScript &event : src_events) {
+            if (event.executable && (event.event_flags & event_mask))
+                events.push_back(event);
+        }
         for (const F3DClipContext::EventScript &event : events) {
-            if (!event.executable || !(event.event_flags & event_mask)) continue;
             AVM1Value context = {};
             context.type = AVM1ValueType::MovieClip;
             context.object_id = context_id;
@@ -10651,7 +10907,7 @@ int process_pending_frame()
             script.flags = event.executable;
             script.context_id = context_id;
             script.context_frame = frame_index;
-            script.bytecode = event.bytecode;
+            script.bytecode_ref = &event.bytecode;
             if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0) return -1;
         }
         return 0;
@@ -10690,7 +10946,7 @@ int process_pending_frame()
             script.flags = event.executable;
             script.context_id = context_id;
             script.context_frame = static_cast<uint16_t>(clip.current_frame);
-            script.bytecode = event.bytecode;
+            script.bytecode_ref = &event.bytecode;
             if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0) return -1;
         }
     }
@@ -10698,13 +10954,19 @@ int process_pending_frame()
         if (id > 0xFFFF || !g_state.avm1_movieclips[id].dynamic ||
             g_state.avm1_movieclips[id].removed) continue;
         const uint16_t context_id = (uint16_t)id;
-        const auto events = g_state.avm1_movieclips[id].dynamic_events;
+        std::vector<F3DClipContext::EventScript> events;
+        for (const F3DClipContext::EventScript &event :
+             g_state.avm1_movieclips[id].dynamic_events) {
+            if (!event.executable ||
+                !(event.event_flags &
+                  (F3D_CLIP_EVENT_LOAD | F3D_CLIP_EVENT_ENTER_FRAME))) continue;
+            events.push_back(event);
+        }
         if (!g_state.avm1_movieclips[id].initialize_event_fired) {
             g_state.avm1_movieclips[id].initialize_event_fired = true;
             if (fire_clip_event(context_id, 0x00000200) != 0) return -1;
         }
         for (const F3DClipContext::EventScript &event : events) {
-            if (!event.executable) continue;
             bool fire = false;
             if ((event.event_flags & F3D_CLIP_EVENT_LOAD) &&
                 !g_state.avm1_movieclips[id].load_event_fired) {
@@ -10802,7 +11064,7 @@ int dispatch_clip_events(uint32_t event_mask, const std::vector<uint16_t> *only_
             script.flags = event.executable;
             script.context_id = context_id;
             script.context_frame = static_cast<uint16_t>(g_state.avm1_movieclips[context_id].current_frame);
-            script.bytecode = event.bytecode;
+            script.bytecode_ref = &event.bytecode;
             AVM1Value context = {};
             context.type = AVM1ValueType::MovieClip;
             context.object_id = context_id;
@@ -11082,7 +11344,7 @@ static int load_movie_impl(const char *path)
                  read_u16(file, &height) && read_u16(file, &fps_numerator) &&
                  read_u16(file, &fps_denominator) && read_u32(file, &frame_count);
     if (!valid || memcmp(header, "F3DT", 4) != 0 ||
-        (version < 1 || version > 17) ||
+        (version < 1 || version > 18) ||
         width == 0 || height == 0 || fps_numerator == 0 || fps_denominator == 0) {
         fclose(file);
         set_error("En-tête timeline.bin invalide ou non supporté");
@@ -11832,6 +12094,11 @@ static int load_movie_impl(const char *path)
     g_state.avm1_execution_depth = 0;
     g_state.avm1_global_object_id = UINT32_MAX;
     g_state.avm1_functions.clear();
+    g_state.avm1_decoded_action_cache_bytes = 0;
+    for (AVM1ScriptCacheEntry &entry : g_state.avm1_script_cache) {
+        entry = {};
+    }
+    g_state.avm1_script_cache_bytes = 0;
     g_state.avm1_closure_scope_references = 0;
     g_state.avm1_captured_variable_count = 0;
     g_state.compat_gaps.clear();
@@ -11867,6 +12134,8 @@ static int load_movie_impl(const char *path)
     g_state.avm1_call_stack.clear();
     g_state.avm1_movieclips.clear();
     g_state.free_clip_ids.clear();
+    g_state.avm1_dynamic_clip_children.clear();
+    g_state.avm1_live_dynamic_clip_count = 0;
     g_state.avm1_movieclips.resize(g_state.clip_contexts.size());
     for (size_t i = 0; i < g_state.clip_contexts.size(); ++i) {
         const F3DClipContext &context = g_state.clip_contexts[i];
@@ -11889,6 +12158,12 @@ static int load_movie_impl(const char *path)
     g_state.drag_hovered_v14_clips.clear();
     g_state.pressed_v14_clips.clear();
     g_state.has_v14_tree = !g_state.v14_sprites.empty();
+    if (g_state.has_v14_tree) {
+        // The v14 sprite tree replaces the flattened legacy frame visuals.
+        for (F3DFrame &frame : g_state.frames) {
+            std::vector<F3DRect>().swap(frame.rectangles);
+        }
+    }
     g_state.active_defining_clip_id = 0;
     g_state.current_this = avm1_root_clip_value();
     g_state.avm1_function_bytes = 0;
@@ -12215,6 +12490,8 @@ struct V14TreeSnapshot {
     std::vector<uint32_t> clips_paint_order;
     std::vector<uint32_t> focus_paint_order;
     std::vector<uint32_t> pointer_targets;
+    size_t legacy_context_count = 0;
+    bool initialized = false;
 };
 
 namespace {
@@ -12332,24 +12609,37 @@ bool v14_clip_is_focused(const AVM1MovieClip &clip)
 
 void v14_build_tree_snapshot(V14TreeSnapshot *snap)
 {
+    const size_t legacy_context_count = g_state.clip_contexts.size();
+    const bool reset_all_children =
+        !snap->initialized || snap->legacy_context_count != legacy_context_count;
     if (snap->children_of.size() != g_state.avm1_movieclips.size()) {
         snap->children_of.resize(g_state.avm1_movieclips.size());
     }
-    for (auto &kids : snap->children_of) {
-        kids.clear();
+    if (reset_all_children) {
+        for (auto &kids : snap->children_of) kids.clear();
+        snap->legacy_context_count = legacy_context_count;
+        snap->initialized = true;
+    } else {
+        if (!snap->children_of.empty()) snap->children_of[0].clear();
+        const size_t first_dynamic_id = std::max<size_t>(1, legacy_context_count);
+        for (size_t id = first_dynamic_id; id < snap->children_of.size(); ++id) {
+            snap->children_of[id].clear();
+        }
     }
     snap->buttons_paint_order.clear();
     snap->clips_paint_order.clear();
     snap->focus_paint_order.clear();
     snap->pointer_targets.clear();
-    for (size_t id = 1; id < g_state.avm1_movieclips.size(); ++id) {
+    const size_t first_dynamic_id = std::max<size_t>(1, legacy_context_count);
+    for (size_t id = first_dynamic_id; id < g_state.avm1_movieclips.size(); ++id) {
         const AVM1MovieClip &mc = g_state.avm1_movieclips[id];
         if (!mc.is_v14_node || mc.removed) continue;
         if (mc.parent_id < snap->children_of.size()) {
             snap->children_of[mc.parent_id].push_back((uint32_t)id);
         }
     }
-    for (auto &kids : snap->children_of) {
+    auto sort_children = [&](size_t id) {
+        auto &kids = snap->children_of[id];
         if (kids.size() > 1) {
             std::sort(kids.begin(), kids.end(), [](uint32_t a, uint32_t b) {
                 const int32_t da = g_state.avm1_movieclips[a].depth;
@@ -12357,6 +12647,10 @@ void v14_build_tree_snapshot(V14TreeSnapshot *snap)
                 return da != db ? da < db : a < b;
             });
         }
+    };
+    if (!snap->children_of.empty()) sort_children(0);
+    for (size_t id = first_dynamic_id; id < snap->children_of.size(); ++id) {
+        sort_children(id);
     }
     auto walk = [&](auto &self, uint32_t clip_id) -> void {
         if (clip_id >= g_state.avm1_movieclips.size()) return;
@@ -12490,8 +12784,7 @@ int v14_fire_button_actions(uint32_t btn_clip_id, uint32_t event_mask, uint8_t k
     AVM1Value context = {};
     context.type = AVM1ValueType::MovieClip;
     context.object_id = target_id;
-    const auto actions = bdef->actions;
-    for (const F3DClipContext::EventScript &ev : actions) {
+    for (const F3DClipContext::EventScript &ev : bdef->actions) {
         if (!ev.executable || !(ev.event_flags & event_mask)) continue;
         if ((ev.event_flags & F3D_CLIP_EVENT_KEY_PRESS) &&
             (!key_code || ev.key_code != key_code)) continue;
@@ -12500,7 +12793,7 @@ int v14_fire_button_actions(uint32_t btn_clip_id, uint32_t event_mask, uint8_t k
         script.context_id = (uint16_t)std::min<uint32_t>(target_id, 0xFFFF);
         script.context_frame =
             (uint16_t)g_state.avm1_movieclips[target_id].current_frame;
-        script.bytecode = ev.bytecode;
+        script.bytecode_ref = &ev.bytecode;
         if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
             return -1;
     }
@@ -12515,29 +12808,24 @@ int v14_fire_clips_event(const std::vector<uint32_t> &clips, uint32_t event_mask
             g_state.avm1_movieclips[clip_id].removed) continue;
         const auto &src_events = g_state.avm1_movieclips[clip_id].dynamic_events;
         if (src_events.empty()) continue;
-        bool has_match = false;
+        std::vector<F3DClipContext::EventScript> events;
         for (const F3DClipContext::EventScript &ev : src_events) {
             if (!ev.executable || !(ev.event_flags & event_mask)) continue;
             if ((ev.event_flags & F3D_CLIP_EVENT_KEY_PRESS) &&
                 (!key_code || ev.key_code != key_code)) continue;
-            has_match = true;
-            break;
+            events.push_back(ev);
         }
-        if (!has_match) continue;
-        const auto events = src_events;
+        if (events.empty()) continue;
         AVM1Value context = {};
         context.type = AVM1ValueType::MovieClip;
         context.object_id = clip_id;
         for (const F3DClipContext::EventScript &ev : events) {
-            if (!ev.executable || !(ev.event_flags & event_mask)) continue;
-            if ((ev.event_flags & F3D_CLIP_EVENT_KEY_PRESS) &&
-                (!key_code || ev.key_code != key_code)) continue;
             F3DFrame::ActionScript script = {};
             script.flags = ev.executable;
             script.context_id = (uint16_t)std::min<uint32_t>(clip_id, 0xFFFF);
             script.context_frame =
                 (uint16_t)g_state.avm1_movieclips[clip_id].current_frame;
-            script.bytecode = ev.bytecode;
+            script.bytecode_ref = &ev.bytecode;
             if (execute_avm1_action_script(script, NULL, NULL, NULL, &context) != 0)
                 return -1;
         }
@@ -13010,12 +13298,26 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
         if (!node.draw_state.quads.empty()) {
             v14_emit_draw_state(node.draw_state, world_m, world_cx);
         }
-        std::vector<uint32_t> mask_ids;
+        struct ClipMaskBounds {
+            uint32_t clip_id;
+            int32_t depth;
+            uint16_t clip_depth;
+            bool bounds_computed;
+            bool bounds_valid;
+            int32_t left;
+            int32_t top;
+            int32_t right;
+            int32_t bottom;
+        };
+        std::vector<ClipMaskBounds> masks;
         for (uint32_t sibling_id : children_of[clip_id]) {
             if (sibling_id >= g_state.avm1_movieclips.size()) continue;
             const AVM1MovieClip &sibling = g_state.avm1_movieclips[sibling_id];
             if (sibling.clip_depth > (uint16_t)std::max<int32_t>(0, sibling.depth)) {
-                mask_ids.push_back(sibling_id);
+                masks.push_back({
+                    sibling_id, sibling.depth, sibling.clip_depth,
+                    false, false, 0, 0, 0, 0,
+                });
             }
         }
         for (uint32_t child_id : children_of[clip_id]) {
@@ -13024,21 +13326,30 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
             bool child_clip_enabled = clip_enabled;
             int32_t child_x = clip_x, child_y = clip_y;
             int32_t child_w = clip_w, child_h = clip_h;
-            for (uint32_t mask_id : mask_ids) {
-                const AVM1MovieClip &mask = g_state.avm1_movieclips[mask_id];
+            for (ClipMaskBounds &mask : masks) {
                 if (mask.depth >= child.depth || child.depth > mask.clip_depth) continue;
-                double l = 0, t = 0, r = 0, b = 0;
-                if (!v14_compute_clip_bounds(mask_id, true, true, &l, &t, &r, &b)) continue;
-                int32_t ml = (int32_t)floor(l), mt = (int32_t)floor(t);
-                int32_t mr = (int32_t)ceil(r), mb = (int32_t)ceil(b);
+                if (!mask.bounds_computed) {
+                    mask.bounds_computed = true;
+                    double l = 0, t = 0, r = 0, b = 0;
+                    if (v14_compute_clip_bounds(mask.clip_id, true, true, &l, &t, &r, &b)) {
+                        mask.left = (int32_t)floor(l);
+                        mask.top = (int32_t)floor(t);
+                        mask.right = (int32_t)ceil(r);
+                        mask.bottom = (int32_t)ceil(b);
+                        mask.bounds_valid = true;
+                    }
+                }
+                if (!mask.bounds_valid) continue;
                 if (!child_clip_enabled) {
-                    child_x = ml; child_y = mt;
-                    child_w = mr - ml; child_h = mb - mt;
+                    child_x = mask.left; child_y = mask.top;
+                    child_w = mask.right - mask.left;
+                    child_h = mask.bottom - mask.top;
                     child_clip_enabled = true;
                 } else {
-                    int32_t right = std::min(child_x + child_w, mr);
-                    int32_t bottom = std::min(child_y + child_h, mb);
-                    child_x = std::max(child_x, ml); child_y = std::max(child_y, mt);
+                    int32_t right = std::min(child_x + child_w, mask.right);
+                    int32_t bottom = std::min(child_y + child_h, mask.bottom);
+                    child_x = std::max(child_x, mask.left);
+                    child_y = std::max(child_y, mask.top);
                     child_w = std::max<int32_t>(0, right - child_x);
                     child_h = std::max<int32_t>(0, bottom - child_y);
                 }
@@ -13099,12 +13410,21 @@ static int run_impl(void)
                     ? g_state.frames[g_state.current_frame].background_color
                     : 0x000000FFu;
             f3d_platform_begin_frame(background);
-            f3d_platform_set_runtime_timings(0, 0);
+            f3d_platform_set_runtime_timings(
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             f3d_platform_end_frame();
             f3d_platform_sleep(16);
             continue;
         }
         const uint32_t action_start = f3d_platform_milliseconds();
+        g_state.avm1_frame_instruction_count = 0;
+        g_state.avm1_frame_script_call_count = 0;
+        g_state.avm1_frame_vm_time_ms = 0;
+        g_state.avm1_frame_input_time_ms = 0;
+        g_state.avm1_frame_update_time_ms = 0;
+        g_state.avm1_frame_max_script_instructions = 0;
+        g_state.avm1_frame_max_script_context = 0;
+        g_state.avm1_frame_max_script_frame = 0;
         if (dispatch_input_listeners() != 0) {
             finish_run();
             g_state.initialized = false;
@@ -13203,6 +13523,8 @@ static int run_impl(void)
         if (g_state.input.pointer_pressed && g_state.hooks.on_click) {
             g_state.hooks.on_click(g_state.input.pointer_x, g_state.input.pointer_y);
         }
+        g_state.avm1_frame_input_time_ms =
+            f3d_platform_milliseconds() - action_start;
         if (process_pending_frame() != 0) {
             finish_run();
             g_state.initialized = false;
@@ -13269,6 +13591,9 @@ static int run_impl(void)
         const F3DFrame &frame = g_state.frames[g_state.current_frame];
         const uint32_t action_time =
             f3d_platform_milliseconds() - action_start;
+        g_state.avm1_frame_update_time_ms =
+            action_time > g_state.avm1_frame_input_time_ms
+                ? action_time - g_state.avm1_frame_input_time_ms : 0;
         f3d_platform_begin_frame(frame.background_color);
         const uint32_t render_start = f3d_platform_milliseconds();
         auto render_scene = [&]() {
@@ -13714,7 +14039,19 @@ static int run_impl(void)
         }
         const uint32_t render_time =
             f3d_platform_milliseconds() - render_start;
-        f3d_platform_set_runtime_timings(action_time, render_time);
+        f3d_platform_set_runtime_timings(
+            action_time, render_time, g_state.avm1_frame_instruction_count,
+            g_state.avm1_frame_script_call_count,
+            g_state.avm1_frame_max_script_instructions,
+            g_state.avm1_frame_max_script_context,
+            g_state.avm1_frame_max_script_frame,
+            g_state.avm1_frame_vm_time_ms,
+            g_state.avm1_frame_input_time_ms,
+            g_state.avm1_frame_update_time_ms,
+            static_cast<uint32_t>(std::min<size_t>(
+                g_state.avm1_movieclips.size(), UINT32_MAX)),
+            static_cast<uint32_t>(std::min<size_t>(
+                frame.active_contexts.size(), UINT32_MAX)));
         f3d_platform_end_frame();
         f3d_platform_sleep(1);
     }
