@@ -4,6 +4,6 @@
   "latest_version": "0.4.0",
   "minimum_supported_version": "0.4.0",
   "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/FlashGamesHub.cia",
-  "sha256": "C78874F0870F082D65C7DC8447327833FD49033C64E4A6FAF5F0907CDC471D9D",
+  "sha256": "56FCC6662E82D688BCE049AE8A641FAC2CF6F889D7D5C54B947E381A57106F26",
   "release_notes": "v0.4.0 improves package downloads, installs, and saved-game management."
 }
