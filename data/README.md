@@ -23,15 +23,19 @@ Les dossiers `covers/`, `screenshots/` et `releases/` accueillent les medias
 et fichiers publies. Une fiche de jeu n'est marquee `available` qu'apres
 validation de son fichier et de sa compatibilite.
 
-La fiche Age of War reste au statut `development`. Le workflow
+La fiche Age of War reste au statut `development`. Sa description précise que
+les tests sur console réelle restent à faire ; ses valeurs de compatibilité
+`supported` dans le catalogue doivent donc être remplacées par `unverified`
+avant de considérer cette compatibilité comme validée. Le workflow
 `.github/workflows/sync-age-of-war.yml` vérifie toutes les six heures la dernière
 release stable de `spidychoipro/Age-of-War-3DS` et synchronise ses paquets CIA
 et 3DSX, leurs tailles et leurs empreintes SHA-256 dans les deux catalogues.
 Les trois captures fournies pour Age of War sont incluses; le catalogue et le
 Hub prennent désormais en charge jusqu'à cinq captures par jeu.
 La fiche Super Smash Flash propose les builds `.3dsx` et `.cia` via Git LFS.
-Le catalogue publie leurs tailles et empreintes SHA-256; la compatibilité est
-déclarée testée sur 3DS/2DS et New 3DS/New 2DS.
+Le catalogue publie leurs tailles et empreintes SHA-256, mais sa compatibilité
+est encore déclarée `supported` malgré le crash `0xD86007F3` signalé. Il faut
+la passer à `unverified` jusqu'à correction et validation sur console réelle.
 
 ## Format du catalogue
 

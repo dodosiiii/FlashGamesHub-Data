@@ -6,11 +6,14 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <stdint.h>
 #include <stdio.h>
 #include <string>
 #include <utility>
 #include <vector>
+
+struct AVM1Program;
 
 enum {
     F3D_SOUND_EVENT_STOP = 1,         // StartSound avec SyncStop
@@ -45,6 +48,7 @@ struct F3DFrame {
         uint32_t event_flags;
         uint8_t key_code;
         std::vector<uint8_t> bytecode;
+        const std::vector<uint8_t> *bytecode_ref = nullptr;
     };
     std::vector<F3DRect> rectangles;
     struct SoundEvent {
@@ -307,7 +311,12 @@ void f3d_platform_shutdown(void);
 uint32_t f3d_platform_milliseconds(void);
 void f3d_platform_sleep(uint32_t milliseconds);
 bool f3d_platform_is_paused(void);
-void f3d_platform_set_runtime_timings(uint32_t action_ms, uint32_t render_ms);
+void f3d_platform_set_runtime_timings(
+    uint32_t action_ms, uint32_t render_ms, uint32_t instruction_count,
+    uint32_t script_call_count, uint32_t max_script_instructions,
+    uint32_t max_script_context, uint32_t max_script_frame,
+    uint32_t vm_time_ms, uint32_t input_time_ms, uint32_t update_time_ms,
+    uint32_t movieclip_count, uint32_t active_clip_count);
 void f3d_platform_poll(F3DPlatformInput *input);
 void f3d_platform_learn_key(uint8_t code);
 int f3d_platform_text_input(const char *initial, char *output, size_t capacity,

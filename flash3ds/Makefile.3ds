@@ -10,6 +10,7 @@ BUILD_REL := build/$(GAME)
 BUILD_DIR ?= $(ROOT)/$(BUILD_REL)
 OUTPUT ?= $(BUILD_DIR)/$(GAME)
 DEPSDIR ?= $(BUILD_DIR)
+ROMFS_DIR ?= $(GAME_DIR)/romfs
 TARGET := $(GAME)
 MAKE := make
 
@@ -38,8 +39,8 @@ VPATH := $(foreach source,$(SOURCES),$(dir $(source)))
 OFILES_SOURCES := $(notdir $(SOURCES:.cpp=.o))
 OFILES := $(OFILES_SOURCES)
 LD := $(CXX)
-_3DSXFLAGS += --smdh=$(OUTPUT).smdh --romfs=$(GAME_DIR)/romfs
-_3DSXDEPS := $(OUTPUT).smdh $(shell find $(GAME_DIR)/romfs -type f)
+_3DSXFLAGS += --smdh=$(OUTPUT).smdh --romfs=$(ROMFS_DIR)
+_3DSXDEPS := $(OUTPUT).smdh $(shell find $(ROMFS_DIR) -type f)
 TEX3DS ?= $(DEVKITPRO)/tools/bin/tex3ds
 TEX3DS_QUALITY ?= high
 BITMAP_PNGS := $(shell find $(GAME_DIR)/romfs -type f -name '*.png')
@@ -55,7 +56,7 @@ $(GAME_DIR)/romfs/%.t3x: $(GAME_DIR)/romfs/%.jpg $(ROOT)/Makefile.3ds
 
 ifneq ($(notdir $(CURDIR)),$(GAME))
 
-export DEVKITPRO DEVKITARM GAME ROOT BUILD_DIR OUTPUT DEPSDIR TARGET
+export DEVKITPRO DEVKITARM GAME ROOT BUILD_DIR OUTPUT DEPSDIR ROMFS_DIR TARGET
 export VPATH OFILES_SOURCES OFILES LD INCLUDE CFLAGS CXXFLAGS LDFLAGS LIBS LIBPATHS
 export APP_TITLE APP_DESCRIPTION APP_AUTHOR
 export _3DSXFLAGS _3DSXDEPS

@@ -258,7 +258,29 @@ foreach ($image in $images) {
     $textureFormatStamp, $textureFormatSignature, [Text.Encoding]::ASCII)
 Write-Host "Textures T3X pretes : $($images.Count) image(s)."
 
-# Force le reempaquetage pour que le .3dsx contienne les textures
+# Le runtime 3DS consomme les textures T3X et polices BCFNT, pas les sources.
+$stagedRomfs = Join-Path $buildDir 'romfs'
+if (Test-Path -LiteralPath $stagedRomfs) {
+    Remove-Item -LiteralPath $stagedRomfs -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $stagedRomfs | Out-Null
+$excludedExtensions = @('.png', '.jpg', '.ttf', '.otf')
+$stagedDirectories = [System.Collections.Generic.HashSet[string]]::new(
+    [System.StringComparer]::OrdinalIgnoreCase)
+foreach ($asset in Get-ChildItem -LiteralPath $romfs -Recurse -File) {
+    if ($excludedExtensions -contains $asset.Extension.ToLowerInvariant()) {
+        continue
+    }
+    $relativePath = $asset.FullName.Substring($romfsRoot.Length)
+    $stagedPath = Join-Path $stagedRomfs $relativePath
+    $stagedDirectory = Split-Path -Parent $stagedPath
+    if ($stagedDirectories.Add($stagedDirectory)) {
+        New-Item -ItemType Directory -Force -Path $stagedDirectory | Out-Null
+    }
+    Copy-Item -LiteralPath $asset.FullName -Destination $stagedPath -Force
+}
+
+# Force le reempaquetage pour inclure les ressources 3DS sans leurs sources.
 $output3dsx = Join-Path $buildDir "$Game.3dsx"
 if (Test-Path -LiteralPath $output3dsx) { Remove-Item -LiteralPath $output3dsx -Force }
 
@@ -267,8 +289,9 @@ $unixBuildDir = (& $cygpath -u $buildDir).Trim()
 $unixDevkitPro = (& $cygpath -u $devkitPro).Trim()
 $unixDevkitArm = (& $cygpath -u $devkitArm).Trim()
 $unixMake = (& $cygpath -u $make).Trim()
-$command = 'cd "$1" && export DEVKITPRO="$2" DEVKITARM="$3" PATH="$3/bin:$PATH" && "$4" --no-print-directory -f ../../Makefile.3ds GAME="$5" ROOT="$6" BUILD_DIR="$1" OUTPUT="$1/$5" DEPSDIR="$1" CXX="$3/bin/arm-none-eabi-g++" SHELL=/usr/bin/sh'
-& $bash -lc $command build $unixBuildDir $unixDevkitPro $unixDevkitArm $unixMake $Game $unixRoot
+$unixStagedRomfs = (& $cygpath -u $stagedRomfs).Trim()
+$command = 'cd "$1" && export DEVKITPRO="$2" DEVKITARM="$3" PATH="$3/bin:$PATH" && "$4" --no-print-directory -f ../../Makefile.3ds GAME="$5" ROOT="$6" BUILD_DIR="$1" OUTPUT="$1/$5" DEPSDIR="$1" ROMFS_DIR="$7" CXX="$3/bin/arm-none-eabi-g++" SHELL=/usr/bin/sh'
+& $bash -lc $command build $unixBuildDir $unixDevkitPro $unixDevkitArm $unixMake $Game $unixRoot $unixStagedRomfs
 if ($LASTEXITCODE -ne 0) {
     throw "Compilation 3DS échouée (code $LASTEXITCODE)."
 }

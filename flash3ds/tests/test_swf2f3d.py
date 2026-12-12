@@ -755,6 +755,15 @@ class SWFConverterTests(unittest.TestCase):
         self.assertEqual(encoded[18], 9)
         self.assertGreater(len(encoded), 18)
 
+    def test_v18_omits_flattened_root_rectangles_when_v14_tree_exists(self):
+        movie = parse_swf(make_swf())
+        self.assertEqual(len(movie["frames"][0]), 1)
+        encoded = encode_timeline(movie)
+
+        # Header/context/linkage/symbol metadata and the first frame's
+        # background, sounds, actions, labels, and active clips precede this.
+        self.assertEqual(struct.unpack_from("<H", encoded, 53)[0], 0)
+
     def test_test_rectangle_fixture_is_one_visible_red_shape(self):
         fixture = Path(__file__).parent / "fixtures" / "test-rectangle.swf"
         movie = parse_swf(fixture.read_bytes())
@@ -1057,7 +1066,7 @@ class SWFConverterTests(unittest.TestCase):
         self.assertIn(read_only_record, encoded)
         self.assertIn(password_record, encoded)
 
-    def test_edit_text_font_family_and_leading_are_encoded_in_v17(self):
+    def test_edit_text_font_family_and_leading_are_encoded_in_v18(self):
         font_name = b"Custom Family"
         font_name_tag = struct.pack("<H", 7) + font_name + b"\0Copyright\0"
         edit_text = (
@@ -1081,7 +1090,7 @@ class SWFConverterTests(unittest.TestCase):
         self.assertIn("P", movie["font_characters"])
         self.assertNotIn("EditTextVariableBinding", movie["unsupported"])
         encoded = encode_timeline(movie)
-        self.assertEqual(struct.unpack_from("<H", encoded, 4)[0], 17)
+        self.assertEqual(struct.unpack_from("<H", encoded, 4)[0], FORMAT_VERSION)
         self.assertIn(b"username", encoded)
         self.assertIn(struct.pack("<fH", 1.25, len(font_name)) + font_name, encoded)
 

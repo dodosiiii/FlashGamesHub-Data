@@ -1,2 +1,14 @@
+catalog.json text eol=lf
+catalog.json.sig text eol=lf
+hub.json text eol=lf
+hub.json.sig text eol=lf
+data/catalog.json text eol=lf
+data/catalog.json.sig text eol=lf
+data/hub.json text eol=lf
+data/hub.json.sig text eol=lf
+romfs/catalog.json text eol=lf
+romfs/catalog.json.sig text eol=lf
+romfs/hub.json text eol=lf
+romfs/hub.json.sig text eol=lf
 game[[:space:]]final/smash/*.3dsx filter=lfs diff=lfs merge=lfs -text
 game[[:space:]]final/smash/*.cia filter=lfs diff=lfs merge=lfs -text

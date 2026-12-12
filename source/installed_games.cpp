@@ -11,10 +11,19 @@
 
 namespace {
 
+#if defined(FLASHGAMESHUB_TEST_PATHS)
+constexpr const char* kParentDirectory = "installed-games-test-data";
+constexpr const char* kDirectory = "installed-games-test-data/FlashGamesHub";
+constexpr const char* kInstalledPath = "installed-games-test-data/FlashGamesHub/installed.json";
+constexpr const char* kTemporaryPath = "installed-games-test-data/FlashGamesHub/installed.json.tmp";
+constexpr const char* kBackupPath = "installed-games-test-data/FlashGamesHub/installed.json.bak";
+#else
+constexpr const char* kParentDirectory = "sdmc:/3ds";
 constexpr const char* kDirectory = "sdmc:/3ds/FlashGamesHub";
 constexpr const char* kInstalledPath = "sdmc:/3ds/FlashGamesHub/installed.json";
 constexpr const char* kTemporaryPath = "sdmc:/3ds/FlashGamesHub/installed.json.tmp";
 constexpr const char* kBackupPath = "sdmc:/3ds/FlashGamesHub/installed.json.bak";
+#endif
 constexpr std::size_t kMaxFileBytes = 32 * 1024;
 char gJsonBuffer[kMaxFileBytes];
 
@@ -92,7 +101,7 @@ namespace {
 bool writeList(const InstalledGameList& games) {
     std::size_t used = 0;
     if (!serializeInstalledGamesJson(games, gJsonBuffer, sizeof(gJsonBuffer), &used)) return false;
-    makeDirectory("sdmc:/3ds");
+    makeDirectory(kParentDirectory);
     makeDirectory(kDirectory);
     FILE* file = std::fopen(kTemporaryPath, "wb");
     if (!file) return false;
@@ -175,6 +184,10 @@ bool loadInstalledGamesFromSd(InstalledGameList* output) {
     // Premier lancement : ni installed.json ni sa sauvegarde n'existent.
     // Ce n'est pas une erreur, la liste est simplement vide.
     if (primary == ReadListResult::Missing && backupResult == ReadListResult::Missing) return true;
+    if (primary == ReadListResult::Invalid && backupResult == ReadListResult::Missing) {
+        if (std::remove(kInstalledPath) != 0) return false;
+        return writeList(InstalledGameList{});
+    }
     if (backupResult != ReadListResult::Valid) return false;
     if (primary == ReadListResult::Invalid && std::remove(kInstalledPath) != 0) {
         return false;

@@ -94,6 +94,9 @@ u32* gSocBuffer = nullptr;
 bool gSocReady = false;
 bool gCurlReady = false;
 std::atomic<bool> gCancel{false};
+std::atomic<bool> gPackageCancel{false};  // annulation demandee par l'utilisateur
+
+bool packageCancelled() { return gCancel.load() || gPackageCancel.load(); }
 std::atomic<bool> gScreenshotCancel{false};
 char gResponseBuffer[kMaxCatalogBytes + 1]{};
 std::size_t gResponseSize = 0;
@@ -162,25 +165,28 @@ bool readCatalogFile(const char* path, const char* signaturePath, GameCatalog* o
     if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath) ||
         signatureBackupLength <= 0 ||
         static_cast<std::size_t>(signatureBackupLength) >= sizeof(signatureBackupPath)) return false;
+    // Document and signature writes are separate; verify every surviving pairing.
     const char* paths[] = {path, backupPath};
     const char* signaturePaths[] = {signaturePath, signatureBackupPath};
     for (std::size_t i = 0; i < 2; ++i) {
-        std::size_t length = 0;
-        std::size_t signatureLength = 0;
-        char* buffer = readWholeFile(paths[i], &length);
-        char* signature = readWholeFile(signaturePaths[i], &signatureLength);
-        if (!buffer || !signature) {
+        for (std::size_t j = 0; j < 2; ++j) {
+            std::size_t length = 0;
+            std::size_t signatureLength = 0;
+            char* buffer = readWholeFile(paths[i], &length);
+            char* signature = readWholeFile(signaturePaths[j], &signatureLength);
+            if (!buffer || !signature) {
+                std::free(buffer);
+                std::free(signature);
+                continue;
+            }
+            const bool valid = verifyManifestSignature(reinterpret_cast<const unsigned char*>(buffer), length,
+                                                       reinterpret_cast<const unsigned char*>(signature),
+                                                       signatureLength) &&
+                               parseCatalogJson(buffer, length, output);
             std::free(buffer);
             std::free(signature);
-            continue;
+            if (valid) return true;
         }
-        const bool valid = verifyManifestSignature(reinterpret_cast<const unsigned char*>(buffer), length,
-                                                   reinterpret_cast<const unsigned char*>(signature),
-                                                   signatureLength) &&
-                           parseCatalogJson(buffer, length, output);
-        std::free(buffer);
-        std::free(signature);
-        if (valid) return true;
     }
     return false;
 }
@@ -194,25 +200,28 @@ bool readHubManifestFile(const char* path, const char* signaturePath, HubManifes
     if (backupLength <= 0 || static_cast<std::size_t>(backupLength) >= sizeof(backupPath) ||
         signatureBackupLength <= 0 ||
         static_cast<std::size_t>(signatureBackupLength) >= sizeof(signatureBackupPath)) return false;
+    // Document and signature writes are separate; verify every surviving pairing.
     const char* paths[] = {path, backupPath};
     const char* signaturePaths[] = {signaturePath, signatureBackupPath};
     for (std::size_t i = 0; i < 2; ++i) {
-        std::size_t length = 0;
-        std::size_t signatureLength = 0;
-        char* buffer = readWholeFile(paths[i], &length);
-        char* signature = readWholeFile(signaturePaths[i], &signatureLength);
-        if (!buffer || !signature) {
+        for (std::size_t j = 0; j < 2; ++j) {
+            std::size_t length = 0;
+            std::size_t signatureLength = 0;
+            char* buffer = readWholeFile(paths[i], &length);
+            char* signature = readWholeFile(signaturePaths[j], &signatureLength);
+            if (!buffer || !signature) {
+                std::free(buffer);
+                std::free(signature);
+                continue;
+            }
+            const bool valid = verifyManifestSignature(reinterpret_cast<const unsigned char*>(buffer), length,
+                                                       reinterpret_cast<const unsigned char*>(signature),
+                                                       signatureLength) &&
+                               parseHubManifestJson(buffer, length, output);
             std::free(buffer);
             std::free(signature);
-            continue;
+            if (valid) return true;
         }
-        const bool valid = verifyManifestSignature(reinterpret_cast<const unsigned char*>(buffer), length,
-                                                   reinterpret_cast<const unsigned char*>(signature),
-                                                   signatureLength) &&
-                           parseHubManifestJson(buffer, length, output);
-        std::free(buffer);
-        std::free(signature);
-        if (valid) return true;
     }
     return false;
 }
@@ -235,6 +244,7 @@ bool saveFileReplacing(const char* tempPath, const char* finalPath, const char* 
         std::remove(tempPath);
         return false;
     }
+    // Keep the backup so a separately replaced manifest/signature pair can recover.
     struct stat targetInfo{};
     const bool hadPrevious = stat(finalPath, &targetInfo) == 0;
     if (hadPrevious) {
@@ -255,7 +265,6 @@ bool saveFileReplacing(const char* tempPath, const char* finalPath, const char* 
         std::remove(tempPath);
         return false;
     }
-    std::remove(backupPath);
     return true;
 }
 
@@ -281,10 +290,12 @@ int screenshotProgressCallback(void*, curl_off_t, curl_off_t, curl_off_t, curl_o
 }
 
 int gamePackageProgressCallback(void*, curl_off_t totalDownload, curl_off_t downloaded, curl_off_t, curl_off_t) {
-    if (gCancel.load()) return 1;
+    if (packageCancelled()) return 1;
     if (gLockInitialized) {
         LightLock_Lock(&gStateLock);
-        gGamePackageTotalBytes = totalDownload > 0 ? static_cast<u64>(totalDownload) : gGamePackageTotalBytes;
+        gGamePackageTotalBytes = totalDownload > 0
+            ? gGamePackageResumeOffset + static_cast<u64>(totalDownload)
+            : gGamePackageTotalBytes;
         gGamePackageDownloadedBytes = downloaded > 0
             ? gGamePackageResumeOffset + static_cast<u64>(downloaded)
             : gGamePackageResumeOffset;
@@ -387,8 +398,8 @@ void downloadWorker(void*) {
     CatalogUpdateState catalogFailureState = CatalogUpdateState::Unavailable;
     CURL* curl = curl_easy_init();
     if (curl) {
-        curl_easy_setopt(curl, CURLOPT_CAINFO, resolveCaBundlePath());
-        curl_easy_setopt(curl, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+                curl_easy_setopt(curl, CURLOPT_CAINFO, resolveCaBundlePath());
+                curl_easy_setopt(curl, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
         curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
@@ -443,13 +454,18 @@ void downloadWorker(void*) {
                     catalogFailureState = CatalogUpdateState::RollbackRejected;
                 } else {
                     validCatalog = true;
-                    saveFileReplacing(kCacheSignatureTempPath, kCacheSignaturePath,
-                                      reinterpret_cast<const char*>(signature), signatureLength);
-                    saveFileReplacing(kCacheTempPath, kCachePath,
-                                      reinterpret_cast<const char*>(catalogContents), catalogLength);
-                    if (catalogEtag[0])
-                        saveFileReplacing(kCatalogEtagTempPath, kCatalogEtagPath,
-                                          catalogEtag, std::strlen(catalogEtag));
+                    const bool signatureCached = saveFileReplacing(
+                        kCacheSignatureTempPath, kCacheSignaturePath,
+                        reinterpret_cast<const char*>(signature), signatureLength);
+                    const bool catalogCached = saveFileReplacing(
+                        kCacheTempPath, kCachePath,
+                        reinterpret_cast<const char*>(catalogContents), catalogLength);
+                    if (!signatureCached || !catalogCached)
+                        logHubEvent("Catalog cache update failed");
+                    if (catalogEtag[0] &&
+                        !saveFileReplacing(kCatalogEtagTempPath, kCatalogEtagPath,
+                                           catalogEtag, std::strlen(catalogEtag)))
+                        logHubEvent("Catalog ETag cache update failed");
                 }
             }
             std::free(catalogContents);
@@ -483,13 +499,17 @@ void downloadWorker(void*) {
                         parseHubManifestJson(reinterpret_cast<const char*>(hubContents),
                                              hubLength, &gWorkerHubManifest)) {
                         validHubManifest = true;
-                        saveFileReplacing(kHubSignatureTempPath, kHubSignaturePath,
-                                          reinterpret_cast<const char*>(signature), signatureLength);
-                        saveFileReplacing(kHubCacheTempPath, kHubCachePath,
-                                          reinterpret_cast<const char*>(hubContents), hubLength);
-                        if (hubEtag[0])
-                            saveFileReplacing(kHubEtagTempPath, kHubEtagPath,
-                                              hubEtag, std::strlen(hubEtag));
+                        const bool signatureCached = saveFileReplacing(
+                            kHubSignatureTempPath, kHubSignaturePath,
+                            reinterpret_cast<const char*>(signature), signatureLength);
+                        const bool manifestCached = saveFileReplacing(
+                            kHubCacheTempPath, kHubCachePath, reinterpret_cast<const char*>(hubContents), hubLength);
+                        if (!signatureCached || !manifestCached)
+                            logHubEvent("Hub manifest cache update failed");
+                        if (hubEtag[0] &&
+                            !saveFileReplacing(kHubEtagTempPath, kHubEtagPath,
+                                               hubEtag, std::strlen(hubEtag)))
+                            logHubEvent("Hub ETag cache update failed");
                     }
                 }
                 std::free(hubContents);
@@ -596,10 +616,10 @@ bool queuePackageFileBytes(GameFileSink* sink, const char* data, std::size_t byt
     while (copied < bytes) {
         LightLock_Lock(&sink->writerLock);
         while (sink->writerBufferStates[sink->writerBufferIndex] != PackageBufferState::Empty &&
-               !sink->writerFailed && !gCancel.load()) {
+               !sink->writerFailed && !packageCancelled()) {
             CondVar_WaitTimeout(&sink->writerSpace, &sink->writerLock, 100000000LL);
         }
-        if (sink->writerFailed || gCancel.load()) {
+        if (sink->writerFailed || packageCancelled()) {
             LightLock_Unlock(&sink->writerLock);
             return false;
         }
@@ -771,35 +791,75 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
     unsigned char* buffer = static_cast<unsigned char*>(memalign(0x1000, 0x10000));  // sur le tas : la pile du thread est petite
     u64 offset = 0;
     bool ok = input != nullptr && buffer != nullptr;
+    const char* writeFailureReason = "Écriture de l'installation échouée";
+    if (!input) {
+        logHubEvent("cia install input open failed");
+        writeFailureReason = "Lecture du CIA impossible";
+    } else if (!buffer) {
+        logHubEvent("cia install buffer allocation failed");
+        writeFailureReason = "Mémoire insuffisante";
+    }
     while (ok) {
         const std::size_t count = std::fread(buffer, 1, 0x10000, input);
         if (count == 0) {
-            if (std::ferror(input)) ok = false;
+            if (std::ferror(input)) {
+                logHubEvent("cia install input read failed");
+                writeFailureReason = "Lecture du CIA impossible";
+                ok = false;
+            }
             break;
         }
         u32 written = 0;
         result = FSFILE_Write(installHandle, &written, offset, buffer, static_cast<u32>(count), 0);
-        if (R_FAILED(result) || written != count) ok = false;
-        else offset += written;
+        if (R_FAILED(result)) {
+            logHubResult("cia install write", result);
+            ok = false;
+        } else if (written != count) {
+            logHubEvent("cia install short write");
+            ok = false;
+        } else {
+            offset += written;
+        }
     }
     std::free(buffer);
-    if (input && std::fclose(input) != 0) ok = false;
+    if (input && std::fclose(input) != 0) {
+        logHubEvent("cia install input close failed");
+        if (ok) writeFailureReason = "Lecture du CIA impossible";
+        ok = false;
+    }
     if (ok) {
         result = FSFILE_Flush(installHandle);
-        if (R_SUCCEEDED(result)) result = AM_FinishCiaInstall(installHandle);
-        if (R_FAILED(result)) AM_CancelCIAInstall(installHandle);
-    } else {
+        if (R_FAILED(result)) {
+            logHubResult("cia install flush", result);
+            writeFailureReason = "Finalisation du CIA échouée";
+            ok = false;
+        } else {
+            result = AM_FinishCiaInstall(installHandle);
+            if (R_FAILED(result)) {
+                logHubResult("cia install finish", result);
+                writeFailureReason = "Le système a refusé le CIA";
+                ok = false;
+            }
+        }
+    }
+    if (!ok) {
         AM_CancelCIAInstall(installHandle);
     }
     AM_TitleEntry installedInfo{};
     u64 verifiedTitleId = ciaInfo.titleID;
-    const bool installed = R_SUCCEEDED(result) && ok &&
-        R_SUCCEEDED(AM_GetTitleInfo(MEDIATYPE_SD, 1, &verifiedTitleId, &installedInfo)) &&
-        installedInfo.titleID == ciaInfo.titleID;
+    Result verifyResult = result;
+    bool installed = false;
+    if (ok && R_SUCCEEDED(result)) {
+        verifyResult = AM_GetTitleInfo(MEDIATYPE_SD, 1, &verifiedTitleId, &installedInfo);
+        installed = R_SUCCEEDED(verifyResult) && installedInfo.titleID == ciaInfo.titleID;
+    }
     amExit();
     if (!installed) {
-        if (R_FAILED(result)) logHubResult("cia install finish", result);
-        *reason = ok ? "Le système a refusé le CIA" : "Écriture de l'installation échouée";
+        if (ok) {
+            if (R_FAILED(verifyResult)) logHubResult("cia install verify", verifyResult);
+            else logHubEvent("cia install title verification failed");
+        }
+        *reason = ok ? "Le système a refusé le CIA" : writeFailureReason;
         return false;
     }
     *installedTitleId = ciaInfo.titleID;
@@ -812,7 +872,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
                              const char* expectedSha, const char** reason) {
     *reason = "Téléchargement échoué";
     for (int attempt = 0; attempt < 2; ++attempt) {
-        if (gCancel.load()) {
+        if (packageCancelled()) {
             *reason = "Annulé";
             return false;
         }
@@ -928,7 +988,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
         mbedtls_sha256_free(&sink.hash);
         const bool closed = std::fclose(output) == 0;
 
-        if (gCancel.load()) {
+        if (packageCancelled()) {
             std::remove(tempPath);
             *reason = "Annulé";
             return false;
@@ -951,8 +1011,18 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             return true;
         }
 
+        if (resumeOffset > 0 && responseCode == 416 && attempt == 0) {
+            if (std::remove(tempPath) != 0) {
+                *reason = "Écriture SD impossible";
+                return false;
+            }
+            continue;
+        }
         if (resumeOffset > 0 && responseCode == 200 && attempt == 0) {
-            std::remove(tempPath);
+            if (std::remove(tempPath) != 0) {
+                *reason = "Écriture SD impossible";
+                return false;
+            }
             continue;
         }
         if (responseCode == 404) {
@@ -1024,7 +1094,7 @@ void gamePackageWorker(void* userData) {
         return failPackage(game.id, "Format différent de l'installation");
     if (isUpdate && compareVersions(game.version, installed->version) < 0 && !request.allowDowngrade)
         return failPackage(game.id, "Une version plus récente est déjà installée");
-    if (gCancel.load()) return failPackage(game.id, "Annulé");
+    if (packageCancelled()) return failPackage(game.id, "Annulé");
 
     // Un .3dsx deja present (mise a jour, ou fichier orphelin dont l'entree a disparu)
     // est remplace en gardant une sauvegarde pour pouvoir revenir en arriere.
@@ -1052,6 +1122,7 @@ void gamePackageWorker(void* userData) {
         return failPackage(game.id, reason);
 
     if (isCia) {
+        if (packageCancelled()) return failPackage(game.id, "Annulé");
         setGamePackageState(GamePackageState::Installing);
         u64 titleId = 0;
         const u64 expectedTitleId = isUpdate && installed ? installed->titleId : 0;
@@ -1096,7 +1167,7 @@ void hubUpdateWorker(void* userData) {
         std::strlen(manifest.sha256) != 64) {
         return failPackage("hub", "Manifeste du Hub invalide", true);
     }
-    if (gCancel.load()) return failPackage("hub", "Annulé", true);
+    if (packageCancelled()) return failPackage("hub", "Annulé", true);
     const SdSpaceResult availableSpace = checkSdFreeSpace(48ULL * 1024 * 1024);
     if (availableSpace != SdSpaceResult::Available)
         return failPackage("hub", availableSpace == SdSpaceResult::Insufficient
@@ -1105,9 +1176,11 @@ void hubUpdateWorker(void* userData) {
     mkdir("sdmc:/3ds", 0777);
     mkdir(kCacheDirectory, 0777);
     const char* reason = "Téléchargement échoué";
+    std::remove(kHubTempPath);  // un reste d'une ancienne version fausserait le SHA-256
     if (!downloadVerifiedPackage(manifest.ciaUrl, kHubTempPath, 0, kMaxHubCiaBytes, manifest.sha256, &reason))
         return failPackage("hub", reason, true);
 
+    if (packageCancelled()) return failPackage("hub", "Annulé", true);
     setGamePackageState(GamePackageState::Installing);
     u64 titleId = 0;
     const bool installed = installCiaPackage(kHubTempPath, kHubTitleId, &titleId, &reason);
@@ -1289,6 +1362,7 @@ bool startGamePackageDownload(const CatalogGame* game, const char* format, bool 
         gGamePackageTotalBytes = std::strcmp(format, "cia") == 0 && std::strcmp(game->downloadFormat, "cia") != 0
             ? game->ciaSizeBytes : game->sizeBytes;
         gCancel.store(false);
+        gPackageCancel.store(false);
     }
     LightLock_Unlock(&gStateLock);
     if (!canStart) return false;
@@ -1320,6 +1394,7 @@ bool startHubUpdateDownload(const HubManifest* manifest) {
         gGamePackageDownloadedBytes = 0;
         gGamePackageTotalBytes = 0;
         gCancel.store(false);
+        gPackageCancel.store(false);
     }
     LightLock_Unlock(&gStateLock);
     if (!canStart) return false;
@@ -1338,6 +1413,13 @@ bool startHubUpdateDownload(const HubManifest* manifest) {
 }
 
 const char* getGamePackageError() { return gPackageError; }
+
+// Uniquement pendant le telechargement : interrompre une installation CIA est risque.
+bool cancelGamePackageDownload() {
+    if (getGamePackageState() != GamePackageState::Downloading) return false;
+    gPackageCancel.store(true);
+    return true;
+}
 
 GamePackageState getGamePackageState() {
     if (!gLockInitialized) return GamePackageState::Idle;

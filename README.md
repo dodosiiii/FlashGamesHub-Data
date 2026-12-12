@@ -21,7 +21,9 @@ le paquet précédent du Hub v0.2.3-dev est dans
 Le paquet courant v0.3 est préparé dans
 [`github-upload/flash-games-hub-v0.3`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/flash-games-hub-v0.3).
 Le catalogue et le manifeste doivent être publiés à la racine sous
-`catalog.json` et `hub.json`. Aucun GitHub Release n'est requis.
+`catalog.json` et `hub.json`. Le Hub utilise ces fichiers pour ses mises à jour;
+les fichiers `.3dsx` et `.cia` téléchargeables sont aussi joints à la GitHub
+Release correspondante.
 Le Hub vérifie aussi leurs signatures ECDSA P-256/SHA-256 détachées
 (`catalog.json.sig` et `hub.json.sig`) avec la clé publique embarquée depuis
 `keys/manifest-signing-public.pem`. Le workflow GitHub Actions les régénère
@@ -57,9 +59,9 @@ Le script copie le catalogue et le manifeste depuis le depot `data/` et prepare
 les certificats racinaires de Windows pour verifier les connexions HTTPS. La
 page Mises à jour compare la version du Hub avec le manifeste publié. La
 version est définie par `HUB_VERSION` dans le Makefile et peut être remplacée
-à la compilation, par exemple `.\build.ps1 HUB_VERSION=0.3.1`. Le manifeste de
-mise à jour annonce la version `0.3.1` et conserve la prise en charge minimale
-de `0.2.3-dev`. Le catalogue
+à la compilation, par exemple `.\build.ps1 HUB_VERSION=0.4.0`. Le manifeste de
+mise à jour annonce la version `0.4.0` et exige au minimum la version `0.4.0`.
+Le catalogue
 peut fournir `added_at` (horodatage Unix) et `release_notes` pour chaque jeu;
 ces propriétés restent facultatives pour les catalogues existants.
 La bibliothèque lit `sdmc:/3ds/FlashGamesHub/installed.json` pour comparer les
