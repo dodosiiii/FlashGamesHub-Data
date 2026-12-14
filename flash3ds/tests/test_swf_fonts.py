@@ -184,6 +184,31 @@ class TestSwfFonts(unittest.TestCase):
             self.assertTrue(expected_ttf.is_file())
             self.assertEqual(swf2f3d._find_edit_text_font("CustomGameFont", font_dir), expected_ttf)
 
+    def test_scales_oversized_define_font3_glyph_coordinates_to_int16(self) -> None:
+        shape_big = _make_rect_glyph_shape(1000, -40000, 38000, 0)
+        tag = _make_define_font3_tag(9, "HugeGlyphFont", [(ord("H"), shape_big, 12000)])
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "fonts"
+            written = swf_fonts.extract_embedded_fonts([(75, tag)], 9, out_dir)
+            self.assertIn("HugeGlyphFont", written)
+            pil_font = ImageFont.truetype(str(written["HugeGlyphFont"]), 24)
+            img = Image.new("L", (64, 64), 0)
+            ImageDraw.Draw(img).text((4, 4), "H", font=pil_font, fill=255)
+            self.assertGreater(sum(img.tobytes()), 0)
+
+    def test_parse_define_font_info_and_info2_codes(self) -> None:
+        # DefineFontInfo (13) with 8-bit ANSI codes
+        info1 = struct.pack("<HB", 7, 4) + b"Test" + bytes([0x00, ord("A"), ord("B")])
+        font_id1, codes1 = swf2f3d.parse_define_font_info_codes(info1, 13)
+        self.assertEqual(font_id1, 7)
+        self.assertEqual(codes1, ["A", "B"])
+
+        # DefineFontInfo2 (62) with LanguageCode + 16-bit wide codes
+        info2 = struct.pack("<HB", 8, 4) + b"Test" + bytes([0x01, 1]) + struct.pack("<HH", 0x00C9, 0x20AC)
+        font_id2, codes2 = swf2f3d.parse_define_font_info_codes(info2, 62)
+        self.assertEqual(font_id2, 8)
+        self.assertEqual(codes2, ["\u00c9", "\u20ac"])
+
 
 if __name__ == "__main__":
     unittest.main()

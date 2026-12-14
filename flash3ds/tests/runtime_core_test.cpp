@@ -2379,6 +2379,62 @@ int main(int argc, char **argv)
         }
     }
 
+    // Test MovieClip default properties, rotated localToGlobal/globalToLocal, setMask, and _levelN.
+    {
+        BcAsm a;
+        // _root.createEmptyMovieClip("box", 10)
+        a.push_i32(10); a.push_str("box"); a.push_i32(2); a.get_var("_root"); a.push_str("createEmptyMovieClip"); a.op(0x52); a.op(0x17);
+        // _root.createEmptyMovieClip("msk", 11)
+        a.push_i32(11); a.push_str("msk"); a.push_i32(2); a.get_var("_root"); a.push_str("createEmptyMovieClip"); a.op(0x52); a.op(0x17);
+        // Check defaults on box
+        a.get_var("box"); a.push_str("cacheAsBitmap"); a.op(0x4E); a.assert_eq_i32(0);
+        a.get_var("box"); a.push_str("enabled"); a.op(0x4E); a.assert_eq_i32(1);
+        a.get_var("box"); a.push_str("useHandCursor"); a.op(0x4E); a.assert_eq_i32(1);
+        a.get_var("box"); a.push_str("blendMode"); a.op(0x4E); a.assert_eq_str("normal");
+        // box._x = 100; box._y = 50; box._rotation = 90;
+        a.get_var("box"); a.push_str("_x"); a.push_i32(100); a.op(0x4F);
+        a.get_var("box"); a.push_str("_y"); a.push_i32(50); a.op(0x4F);
+        a.get_var("box"); a.push_str("_rotation"); a.push_i32(90); a.op(0x4F);
+        // pt = {x: 10, y: 0}; box.localToGlobal(pt);
+        a.push_str("pt"); a.push_str("x"); a.push_i32(10); a.push_str("y"); a.push_i32(0); a.push_i32(2); a.op(0x43); a.op(0x1D);
+        a.get_var("pt"); a.push_i32(1); a.get_var("box"); a.push_str("localToGlobal"); a.op(0x52); a.op(0x17);
+        a.get_var("pt"); a.push_str("x"); a.op(0x4E); a.push_i32(1); a.get_var("Math"); a.push_str("round"); a.op(0x52); a.assert_eq_i32(100);
+        a.get_var("pt"); a.push_str("y"); a.op(0x4E); a.push_i32(1); a.get_var("Math"); a.push_str("round"); a.op(0x52); a.assert_eq_i32(60);
+        // box.globalToLocal(pt); -> (10, 0)
+        a.get_var("pt"); a.push_i32(1); a.get_var("box"); a.push_str("globalToLocal"); a.op(0x52); a.op(0x17);
+        a.get_var("pt"); a.push_str("x"); a.op(0x4E); a.push_i32(1); a.get_var("Math"); a.push_str("round"); a.op(0x52); a.assert_eq_i32(10);
+        a.get_var("pt"); a.push_str("y"); a.op(0x4E); a.push_i32(1); a.get_var("Math"); a.push_str("round"); a.op(0x52); a.assert_eq_i32(0);
+        // box.setMask(msk); box.setMask(null);
+        a.get_var("msk"); a.push_i32(1); a.get_var("box"); a.push_str("setMask"); a.op(0x52); a.op(0x17);
+        a.b.push_back(0x96); a.b.push_back(1); a.b.push_back(0); a.b.push_back(2); // null
+        a.push_i32(1); a.get_var("box"); a.push_str("setMask"); a.op(0x52); a.op(0x17);
+        // box.getRect(_root)
+        a.get_var("_root"); a.push_i32(1); a.get_var("box"); a.push_str("getRect"); a.op(0x52); a.op(0x17);
+        // unloadMovieNum(1)
+        a.push_i32(1); a.push_i32(1); a.push_str("unloadMovieNum"); a.op(0x3D); a.op(0x17);
+        a.pass_and_stop();
+
+        FILE *file = fopen("test-timeline-v4-mc-apis.bin", "wb");
+        if (!file) return 36;
+        const uint8_t magic[] = {'F', '3', 'D', 'T'};
+        const uint8_t exec = 1;
+        bool ok = fwrite(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                  write_u16(file, 4) && write_u16(file, 640) && write_u16(file, 480) &&
+                  write_u16(file, 30) && write_u16(file, 1) && write_u32(file, 1) &&
+                  write_u32(file, 0x333333FF) && write_u16(file, 0) && write_u16(file, 1) &&
+                  fwrite(&exec, 1, 1, file) == 1 && write_u32(file, (uint32_t)a.b.size()) &&
+                  fwrite(a.b.data(), 1, a.b.size(), file) == a.b.size() && write_u16(file, 0);
+        if (fclose(file) != 0) ok = false;
+        if (!ok || f3d_init(&config) != 0 ||
+            f3d_load_movie("test-timeline-v4-mc-apis.bin") != 0) return 37;
+        f3d_set_hooks(&hooks);
+        if (f3d_run() != 0 || g_last_background != 0x333333FF) {
+            fprintf(stderr, "MovieClip APIs test failed: bg=%08X err=%s\n",
+                    g_last_background, f3d_last_error());
+            return 38;
+        }
+    }
+
     puts("Flash3DS runtime core tests passed.");
     return 0;
 }

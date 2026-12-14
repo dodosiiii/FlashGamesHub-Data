@@ -47,9 +47,10 @@
     "EditTextInitialValuesRendered": 10,
     "EditTextRasterizedWithSystemFont": 10,
     "GroupFilterFailed": 26,
-    "InteractiveMorphBoundsColorVariants": 1063,
+    "InteractiveMorphBoundsColorVariants": 68,
+    "InteractiveMorphVectorVariants": 995,
     "InteractivePlacementFiltersBaked": 161,
-    "MorphShapesRenderedAsSolidBounds": 9,
+    "MorphShapesVectorRasterized": 9,
     "SimpleVectorShapesRasterized": 578,
     "StaticTextRasterizedWithFont": 21
   },
@@ -58,17 +59,14 @@
     "uncompressed-little-endian": 1
   },
   "sound_definitions": 28,
-  "bitmap_definitions": 620,
-  "bitmap_assets_exported": 620,
+  "bitmap_definitions": 1615,
+  "bitmap_assets_exported": 1615,
   "text_render_instances": 28,
   "edit_text_fields": 12,
   "edit_text_initial_values": 10,
   "edit_text_assets_exported": 21,
-  "audio_assets_written": 0,
-  "audio_unsupported": {
-    "AudioExportDisabled": 28,
-    "UnavailableSoundReferences": 80
-  },
+  "audio_assets_written": 67,
+  "audio_unsupported": {},
   "actionscript_tags_detected": 156,
   "avm1_doaction_opcodes_detected": {
     "Add2": 330,

@@ -4,12 +4,13 @@ PYTHON ?= python
 POWERSHELL ?= powershell
 GAME ?=
 
-.PHONY: help new-game convert analyze-controls analyze-all-controls host 3dsx cia test clean
+.PHONY: help new-game convert analyze-controls analyze-all-controls host 3dsx cia package test clean
 
 help:
 	@echo "Flash3DS v0.12 - runtime 2D / AVM1 expérimental"
 	@echo "  make new-game GAME=nom"
 	@echo "  make convert GAME=nom SWF=chemin/jeu.swf (analyse et applique les commandes)"
+	@echo "  make package GAME=nom SWF=chemin/jeu.swf (exporte le SWF sur PC et fusionne PC + 3DS hors ligne)"
 	@echo "  make analyze-controls GAME=nom SWF=chemin/jeu.swf"
 	@echo "      (optionnel : APPLY=1 met à jour game.ini)"
 	@echo "  make analyze-all-controls SWF_DIR=\"../game swf\""
@@ -85,6 +86,16 @@ ifeq ($(strip $(GAME)),)
 	@exit 1
 else
 	$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File tools/build_3ds.ps1 -Game "$(GAME)" -BuildCIA
+endif
+
+package:
+ifeq ($(strip $(GAME)),)
+	@echo "Erreur : préciser GAME=nom"
+	@exit 1
+else ifeq ($(strip $(SWF)),)
+	$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File tools/package_offline.ps1 -Game "$(GAME)"
+else
+	$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File tools/package_offline.ps1 -Game "$(GAME)" -Swf "$(SWF)"
 endif
 
 test:
