@@ -34,8 +34,8 @@ size_t g_preload_budget_bytes = 4 * 1024 * 1024;
 GPU_TEXTURE_FILTER_PARAM g_texture_filter = GPU_LINEAR;
 
 struct AudioVoice {
-    ndspWaveBuf wave;
-    void *pcm;
+    ndspWaveBuf waves[2];
+    void *pcms[2];
     uint16_t sound_id;
     uint16_t loops_remaining;
     uint8_t volume;
@@ -210,6 +210,41 @@ void free_deferred_sheets()
     }
     g_deferred_sheet_frees.clear();
     g_deferred_sheet_bytes = 0;
+}
+
+// Safe immediate eviction: C3D_FrameBegin(C3D_FRAME_SYNCDRAW) already waited for
+// the previous frame's GPU work, so any sheet not used in the current frame
+// (last_used < g_frame_start_clock) is not referenced by queued GPU commands.
+size_t evict_unused_bitmap_sheets(size_t bytes_to_free)
+{
+    size_t freed = 0;
+    while (!g_bitmap_lru.empty() && freed < bytes_to_free) {
+        std::map<uint64_t, uint16_t>::iterator oldest = g_bitmap_lru.begin();
+        if (oldest->first >= g_frame_start_clock) break;
+        std::map<uint16_t, BitmapSheetEntry>::iterator evicted =
+            g_bitmap_sheets.find(oldest->second);
+        if (evicted != g_bitmap_sheets.end()) {
+            const size_t entry_bytes = evicted->second.bytes;
+            g_bitmap_cache_bytes -= entry_bytes;
+            C2D_SpriteSheetFree(evicted->second.sheet);
+            g_bitmap_sheets.erase(evicted);
+            freed += entry_bytes;
+        }
+        g_bitmap_lru.erase(oldest);
+    }
+    return freed;
+}
+
+void *alloc_linear_with_eviction(size_t bytes)
+{
+    void *ptr = linearAlloc(bytes);
+    if (!ptr && !g_bitmap_sheets.empty()) {
+        const size_t goal = std::max(bytes, g_bitmap_cache_bytes / 2);
+        if (evict_unused_bitmap_sheets(goal) > 0) {
+            ptr = linearAlloc(bytes);
+        }
+    }
+    return ptr;
 }
 
 std::string safe_font_stem(const char *font_face)
@@ -463,27 +498,48 @@ bool read_audio_wav_header(FILE *file, size_t file_length, AudioWavHeader *heade
     return header->data_length > 0;
 }
 
-bool queue_audio_stream_chunk(AudioVoice &voice, int channel)
+void release_audio_voice(int channel)
 {
+    AudioVoice &voice = g_audio_voices[channel];
+    if (voice.stream_file) fclose(voice.stream_file);
+    if (voice.pcms[0]) linearFree(voice.pcms[0]);
+    if (voice.pcms[1]) linearFree(voice.pcms[1]);
+    voice = {};
+}
+
+bool queue_audio_stream_chunk(AudioVoice &voice, int channel, int buf_index)
+{
+    if (!voice.stream_file || !voice.pcms[buf_index]) return false;
     while (voice.stream_data_remaining == 0) {
-        if (!voice.stream_forever && voice.loops_remaining == 0) return false;
-        if (!voice.stream_forever) --voice.loops_remaining;
-        if (fseek(voice.stream_file, (long)voice.stream_data_offset, SEEK_SET) != 0)
+        if (!voice.stream_forever && voice.loops_remaining == 0) {
+            fclose(voice.stream_file);
+            voice.stream_file = NULL;
             return false;
+        }
+        if (!voice.stream_forever) --voice.loops_remaining;
+        if (fseek(voice.stream_file, (long)voice.stream_data_offset, SEEK_SET) != 0) {
+            fclose(voice.stream_file);
+            voice.stream_file = NULL;
+            return false;
+        }
         voice.stream_data_remaining = voice.stream_data_length;
     }
 
     size_t bytes = std::min(kAudioStreamBufferBytes, voice.stream_data_remaining);
     bytes -= bytes % voice.stream_block_size;
     if (bytes == 0 ||
-        fread(voice.pcm, 1, bytes, voice.stream_file) != bytes) return false;
+        fread(voice.pcms[buf_index], 1, bytes, voice.stream_file) != bytes) {
+        fclose(voice.stream_file);
+        voice.stream_file = NULL;
+        return false;
+    }
     voice.stream_data_remaining -= bytes;
-    voice.wave.data_vaddr = voice.pcm;
-    voice.wave.nsamples = (uint32_t)(bytes / voice.stream_block_size);
-    voice.wave.looping = false;
-    voice.wave.status = NDSP_WBUF_FREE;
-    DSP_FlushDataCache(voice.pcm, bytes);
-    ndspChnWaveBufAdd(channel, &voice.wave);
+    voice.waves[buf_index].data_vaddr = voice.pcms[buf_index];
+    voice.waves[buf_index].nsamples = (uint32_t)(bytes / voice.stream_block_size);
+    voice.waves[buf_index].looping = false;
+    voice.waves[buf_index].status = NDSP_WBUF_FREE;
+    DSP_FlushDataCache(voice.pcms[buf_index], bytes);
+    ndspChnWaveBufAdd(channel, &voice.waves[buf_index]);
     return true;
 }
 
@@ -491,18 +547,29 @@ void reclaim_audio_voices(void)
 {
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
         AudioVoice &voice = g_audio_voices[channel];
-        if (voice.pcm && voice.wave.status == NDSP_WBUF_DONE) {
-            if (voice.stream_file && queue_audio_stream_chunk(voice, channel)) {
-                continue;
+        if (!voice.pcms[0]) continue;
+        if (voice.stream_file || voice.pcms[1]) {
+            for (int buf = 0; buf < 2; ++buf) {
+                if (voice.pcms[buf] && voice.waves[buf].status == NDSP_WBUF_DONE) {
+                    queue_audio_stream_chunk(voice, channel, buf);
+                }
             }
-            if (!voice.stream_file && voice.loops_remaining > 0) {
+            const bool done0 = !voice.pcms[0] ||
+                voice.waves[0].status == NDSP_WBUF_DONE ||
+                voice.waves[0].status == NDSP_WBUF_FREE;
+            const bool done1 = !voice.pcms[1] ||
+                voice.waves[1].status == NDSP_WBUF_DONE ||
+                voice.waves[1].status == NDSP_WBUF_FREE;
+            if (!voice.stream_file && done0 && done1) {
+                release_audio_voice(channel);
+            }
+        } else if (voice.waves[0].status == NDSP_WBUF_DONE) {
+            if (voice.loops_remaining > 0) {
                 --voice.loops_remaining;
-                voice.wave.status = NDSP_WBUF_FREE;
-                ndspChnWaveBufAdd(channel, &voice.wave);
+                voice.waves[0].status = NDSP_WBUF_FREE;
+                ndspChnWaveBufAdd(channel, &voice.waves[0]);
             } else {
-                if (voice.stream_file) fclose(voice.stream_file);
-                linearFree(voice.pcm);
-                voice = {};
+                release_audio_voice(channel);
             }
         }
     }
@@ -511,7 +578,7 @@ void reclaim_audio_voices(void)
 void set_audio_voice_volume(int channel)
 {
     AudioVoice &voice = g_audio_voices[channel];
-    if (!voice.pcm) return;
+    if (!voice.pcms[0]) return;
     const float gain = (voice.volume > 100 ? 100 : voice.volume) *
         (g_master_volume > 100 ? 100 : g_master_volume) / 10000.0f;
     float mix[12] = {};
@@ -986,6 +1053,7 @@ void draw_hud_screen(void)
     HudDrawScope draw_scope;
     C2D_TargetClear(g_hud_target, C2D_Color32(9, 14, 25, 255));
     C2D_SceneBegin(g_hud_target);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C2D_ViewReset();
     C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, 320);
     draw_ui_rect(0.0f, 0.0f, 0.5f, 320.0f, 240.0f,
@@ -1120,7 +1188,7 @@ void draw_hud_screen(void)
         draw_bitmap_text(line, 8.0f, 197.0f, C2D_Color32(235, 239, 248, 255));
         size_t active_audio_voices = 0;
         for (const AudioVoice &voice : g_audio_voices)
-            if (voice.pcm) ++active_audio_voices;
+            if (voice.pcms[0]) ++active_audio_voices;
         snprintf(line, sizeof(line), "AUDIO %s VOICES %lu HUD FAIL %lu",
                  g_audio_ready ? "ON" : "OFF",
                  (unsigned long)active_audio_voices,
@@ -1387,7 +1455,7 @@ int f3d_platform_init(const F3DConfig *config)
 
     g_cfgu_ready = R_SUCCEEDED(cfguInit());
     gfxInitDefault();
-    if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE)) {
+    if (!C3D_Init(is_new_3ds ? 0x100000 : 0x80000)) {
         gfxExit();
         if (g_cfgu_ready) {
             cfguExit();
@@ -1395,7 +1463,7 @@ int f3d_platform_init(const F3DConfig *config)
         }
         return -1;
     }
-    if (!C2D_Init(is_new_3ds ? 8192 : 6144)) {
+    if (!C2D_Init(is_new_3ds ? 16384 : 8192)) {
         C3D_Fini();
         gfxExit();
         if (g_cfgu_ready) {
@@ -1511,11 +1579,7 @@ void f3d_platform_shutdown(void)
         g_audio_ready = false;
     }
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
-        if (g_audio_voices[channel].stream_file)
-            fclose(g_audio_voices[channel].stream_file);
-        if (g_audio_voices[channel].pcm)
-            linearFree(g_audio_voices[channel].pcm);
-        g_audio_voices[channel] = {};
+        release_audio_voice(channel);
     }
     for (std::map<std::string, CachedSound>::iterator it =
              g_audio_sample_cache.begin();
@@ -1964,6 +2028,7 @@ void f3d_platform_begin_frame(uint32_t background_color)
     }
     C2D_TargetClear(g_target, C2D_Color32(0, 0, 0, 255));
     C2D_SceneBegin(g_target);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C2D_ViewReset();
     C2D_ViewTranslate(g_view_offset_x, g_view_offset_y);
     C2D_ViewScale(g_view_scale, g_view_scale);
@@ -2033,6 +2098,7 @@ bool f3d_platform_begin_zoom_pass(uint32_t background_color)
 
     C2D_TargetClear(g_hud_target, C2D_Color32(0, 0, 0, 255));
     C2D_SceneBegin(g_hud_target);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C2D_ViewReset();
     C2D_ViewTranslate(g_view_offset_x, g_view_offset_y);
     C2D_ViewScale(g_view_scale, g_view_scale);
@@ -2053,7 +2119,7 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
     if (loops == 0) loops = 1;
     if (flags & F3D_SOUND_EVENT_NO_MULTIPLE) {
         for (int candidate = 0; candidate < kAudioChannelCount; ++candidate) {
-            if (g_audio_voices[candidate].pcm && g_audio_voices[candidate].sound_id == sound_id) {
+            if (g_audio_voices[candidate].pcms[0] && g_audio_voices[candidate].sound_id == sound_id) {
                 return 0;  // deja en cours : rien a relancer
             }
         }
@@ -2109,7 +2175,7 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
             header.data_length > kAudioStreamThresholdBytes) {
             int channel = -1;
             for (int candidate = 0; candidate < kAudioChannelCount; ++candidate) {
-                if (!g_audio_voices[candidate].pcm) {
+                if (!g_audio_voices[candidate].pcms[0]) {
                     channel = candidate;
                     break;
                 }
@@ -2118,25 +2184,23 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
                 fclose(file);
                 return -1;
             }
-            void *linear_pcm = linearAlloc(kAudioStreamBufferBytes);
-            if (!linear_pcm) {
+            void *linear_pcm0 = alloc_linear_with_eviction(kAudioStreamBufferBytes);
+            if (!linear_pcm0) {
                 fclose(file);
                 return -1;
             }
-            size_t first_bytes = std::min(
-                kAudioStreamBufferBytes, header.data_length);
-            first_bytes -= first_bytes % header_block_size;
-            if (first_bytes == 0 ||
-                fseek(file, (long)header.data_offset, SEEK_SET) != 0 ||
-                fread(linear_pcm, 1, first_bytes, file) != first_bytes) {
-                linearFree(linear_pcm);
+            void *linear_pcm1 = alloc_linear_with_eviction(kAudioStreamBufferBytes);
+            if (fseek(file, (long)header.data_offset, SEEK_SET) != 0) {
+                linearFree(linear_pcm0);
+                if (linear_pcm1) linearFree(linear_pcm1);
                 fclose(file);
                 return -1;
             }
 
             AudioVoice &voice = g_audio_voices[channel];
             voice = {};
-            voice.pcm = linear_pcm;
+            voice.pcms[0] = linear_pcm0;
+            voice.pcms[1] = linear_pcm1;
             voice.sound_id = sound_id;
             voice.loops_remaining = loops == F3D_SOUND_LOOP_FOREVER
                 ? 0 : (uint16_t)(loops - 1);
@@ -2145,22 +2209,23 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
             voice.stream_file = file;
             voice.stream_data_offset = header.data_offset;
             voice.stream_data_length = header.data_length;
-            voice.stream_data_remaining = header.data_length - first_bytes;
+            voice.stream_data_remaining = header.data_length;
             voice.stream_block_size = header_block_size;
             voice.stream_forever = loops == F3D_SOUND_LOOP_FOREVER;
-            voice.wave.data_vaddr = linear_pcm;
-            voice.wave.nsamples = (uint32_t)(first_bytes / header_block_size);
-            voice.wave.looping = false;
-            voice.wave.status = NDSP_WBUF_FREE;
             ndspChnReset(channel);
             ndspChnSetFormat(
                 channel, header.channels == 1
                     ? NDSP_FORMAT_MONO_PCM16 : NDSP_FORMAT_STEREO_PCM16);
             ndspChnSetRate(channel, (float)header.sample_rate);
-            ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
+            ndspChnSetInterp(channel, NDSP_INTERP_POLYPHASE);
             set_audio_voice_volume(channel);
-            DSP_FlushDataCache(linear_pcm, first_bytes);
-            ndspChnWaveBufAdd(channel, &voice.wave);
+            if (!queue_audio_stream_chunk(voice, channel, 0)) {
+                release_audio_voice(channel);
+                return -1;
+            }
+            if (voice.pcms[1]) {
+                queue_audio_stream_chunk(voice, channel, 1);
+            }
             return 0;
         }
         if ((size_t)file_length > kMaxSoundDataBytes + 4096 ||
@@ -2223,7 +2288,7 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
 
     int channel = -1;
     for (int candidate = 0; candidate < kAudioChannelCount; ++candidate) {
-        if (!g_audio_voices[candidate].pcm) {
+        if (!g_audio_voices[candidate].pcms[0]) {
             channel = candidate;
             break;
         }
@@ -2241,7 +2306,7 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
         repeats = loops;
     }
     const bool hardware_loop = forever;
-    void *linear_pcm = linearAlloc(pcm_length * repeats);
+    void *linear_pcm = alloc_linear_with_eviction(pcm_length * repeats);
     if (!linear_pcm) {
         free(wav_data);
         return -1;
@@ -2253,25 +2318,25 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
 
     AudioVoice &voice = g_audio_voices[channel];
     voice = {};
-    voice.pcm = linear_pcm;
+    voice.pcms[0] = linear_pcm;
     voice.sound_id = sound_id;
     voice.loops_remaining = !forever && loops > repeats
         ? (uint16_t)(loops - repeats) : 0;
     voice.volume = volume > 100 ? 100 : volume;
     voice.instance_id = instance_id;
-    voice.wave.data_vaddr = linear_pcm;
-    voice.wave.nsamples = (uint32_t)(pcm_length * repeats / block_size);
-    voice.wave.looping = hardware_loop;
-    voice.wave.status = NDSP_WBUF_FREE;
+    voice.waves[0].data_vaddr = linear_pcm;
+    voice.waves[0].nsamples = (uint32_t)(pcm_length * repeats / block_size);
+    voice.waves[0].looping = hardware_loop;
+    voice.waves[0].status = NDSP_WBUF_FREE;
     ndspChnReset(channel);
     ndspChnSetFormat(
         channel,
         channels == 1 ? NDSP_FORMAT_MONO_PCM16 : NDSP_FORMAT_STEREO_PCM16);
     ndspChnSetRate(channel, (float)sample_rate);
-    ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
+    ndspChnSetInterp(channel, NDSP_INTERP_POLYPHASE);
     set_audio_voice_volume(channel);
     DSP_FlushDataCache(linear_pcm, pcm_length * repeats);
-    ndspChnWaveBufAdd(channel, &voice.wave);
+    ndspChnWaveBufAdd(channel, &voice.waves[0]);
     return 0;
 }
 
@@ -2288,7 +2353,7 @@ void f3d_platform_set_sound_volume(uint32_t instance_id, uint8_t volume)
 {
     if (!g_audio_ready) return;
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
-        if (g_audio_voices[channel].pcm &&
+        if (g_audio_voices[channel].pcms[0] &&
             g_audio_voices[channel].instance_id == instance_id) {
             g_audio_voices[channel].volume = volume > 100 ? 100 : volume;
             set_audio_voice_volume(channel);
@@ -2300,14 +2365,11 @@ void f3d_platform_stop_sound_instance(uint32_t instance_id)
 {
     if (!g_audio_ready) return;
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
-        if (g_audio_voices[channel].pcm &&
+        if (g_audio_voices[channel].pcms[0] &&
             g_audio_voices[channel].instance_id == instance_id) {
             ndspChnWaveBufClear(channel);
             ndspChnReset(channel);
-            if (g_audio_voices[channel].stream_file)
-                fclose(g_audio_voices[channel].stream_file);
-            linearFree(g_audio_voices[channel].pcm);
-            g_audio_voices[channel] = {};
+            release_audio_voice(channel);
         }
     }
 }
@@ -2318,13 +2380,10 @@ void f3d_platform_stop_sound(uint16_t sound_id)
         return;
     }
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
-        if (g_audio_voices[channel].pcm && g_audio_voices[channel].sound_id == sound_id) {
+        if (g_audio_voices[channel].pcms[0] && g_audio_voices[channel].sound_id == sound_id) {
             ndspChnWaveBufClear(channel);
             ndspChnReset(channel);
-            if (g_audio_voices[channel].stream_file)
-                fclose(g_audio_voices[channel].stream_file);
-            linearFree(g_audio_voices[channel].pcm);
-            g_audio_voices[channel] = {};
+            release_audio_voice(channel);
         }
     }
 }
@@ -2334,11 +2393,9 @@ void f3d_platform_stop_sounds(void)
     for (int channel = 0; channel < kAudioChannelCount; ++channel) {
         ndspChnWaveBufClear(channel);
         ndspChnReset(channel);
-        if (g_audio_voices[channel].pcm) {
-            if (g_audio_voices[channel].stream_file)
-                fclose(g_audio_voices[channel].stream_file);
-            linearFree(g_audio_voices[channel].pcm);
-            g_audio_voices[channel] = {};
+        if (g_audio_voices[channel].pcms[0] || g_audio_voices[channel].pcms[1] ||
+            g_audio_voices[channel].stream_file) {
+            release_audio_voice(channel);
         }
     }
 }
@@ -2390,19 +2447,8 @@ C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_direc
     }
     C2D_SpriteSheet sheet = C2D_SpriteSheetLoad(path);
     if (!sheet && !g_bitmap_sheets.empty()) {
-        // Defer eviction until next frame so GPU commands already queued this
-        // frame do not read freed texture memory.
-        const size_t target_bytes = g_bitmap_cache_bytes / 2;
-        while (!g_bitmap_lru.empty() && g_bitmap_cache_bytes > target_bytes) {
-            std::map<uint64_t, uint16_t>::iterator oldest = g_bitmap_lru.begin();
-            if (oldest->first >= g_frame_start_clock) break;
-            std::map<uint16_t, BitmapSheetEntry>::iterator evicted =
-                g_bitmap_sheets.find(oldest->second);
-            g_bitmap_cache_bytes -= evicted->second.bytes;
-            g_deferred_sheet_bytes += evicted->second.bytes;
-            g_deferred_sheet_frees.push_back({evicted->second.sheet, evicted->second.bytes});
-            g_bitmap_sheets.erase(evicted);
-            g_bitmap_lru.erase(oldest);
+        if (evict_unused_bitmap_sheets(std::max<size_t>(g_bitmap_cache_bytes / 2, 1024 * 1024)) > 0) {
+            sheet = C2D_SpriteSheetLoad(path);
         }
     }
     if (!sheet) {

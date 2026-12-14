@@ -1302,6 +1302,19 @@ def rasterize_full_shape(
     flush_layer()
     if not layers:
         return None
+    return _rasterize_shape_layers(character_id, bounds, layers, bitmap_images)
+
+
+def _rasterize_shape_layers(
+    character_id: int,
+    bounds: tuple[int, int, int, int],
+    layers: list,
+    bitmap_images: dict | None = None,
+) -> dict | None:
+    try:
+        from PIL import Image, ImageChops, ImageDraw
+    except ImportError:
+        return None
 
     x_min, x_max, y_min, y_max = bounds
     width = max(1, math.ceil((x_max - x_min) / 20))
@@ -1343,7 +1356,6 @@ def rasterize_full_shape(
                 while len(contour) <= len(segments):
                     if contour[-1] == contour[0]:
                         break
-                    # Prefer directed outgoing edge when available
                     cand = next(
                         (idx for idx in adjacency[contour[-1]]
                          if idx not in used and segments[idx][0] == contour[-1]),
@@ -1359,8 +1371,6 @@ def rasterize_full_shape(
                     used.add(cand)
                     sp, ep = segments[cand]
                     contour.append(ep if sp == contour[-1] else sp)
-                # Flash implicitly closes an open fill boundary at its move/end
-                # point. Close each recovered contour before filling it.
                 if contour[-1] != contour[0]:
                     contour.append(contour[0])
                 if len(contour) < 4:
@@ -1470,11 +1480,403 @@ def parse_morph_shape_bounds(
             end_color = int.from_bytes(end, "big")
         elif fill_type in (0x10, 0x12, 0x13):
             start_color = end_color = 0x808080FF
+            try:
+                _, offset = read_matrix_at(payload, offset)
+                _, offset = read_matrix_at(payload, offset)
+                if offset < len(payload):
+                    num_records = payload[offset] & 0x0F
+                    offset += 1
+                    if num_records > 0 and offset + 10 <= len(payload):
+                        start_color = int.from_bytes(payload[offset + 1:offset + 5], "big")
+                        end_color = int.from_bytes(payload[offset + 6:offset + 10], "big")
+            except SWFError:
+                pass
         elif 0x40 <= fill_type <= 0x43:
             start_color = end_color = 0x808080FF
         else:
             raise SWFError(f"type de remplissage morphé inconnu: 0x{fill_type:02x}")
     return character_id, start_bounds, end_bounds, start_color, end_color
+
+
+def _lerp_color(c0: tuple[int, int, int, int], c1: tuple[int, int, int, int], t: float) -> tuple[int, int, int, int]:
+    return (
+        max(0, min(255, round(c0[0] + (c1[0] - c0[0]) * t))),
+        max(0, min(255, round(c0[1] + (c1[1] - c0[1]) * t))),
+        max(0, min(255, round(c0[2] + (c1[2] - c0[2]) * t))),
+        max(0, min(255, round(c0[3] + (c1[3] - c0[3]) * t))),
+    )
+
+
+def _lerp_matrix(m0: tuple[float, ...], m1: tuple[float, ...], t: float) -> tuple[float, ...]:
+    return tuple(a + (b - a) * t for a, b in zip(m0, m1))
+
+
+def _decode_morph_edges(data: bytes) -> list[tuple]:
+    reader = BitReader(data)
+    fill_bits = reader.read(4)
+    line_bits = reader.read(4)
+    x = y = 0
+    fill0 = fill1 = line_style = 0
+    ops: list[tuple] = []
+    for _ in range(250000):
+        if reader.read(1):
+            straight = reader.read(1)
+            bit_count = reader.read(4) + 2
+            sx, sy = x, y
+            if straight:
+                if reader.read(1):
+                    dx = reader.signed(bit_count)
+                    dy = reader.signed(bit_count)
+                elif reader.read(1):
+                    dx, dy = 0, reader.signed(bit_count)
+                else:
+                    dx, dy = reader.signed(bit_count), 0
+                x += dx
+                y += dy
+                ops.append(("line", sx, sy, x, y))
+            else:
+                cx = sx + reader.signed(bit_count)
+                cy = sy + reader.signed(bit_count)
+                x = cx + reader.signed(bit_count)
+                y = cy + reader.signed(bit_count)
+                ops.append(("curve", sx, sy, cx, cy, x, y))
+        else:
+            flags = reader.read(5)
+            if flags == 0:
+                break
+            if flags & 0x01:
+                move_bits = reader.read(5)
+                x = reader.signed(move_bits)
+                y = reader.signed(move_bits)
+                ops.append(("move", x, y))
+            if flags & 0x02:
+                fill0 = reader.read(fill_bits)
+            if flags & 0x04:
+                fill1 = reader.read(fill_bits)
+            if flags & 0x08:
+                line_style = reader.read(line_bits)
+            if flags & 0x02 or flags & 0x04 or flags & 0x08:
+                ops.append(("style", fill0, fill1, line_style))
+            if flags & 0x10:
+                raise SWFError("NewStyles dans MorphShape non géré")
+    return ops
+
+
+def parse_morph_shape_def(payload: bytes, tag_code: int) -> dict | None:
+    """Parse DefineMorphShape (46) / DefineMorphShape2 (84) into interpolatable vector data."""
+    if len(payload) < 8:
+        return None
+    try:
+        character_id = struct.unpack_from("<H", payload)[0]
+        start_bounds, offset = read_rect(payload, 2)
+        end_bounds, offset = read_rect(payload, offset)
+        if tag_code == 84:
+            _, offset = read_rect(payload, offset)
+            _, offset = read_rect(payload, offset)
+            if offset >= len(payload):
+                return None
+            offset += 1
+        if offset + 4 > len(payload):
+            return None
+        morph_offset = struct.unpack_from("<I", payload, offset)[0]
+        offset += 4
+        end_edges_offset = offset + morph_offset
+        if end_edges_offset > len(payload):
+            return None
+
+        def read_count() -> int:
+            nonlocal offset
+            if offset >= len(payload):
+                raise SWFError("style count tronqué")
+            c = payload[offset]
+            offset += 1
+            if c == 0xFF:
+                if offset + 2 > len(payload):
+                    raise SWFError("extended style count tronqué")
+                c = struct.unpack_from("<H", payload, offset)[0]
+                offset += 2
+            return c
+
+        def read_morph_fill() -> dict:
+            nonlocal offset
+            if offset >= len(payload):
+                raise SWFError("morph fill tronqué")
+            ft = payload[offset]
+            offset += 1
+            if ft == 0x00:
+                if offset + 8 > len(payload):
+                    raise SWFError("morph solid fill tronqué")
+                sc = tuple(payload[offset:offset + 4])
+                ec = tuple(payload[offset + 4:offset + 8])
+                offset += 8
+                return {"type": "solid", "start": sc, "end": ec}
+            if ft in (0x10, 0x12, 0x13):
+                sm, offset = read_full_matrix_at(payload, offset)
+                em, offset = read_full_matrix_at(payload, offset)
+                if offset >= len(payload):
+                    raise SWFError("morph gradient tronqué")
+                flags = payload[offset]
+                offset += 1
+                num_stops = flags & 0x0F
+                stops = []
+                for _ in range(num_stops):
+                    if offset + 10 > len(payload):
+                        raise SWFError("morph gradient stop tronqué")
+                    sr = payload[offset]
+                    sc = tuple(payload[offset + 1:offset + 5])
+                    er = payload[offset + 5]
+                    ec = tuple(payload[offset + 6:offset + 10])
+                    offset += 10
+                    stops.append((sr, sc, er, ec))
+                sfp = efp = 0.0
+                if ft == 0x13:
+                    if offset + 4 > len(payload):
+                        raise SWFError("morph focal point tronqué")
+                    sfp = struct.unpack_from("<h", payload, offset)[0] / 256.0
+                    efp = struct.unpack_from("<h", payload, offset + 2)[0] / 256.0
+                    offset += 4
+                return {
+                    "type": "radial" if ft in (0x12, 0x13) else "linear",
+                    "spread": (flags >> 6) & 0x03,
+                    "interp": (flags >> 4) & 0x03,
+                    "start_matrix": sm,
+                    "end_matrix": em,
+                    "stops": stops,
+                    "start_focal": sfp,
+                    "end_focal": efp,
+                }
+            if 0x40 <= ft <= 0x43:
+                if offset + 2 > len(payload):
+                    raise SWFError("morph bitmap fill tronqué")
+                bmp_id = struct.unpack_from("<H", payload, offset)[0]
+                offset += 2
+                sm, offset = read_full_matrix_at(payload, offset)
+                em, offset = read_full_matrix_at(payload, offset)
+                return {
+                    "type": "bitmap",
+                    "bitmap_id": bmp_id,
+                    "repeat": ft in (0x40, 0x42),
+                    "smoothed": ft in (0x40, 0x41),
+                    "start_matrix": sm,
+                    "end_matrix": em,
+                }
+            raise SWFError(f"morph fill inconnu 0x{ft:02x}")
+
+        fill_count = read_count()
+        morph_fills = [read_morph_fill() for _ in range(fill_count)]
+        line_count = read_count()
+        morph_lines = []
+        for _ in range(line_count):
+            if offset + 4 > len(payload):
+                raise SWFError("morph line tronqué")
+            sw, ew = struct.unpack_from("<HH", payload, offset)
+            offset += 4
+            if tag_code == 84:
+                if offset + 2 > len(payload):
+                    raise SWFError("morph line2 flags tronqués")
+                lflags = struct.unpack_from("<H", payload, offset)[0]
+                offset += 2
+                start_cap = (lflags >> 14) & 0x03
+                join_style = (lflags >> 12) & 0x03
+                has_fill = bool(lflags & 0x0800)
+                end_cap = (lflags >> 1) & 0x03
+                miter_limit = 3.0
+                if join_style == 2:
+                    if offset + 2 > len(payload):
+                        raise SWFError("morph miter tronqué")
+                    miter_limit = struct.unpack_from("<H", payload, offset)[0] / 256.0
+                    offset += 2
+                if has_fill:
+                    lfill = read_morph_fill()
+                    sc = ec = (0, 0, 0, 255)
+                else:
+                    if offset + 8 > len(payload):
+                        raise SWFError("morph line2 color tronqué")
+                    sc = tuple(payload[offset:offset + 4])
+                    ec = tuple(payload[offset + 4:offset + 8])
+                    offset += 8
+                    lfill = None
+                morph_lines.append({
+                    "start_width": sw, "end_width": ew,
+                    "start_color": sc, "end_color": ec,
+                    "fill": lfill, "start_cap": start_cap,
+                    "end_cap": end_cap, "join_style": join_style,
+                    "miter_limit": miter_limit,
+                })
+            else:
+                if offset + 8 > len(payload):
+                    raise SWFError("morph line color tronqué")
+                sc = tuple(payload[offset:offset + 4])
+                ec = tuple(payload[offset + 4:offset + 8])
+                offset += 8
+                morph_lines.append({
+                    "start_width": sw, "end_width": ew,
+                    "start_color": sc, "end_color": ec,
+                    "fill": None, "start_cap": 0, "end_cap": 0,
+                    "join_style": 0, "miter_limit": 3.0,
+                })
+
+        if offset > end_edges_offset:
+            return None
+        start_ops = _decode_morph_edges(payload[offset:end_edges_offset])
+        end_ops = _decode_morph_edges(payload[end_edges_offset:])
+        return {
+            "character_id": character_id,
+            "start_bounds": start_bounds,
+            "end_bounds": end_bounds,
+            "morph_fills": morph_fills,
+            "morph_lines": morph_lines,
+            "start_ops": start_ops,
+            "end_ops": end_ops,
+        }
+    except SWFError:
+        return None
+
+
+def rasterize_morph_shape(
+    morph_def: dict,
+    ratio: int,
+    bitmap_images: dict | None = None,
+) -> dict | None:
+    t = max(0, min(65535, ratio)) / 65535.0
+
+    def eval_fill(mf: dict) -> dict:
+        ft = mf["type"]
+        if ft == "solid":
+            return {"type": "solid", "color": _lerp_color(mf["start"], mf["end"], t)}
+        if ft in ("linear", "radial"):
+            return {
+                "type": ft,
+                "spread": mf["spread"],
+                "interp": mf["interp"],
+                "matrix": _lerp_matrix(mf["start_matrix"], mf["end_matrix"], t),
+                "stops": [
+                    (round(sr + (er - sr) * t), _lerp_color(sc, ec, t))
+                    for sr, sc, er, ec in mf["stops"]
+                ],
+                "focal_point": mf["start_focal"] + (mf["end_focal"] - mf["start_focal"]) * t,
+            }
+        return {
+            "type": "bitmap",
+            "bitmap_id": mf["bitmap_id"],
+            "repeat": mf["repeat"],
+            "smoothed": mf["smoothed"],
+            "matrix": _lerp_matrix(mf["start_matrix"], mf["end_matrix"], t),
+        }
+
+    fill_styles = [eval_fill(mf) for mf in morph_def["morph_fills"]]
+    line_styles = []
+    for ml in morph_def["morph_lines"]:
+        fs = eval_fill(ml["fill"]) if ml["fill"] is not None else None
+        col = fs["color"] if (fs and fs["type"] == "solid") else _lerp_color(ml["start_color"], ml["end_color"], t)
+        line_styles.append({
+            "width": round(ml["start_width"] + (ml["end_width"] - ml["start_width"]) * t),
+            "color": col,
+            "fill_style": fs,
+            "start_cap": ml["start_cap"],
+            "end_cap": ml["end_cap"],
+            "join_style": ml["join_style"],
+            "miter_limit": ml["miter_limit"],
+        })
+
+    end_edges = [op for op in morph_def["end_ops"] if op[0] in ("line", "curve")]
+    end_idx = 0
+    fill0 = fill1 = line_style = 0
+    edges_by_fill: dict[int, list[tuple[tuple[int, int], tuple[int, int]]]] = collections.defaultdict(list)
+    strokes_by_line: dict[int, list[list[tuple[int, int]]]] = collections.defaultdict(list)
+    active_stroke_key = None
+
+    def interp_pt(sx: int, sy: int, ex: int, ey: int) -> tuple[int, int]:
+        return (round(sx + (ex - sx) * t), round(sy + (ey - sy) * t))
+
+    for sop in morph_def["start_ops"]:
+        kind = sop[0]
+        if kind == "style":
+            _, fill0, fill1, line_style = sop
+            active_stroke_key = None
+        elif kind == "move":
+            active_stroke_key = None
+        elif kind == "line":
+            _, sx0, sy0, sx1, sy1 = sop
+            if end_idx < len(end_edges):
+                eop = end_edges[end_idx]
+                end_idx += 1
+                if eop[0] == "line":
+                    _, ex0, ey0, ex1, ey1 = eop
+                else:
+                    _, ex0, ey0, _, _, ex1, ey1 = eop
+            else:
+                ex0, ey0, ex1, ey1 = sx0, sy0, sx1, sy1
+            p0 = interp_pt(sx0, sy0, ex0, ey0)
+            p1 = interp_pt(sx1, sy1, ex1, ey1)
+            if fill0:
+                edges_by_fill[fill0].append((p1, p0))
+            if fill1:
+                edges_by_fill[fill1].append((p0, p1))
+            if line_style:
+                if active_stroke_key == line_style and strokes_by_line[line_style] and strokes_by_line[line_style][-1][-1] == p0:
+                    strokes_by_line[line_style][-1].append(p1)
+                else:
+                    strokes_by_line[line_style].append([p0, p1])
+                active_stroke_key = line_style
+        elif kind == "curve":
+            _, sx0, sy0, scx, scy, sx1, sy1 = sop
+            if end_idx < len(end_edges):
+                eop = end_edges[end_idx]
+                end_idx += 1
+                if eop[0] == "curve":
+                    _, ex0, ey0, ecx, ecy, ex1, ey1 = eop
+                else:
+                    _, ex0, ey0, ex1, ey1 = eop
+                    ecx = (ex0 + ex1) // 2
+                    ecy = (ey0 + ey1) // 2
+            else:
+                ex0, ey0, ecx, ecy, ex1, ey1 = sx0, sy0, scx, scy, sx1, sy1
+            p0 = interp_pt(sx0, sy0, ex0, ey0)
+            pc = interp_pt(scx, scy, ecx, ecy)
+            p1 = interp_pt(sx1, sy1, ex1, ey1)
+            pts = [p0]
+            for step in range(1, 9):
+                u = step / 8.0
+                inv = 1.0 - u
+                pts.append((
+                    round(inv * inv * p0[0] + 2 * inv * u * pc[0] + u * u * p1[0]),
+                    round(inv * inv * p0[1] + 2 * inv * u * pc[1] + u * u * p1[1]),
+                ))
+            for a, b in zip(pts, pts[1:]):
+                if fill0:
+                    edges_by_fill[fill0].append((b, a))
+                if fill1:
+                    edges_by_fill[fill1].append((a, b))
+            if line_style:
+                if active_stroke_key == line_style and strokes_by_line[line_style] and strokes_by_line[line_style][-1][-1] == p0:
+                    strokes_by_line[line_style][-1].extend(pts[1:])
+                else:
+                    strokes_by_line[line_style].append(pts)
+                active_stroke_key = line_style
+
+    if not edges_by_fill and not strokes_by_line:
+        return None
+    bounds = tuple(
+        round(a + (b - a) * t)
+        for a, b in zip(morph_def["start_bounds"], morph_def["end_bounds"])
+    )
+    if bounds[1] <= bounds[0] or bounds[3] <= bounds[2]:
+        all_pts = [pt for segs in edges_by_fill.values() for seg in segs for pt in seg]
+        all_pts.extend(pt for pls in strokes_by_line.values() for pl in pls for pt in pl)
+        if not all_pts:
+            return None
+        bounds = (
+            min(p[0] for p in all_pts),
+            max(p[0] for p in all_pts) + 20,
+            min(p[1] for p in all_pts),
+            max(p[1] for p in all_pts) + 20,
+        )
+    return _rasterize_shape_layers(
+        morph_def["character_id"], bounds,
+        [(fill_styles, line_styles, edges_by_fill, strokes_by_line)],
+        bitmap_images,
+    )
 
 
 def _png_chunk(kind: bytes, data: bytes) -> bytes:
@@ -2308,6 +2710,26 @@ def parse_define_font_info_name(payload: bytes, swf_version: int) -> tuple[int, 
     return character_id, name
 
 
+def parse_define_font_info_codes(payload: bytes, tag_code: int) -> tuple[int, list[str]]:
+    """DefineFontInfo (13) / DefineFontInfo2 (62) : table des codes pour DefineFont v1."""
+    if len(payload) < 4:
+        raise SWFError("DefineFontInfo tronqué")
+    character_id = struct.unpack_from("<H", payload)[0]
+    flags_offset = 3 + payload[2]
+    header_size = flags_offset + (2 if tag_code == 62 else 1)
+    if header_size > len(payload):
+        raise SWFError("en-tête DefineFontInfo tronqué")
+    flags = payload[flags_offset]
+    code_width = 2 if (tag_code == 62 or (flags & 0x01)) else 1
+    code_bytes = len(payload) - header_size
+    code_bytes -= code_bytes % code_width
+    codes = [
+        chr(int.from_bytes(payload[pos:pos + code_width], "little"))
+        for pos in range(header_size, header_size + code_bytes, code_width)
+    ]
+    return character_id, codes
+
+
 def parse_define_font4_name(payload: bytes, swf_version: int) -> tuple[int, str]:
     if len(payload) < 4:
         raise SWFError("DefineFont4 tronqué")
@@ -2477,14 +2899,26 @@ def rasterize_define_text(
         for chunk_start in range(0, len(run_text), 64):
             chunk = run_text[chunk_start:chunk_start + 64]
             chunk_advances = run_advances[chunk_start:chunk_start + len(chunk)]
-            bbox = run_font.getbbox(chunk, anchor="ls")
-            text_width = max(1, bbox[2] - bbox[0])
-            text_height = max(1, bbox[3] - bbox[1])
-            glyph_image = Image.new("RGBA", (text_width, text_height), (0, 0, 0, 0))
-            ImageDraw.Draw(glyph_image).text(
-                (-bbox[0], -bbox[1]), chunk, font=run_font, fill=run_color,
-                anchor="ls",
-            )
+            active_font = run_font
+            try:
+                bbox = active_font.getbbox(chunk, anchor="ls")
+                text_width = max(1, bbox[2] - bbox[0])
+                text_height = max(1, bbox[3] - bbox[1])
+                glyph_image = Image.new("RGBA", (text_width, text_height), (0, 0, 0, 0))
+                ImageDraw.Draw(glyph_image).text(
+                    (-bbox[0], -bbox[1]), chunk, font=active_font, fill=run_color,
+                    anchor="ls",
+                )
+            except OSError:
+                active_font = ImageFont.load_default()
+                bbox = active_font.getbbox(chunk, anchor="ls")
+                text_width = max(1, bbox[2] - bbox[0])
+                text_height = max(1, bbox[3] - bbox[1])
+                glyph_image = Image.new("RGBA", (text_width, text_height), (0, 0, 0, 0))
+                ImageDraw.Draw(glyph_image).text(
+                    (-bbox[0], -bbox[1]), chunk, font=active_font, fill=run_color,
+                    anchor="ls",
+                )
             target_width = round(
                 sum(chunk_advances) * scale_x / 20
             )
@@ -3805,6 +4239,7 @@ def parse_swf(
     symbol_linkages = parse_symbol_linkages(root_records)
     shapes = {}
     morph_shapes = {}
+    morph_defs = {}
     scale9_grids = {}
     deferred_shapes = []
     bitmap_assets = {}
@@ -3884,13 +4319,21 @@ def parse_swf(
                 character_id, bounds, end_bounds, color, end_color = parse_morph_shape_bounds(payload, tag_code)
                 shapes[character_id] = (bounds, color, False, None)
                 morph_shapes[character_id] = (bounds, end_bounds, color, end_color)
-                approximations["MorphShapesRenderedAsSolidBounds"] += 1
+                mdef = parse_morph_shape_def(payload, tag_code)
+                if mdef is not None:
+                    morph_defs[character_id] = mdef
+                    approximations["MorphShapesVectorRasterized"] += 1
+                else:
+                    approximations["MorphShapesRenderedAsSolidBounds"] += 1
             elif tag_code in (20, 36):
                 bitmap = decode_lossless_bitmap(tag_code, payload)
                 bitmap_assets[bitmap["character_id"]] = bitmap
             elif tag_code in (48, 75):
                 font_id, glyph_codes = parse_define_font2_codes(payload)
                 font_glyph_codes[font_id] = glyph_codes
+            elif tag_code in (13, 62):
+                font_id, glyph_codes = parse_define_font_info_codes(payload, tag_code)
+                font_glyph_codes.setdefault(font_id, glyph_codes)
             elif tag_code in (11, 33):
                 text_asset = rasterize_define_text(
                     payload, font_glyph_codes, define_text2=tag_code == 33,
@@ -6064,6 +6507,16 @@ def parse_swf(
         variant_id = next_clipped_bitmap_id
         occupied_character_ids.add(variant_id)
         next_clipped_bitmap_id += 1
+        mdef = morph_defs.get(character_id)
+        if mdef is not None:
+            rasterized = rasterize_morph_shape(mdef, ratio, bitmap_assets)
+            if rasterized is not None:
+                rasterized["character_id"] = variant_id
+                bitmap_assets[variant_id] = rasterized
+                v14_graphics[variant_id] = (*bounds, color, 1, 1, variant_id)
+                morph_graphic_cache[key] = variant_id
+                approximations["InteractiveMorphVectorVariants"] += 1
+                return variant_id
         v14_graphics[variant_id] = (*bounds, color, *source[5:])
         morph_graphic_cache[key] = variant_id
         approximations["InteractiveMorphBoundsColorVariants"] += 1

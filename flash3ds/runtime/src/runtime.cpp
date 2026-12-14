@@ -124,6 +124,8 @@ struct AVM1BitmapData {
     int32_t height = 0;
     bool transparent = true;
     bool disposed = false;
+    uint16_t backing_bitmap_id = 0;
+    uint8_t backing_bitmap_format = 1;
     std::vector<uint32_t> pixels;
 };
 
@@ -277,6 +279,8 @@ struct AVM1MovieClip {
     bool matrix_override = false;
     bool cxform_override = false;
     bool name_override = false;
+    uint32_t runtime_mask_clip_id = 0;
+    bool is_runtime_mask = false;
 };
 
 struct AVM1Timer {
@@ -389,6 +393,8 @@ struct RuntimeState {
     std::vector<uint32_t> drag_hovered_v14_clips;
     std::vector<uint32_t> pressed_v14_clips;
     uint32_t active_defining_clip_id = 0;
+    std::map<int, uint32_t> avm1_levels;
+    std::map<std::string, uint32_t> native_prototypes;
     std::deque<AVM1BitmapData> bitmap_datas;
     std::deque<AVM1XMLNode> xml_nodes;
     uint32_t try_depth = 0;
@@ -1027,7 +1033,7 @@ double avm1_to_number(const AVM1Value &value)
 {
     switch (value.type) {
     case AVM1ValueType::Undefined:
-        return std::numeric_limits<double>::quiet_NaN();
+        return g_state.swf_version <= 6 ? 0.0 : std::numeric_limits<double>::quiet_NaN();
     case AVM1ValueType::Null:
         return 0.0;
     case AVM1ValueType::Boolean:
@@ -1047,7 +1053,10 @@ double avm1_to_number(const AVM1Value &value)
         while (*end && isspace((unsigned char)*end)) {
             ++end;
         }
-        return end == start || *end ? std::numeric_limits<double>::quiet_NaN() : result;
+        if (end == start || *end) {
+            return g_state.swf_version <= 5 ? 0.0 : std::numeric_limits<double>::quiet_NaN();
+        }
+        return result;
     }
     case AVM1ValueType::Object:
     case AVM1ValueType::Function:
@@ -1068,6 +1077,10 @@ bool avm1_to_boolean(const AVM1Value &value)
     case AVM1ValueType::Number:
         return value.number != 0.0 && !isnan(value.number);
     case AVM1ValueType::String:
+        if (g_state.swf_version <= 6) {
+            const double num = avm1_to_number(value);
+            return num != 0.0 && !isnan(num);
+        }
         return !value.string.empty();
     case AVM1ValueType::Object:
     case AVM1ValueType::Function:
@@ -1262,6 +1275,10 @@ bool avm1_get_movieclip_property(const AVM1Value &clip_value, int property, AVM1
 bool avm1_set_movieclip_property(const AVM1Value &clip_value, int property, const AVM1Value &value);
 bool avm1_movieclip_bounds(uint32_t context_id, double *left, double *top, double *right, double *bottom);
 bool v14_focusable_clip(uint32_t clip_id);
+bool avm1_parse_level_name(const std::string &name, int *level_out);
+AVM1Value avm1_find_level(int level);
+AVM1Value avm1_get_or_create_level(int level);
+
 AVM1Value avm1_get_variable(const std::string &name);
 AVM1Value avm1_object_ref(uint32_t id);
 std::vector<uint16_t> avm1_utf16_units(const std::string &text);
@@ -1307,6 +1324,21 @@ F3DMatrix2D v14_compose_matrix(const F3DMatrix2D &p, const F3DMatrix2D &l)
         p.b * l.c + p.d * l.d,
         p.a * l.tx + p.c * l.ty + p.tx,
         p.b * l.tx + p.d * l.ty + p.ty,
+    };
+}
+
+F3DMatrix2D v14_invert_matrix(const F3DMatrix2D &m)
+{
+    const double det = (double)m.a * m.d - (double)m.b * m.c;
+    if (fabs(det) < 1e-9) return {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+    const double inv = 1.0 / det;
+    return {
+        (float)(m.d * inv),
+        (float)(-m.b * inv),
+        (float)(-m.c * inv),
+        (float)(m.a * inv),
+        (float)(((double)m.c * m.ty - (double)m.d * m.tx) * inv),
+        (float)(((double)m.b * m.tx - (double)m.a * m.ty) * inv),
     };
 }
 
@@ -1759,6 +1791,58 @@ bool v14_compute_clip_bounds(
     return found && *left <= *right && *top <= *bottom;
 }
 
+bool avm1_parse_level_name(const std::string &name, int *level_out)
+{
+    if (name.size() < 7 || name.compare(0, 6, "_level") != 0) return false;
+    for (size_t i = 6; i < name.size(); ++i) {
+        if (name[i] < '0' || name[i] > '9') return false;
+    }
+    int parsed = atoi(name.c_str() + 6);
+    if (parsed < 0) return false;
+    if (level_out) *level_out = parsed;
+    return true;
+}
+
+AVM1Value avm1_find_level(int level)
+{
+    if (level == 0) return avm1_root_clip_value();
+    auto it = g_state.avm1_levels.find(level);
+    if (it == g_state.avm1_levels.end()) return avm1_undefined();
+    if (it->second >= g_state.avm1_movieclips.size() ||
+        g_state.avm1_movieclips[it->second].removed) {
+        g_state.avm1_levels.erase(it);
+        return avm1_undefined();
+    }
+    AVM1Value v = {};
+    v.type = AVM1ValueType::MovieClip;
+    v.object_id = it->second;
+    return v;
+}
+
+AVM1Value avm1_get_or_create_level(int level)
+{
+    if (level <= 0) return avm1_root_clip_value();
+    AVM1Value existing = avm1_find_level(level);
+    if (existing.type == AVM1ValueType::MovieClip) return existing;
+    if (g_state.avm1_movieclips.size() >= 65535) return avm1_undefined();
+    AVM1MovieClip created;
+    created.parent_id = 0;
+    created.name = "_level" + std::to_string(level);
+    created.depth = 1000000 + level;
+    created.depth_override = true;
+    created.visible = true;
+    created.dynamic = true;
+    created.is_v14_node = g_state.has_v14_tree;
+    g_state.avm1_movieclips.push_back(std::move(created));
+    const uint32_t id = (uint32_t)g_state.avm1_movieclips.size() - 1;
+    avm1_index_dynamic_clip(id);
+    g_state.avm1_levels[level] = id;
+    AVM1Value v = {};
+    v.type = AVM1ValueType::MovieClip;
+    v.object_id = id;
+    return v;
+}
+
 AVM1Value avm1_get_variable(const std::string &name)
 {
     for (auto scope = g_state.avm1_local_scopes.rbegin();
@@ -1783,6 +1867,13 @@ AVM1Value avm1_get_variable(const std::string &name)
             : avm1_root_clip_value();
     }
     if (name == "_level0") return avm1_root_clip_value();
+    {
+        int level_num = -1;
+        if (avm1_parse_level_name(name, &level_num)) {
+            AVM1Value lvl = avm1_find_level(level_num);
+            if (lvl.type == AVM1ValueType::MovieClip) return lvl;
+        }
+    }
     if (name == "this") return g_state.current_this;
     if (name == "_parent" && g_state.current_this.type == AVM1ValueType::MovieClip &&
         g_state.current_this.object_id < g_state.avm1_movieclips.size()) {
@@ -2191,14 +2282,19 @@ AVM1Value avm1_resolve_movieclip(const std::string &path)
                 // Keep the current target.
             } else if (segment == "_root" || segment == "_level0") {
                 current = avm1_root_clip_value();
-            } else if (segment == ".." || segment == "_parent") {
-                if (current.object_id < g_state.avm1_movieclips.size()) {
-                    current.object_id = g_state.avm1_movieclips[current.object_id].parent_id;
-                } else {
-                    current = avm1_undefined();
-                }
             } else {
-                current = avm1_find_child_clip(current.object_id, segment);
+                int level_num = -1;
+                if (avm1_parse_level_name(segment, &level_num)) {
+                    current = avm1_find_level(level_num);
+                } else if (segment == ".." || segment == "_parent") {
+                    if (current.object_id < g_state.avm1_movieclips.size()) {
+                        current.object_id = g_state.avm1_movieclips[current.object_id].parent_id;
+                    } else {
+                        current = avm1_undefined();
+                    }
+                } else {
+                    current = avm1_find_child_clip(current.object_id, segment);
+                }
             }
             if (current.type != AVM1ValueType::MovieClip) return avm1_undefined();
         }
@@ -2208,7 +2304,7 @@ AVM1Value avm1_resolve_movieclip(const std::string &path)
     return current;
 }
 
-bool avm1_create_object(bool is_array, AVM1Value *value)
+bool avm1_alloc_raw_object(bool is_array, AVM1Value *value)
 {
     uint32_t object_id;
     if (!g_state.avm1_free_object_ids.empty()) {
@@ -2226,6 +2322,39 @@ bool avm1_create_object(bool is_array, AVM1Value *value)
     ++g_state.avm1_live_object_count;
     value->type = AVM1ValueType::Object;
     value->object_id = object_id;
+    return true;
+}
+
+AVM1Value avm1_native_prototype(const std::string &class_name)
+{
+    auto found = g_state.native_prototypes.find(class_name);
+    if (found != g_state.native_prototypes.end() &&
+        found->second < g_state.avm1_objects.size() &&
+        g_state.avm1_objects[found->second].allocated) {
+        AVM1Value ref;
+        ref.type = AVM1ValueType::Object;
+        ref.object_id = found->second;
+        return ref;
+    }
+    AVM1Value proto;
+    if (!avm1_alloc_raw_object(false, &proto)) return avm1_undefined();
+    g_state.native_prototypes[class_name] = proto.object_id;
+    if (class_name != "Object") {
+        AVM1Value obj_proto = avm1_native_prototype("Object");
+        if (obj_proto.type == AVM1ValueType::Object) {
+            g_state.avm1_objects[proto.object_id].prototype_id = obj_proto.object_id;
+        }
+    }
+    return proto;
+}
+
+bool avm1_create_object(bool is_array, AVM1Value *value)
+{
+    if (!avm1_alloc_raw_object(is_array, value)) return false;
+    AVM1Value proto = avm1_native_prototype(is_array ? "Array" : "Object");
+    if (proto.type == AVM1ValueType::Object) {
+        g_state.avm1_objects[value->object_id].prototype_id = proto.object_id;
+    }
     return true;
 }
 
@@ -2389,6 +2518,7 @@ void avm1_collect_garbage(
     for (const AVM1Variable &variable : g_state.avm1_variables)
         collector.mark_value(variable.value);
     for (const auto &entry : g_state.native_globals) collector.mark_object(entry.second);
+    for (const auto &entry : g_state.native_prototypes) collector.mark_object(entry.second);
     for (const auto &scope : g_state.avm1_local_scopes) collector.mark_scope(scope);
     for (const AVM1Value &scope : g_state.avm1_with_scopes) collector.mark_value(scope);
     for (uint32_t function_id : g_state.avm1_call_stack)
@@ -2699,6 +2829,16 @@ bool avm1_get_member(
             *value = avm1_root_clip_value();
             return true;
         }
+        {
+            int level_num = -1;
+            if (avm1_parse_level_name(name, &level_num)) {
+                AVM1Value lvl = avm1_find_level(level_num);
+                if (lvl.type == AVM1ValueType::MovieClip) {
+                    *value = lvl;
+                    return true;
+                }
+            }
+        }
         if (name == "_root") {
             *value = avm1_movieclip_root_value(object_value.object_id);
             return true;
@@ -2733,6 +2873,19 @@ bool avm1_get_member(
             g_state.avm1_objects[value->object_id].native_int = (int32_t)object_value.object_id;
             return true;
         }
+        if (name == "filters" && object_value.object_id < g_state.avm1_movieclips.size()) {
+            auto &props = g_state.avm1_movieclips[object_value.object_id].properties;
+            auto it = props.find("filters");
+            if (it != props.end()) {
+                *value = it->second;
+                return true;
+            }
+            AVM1Value empty_filters;
+            if (!avm1_create_object(true, &empty_filters)) return false;
+            props["filters"] = empty_filters;
+            *value = empty_filters;
+            return true;
+        }
         int property = avm1_movieclip_property_index(name);
         if (property >= 0) return avm1_get_movieclip_property(object_value, property, value);
         if (object_value.object_id < g_state.avm1_movieclips.size() &&
@@ -2762,6 +2915,29 @@ bool avm1_get_member(
                 }
             }
         }
+        if (name == "cacheAsBitmap" || name == "trackAsMenu" || name == "tabEnabled") {
+            *value = avm1_boolean(false);
+            return true;
+        }
+        if (name == "enabled" || name == "useHandCursor" || name == "tabChildren") {
+            *value = avm1_boolean(true);
+            return true;
+        }
+        if (name == "blendMode") {
+            *value = avm1_string("normal");
+            return true;
+        }
+        {
+            AVM1Value mc_proto = avm1_native_prototype("MovieClip");
+            if (mc_proto.type == AVM1ValueType::Object) {
+                AVM1Value proto_val;
+                if (avm1_get_member(mc_proto, name, &proto_val) &&
+                    proto_val.type != AVM1ValueType::Undefined) {
+                    *value = proto_val;
+                    return true;
+                }
+            }
+        }
         *value = avm1_undefined();
         return true;
     }
@@ -2775,6 +2951,15 @@ bool avm1_get_member(
                 *value = avm1_undefined();
             }
         } else {
+            AVM1Value fn_proto = avm1_native_prototype("Function");
+            if (fn_proto.type == AVM1ValueType::Object) {
+                AVM1Value proto_val;
+                if (avm1_get_member(fn_proto, name, &proto_val) &&
+                    proto_val.type != AVM1ValueType::Undefined) {
+                    *value = proto_val;
+                    return true;
+                }
+            }
             *value = avm1_undefined();
         }
         return true;
@@ -2837,6 +3022,46 @@ bool avm1_get_member(
             else *value = avm1_undefined();
             if (value->type != AVM1ValueType::Undefined) return true;
         }
+        if (object.native_class == "Point" && name == "length") {
+            AVM1Value xv, yv;
+            avm1_get_member(object_value, "x", &xv);
+            avm1_get_member(object_value, "y", &yv);
+            *value = avm1_number(hypot(avm1_to_number(xv), avm1_to_number(yv)));
+            return true;
+        }
+        if (object.native_class == "Rectangle" &&
+            (name == "left" || name == "right" || name == "top" || name == "bottom" ||
+             name == "topLeft" || name == "bottomRight" || name == "size")) {
+            AVM1Value xv, yv, wv, hv;
+            avm1_get_member(object_value, "x", &xv);
+            avm1_get_member(object_value, "y", &yv);
+            avm1_get_member(object_value, "width", &wv);
+            avm1_get_member(object_value, "height", &hv);
+            const double rx = avm1_to_number(xv), ry = avm1_to_number(yv);
+            const double rw = avm1_to_number(wv), rh = avm1_to_number(hv);
+            if (name == "left") *value = avm1_number(rx);
+            else if (name == "right") *value = avm1_number(rx + rw);
+            else if (name == "top") *value = avm1_number(ry);
+            else if (name == "bottom") *value = avm1_number(ry + rh);
+            else if (name == "topLeft" || name == "bottomRight" || name == "size") {
+                if (!avm1_make_native_object("Point", value)) return false;
+                avm1_set_member(*value, "x", avm1_number(
+                    name == "topLeft" ? rx : (name == "bottomRight" ? rx + rw : rw)));
+                avm1_set_member(*value, "y", avm1_number(
+                    name == "topLeft" ? ry : (name == "bottomRight" ? ry + rh : rh)));
+            }
+            return true;
+        }
+        if (object.native_class == "BitmapData" && name == "rectangle" &&
+            object.native_int >= 0 && (size_t)object.native_int < g_state.bitmap_datas.size()) {
+            const AVM1BitmapData &bmp = g_state.bitmap_datas[(size_t)object.native_int];
+            if (!avm1_make_native_object("Rectangle", value)) return false;
+            avm1_set_member(*value, "x", avm1_number(0));
+            avm1_set_member(*value, "y", avm1_number(0));
+            avm1_set_member(*value, "width", avm1_number(bmp.width));
+            avm1_set_member(*value, "height", avm1_number(bmp.height));
+            return true;
+        }
         if (object.prototype_id == UINT32_MAX || object.prototype_id == current_id) break;
         current_id = object.prototype_id;
     }
@@ -2896,8 +3121,14 @@ void avm1_note_gap(const std::string &what)
 
 bool avm1_make_native_object(const char *native_class, AVM1Value *value)
 {
-    if (!avm1_create_object(false, value)) return false;
+    if (!avm1_alloc_raw_object(false, value)) return false;
     g_state.avm1_objects[value->object_id].native_class = native_class;
+    if (strcmp(native_class, "NativeClass") != 0) {
+        AVM1Value proto = avm1_native_prototype(native_class);
+        if (proto.type == AVM1ValueType::Object) {
+            g_state.avm1_objects[value->object_id].prototype_id = proto.object_id;
+        }
+    }
     return true;
 }
 
@@ -2936,6 +3167,7 @@ void avm1_native_constants(AVM1Object *object)
         p["scaleMode"] = avm1_string("showAll");
         p["align"] = avm1_string("");
         p["showMenu"] = avm1_boolean(true);
+        p["displayState"] = avm1_string("normal");
     } else if (object->native_class == "ExternalInterface") {
         p["available"] = avm1_boolean(false);
     } else if (object->native_class == "ContextMenuItem") {
@@ -2951,6 +3183,10 @@ AVM1Value avm1_make_native_class_ref(const char *class_name)
     AVM1Value created;
     if (!avm1_make_native_object("NativeClass", &created)) return avm1_undefined();
     g_state.avm1_objects[created.object_id].native_name = class_name;
+    AVM1Value proto = avm1_native_prototype(class_name);
+    if (proto.type == AVM1ValueType::Object) {
+        g_state.avm1_objects[created.object_id].properties["prototype"] = proto;
+    }
     return created;
 }
 
@@ -2958,7 +3194,7 @@ AVM1Value avm1_native_global(const std::string &name)
 {
     static const char *const names[] = {
         "Key", "Mouse", "Stage", "SoundMixer", "SharedObject", "Array", "String",
-        "Number", "Object",
+        "Number", "Object", "Boolean", "Function",
     };
     for (const char *candidate : names) {
         if (name == candidate) {
@@ -2967,6 +3203,13 @@ AVM1Value avm1_native_global(const std::string &name)
             AVM1Value created;
             if (!avm1_make_native_object(name.c_str(), &created)) return avm1_undefined();
             avm1_native_constants(&g_state.avm1_objects[created.object_id]);
+            if (name == "Array" || name == "String" || name == "Number" ||
+                name == "Object" || name == "Boolean" || name == "Function") {
+                AVM1Value proto = avm1_native_prototype(name);
+                if (proto.type == AVM1ValueType::Object) {
+                    g_state.avm1_objects[created.object_id].properties["prototype"] = proto;
+                }
+            }
             if (name == "SoundMixer") {
                 g_state.avm1_objects[created.object_id].native_number = 100;
                 f3d_platform_set_master_volume(100);
@@ -4307,10 +4550,26 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
             }
         } else if (method == "getVolume") {
             *result = avm1_number(native.native_number);
-        } else if (method == "setPan" || method == "setTransform") {
-            avm1_note_gap("Sound." + method + " (ignoré)");
+        } else if (method == "setPan" && !args.empty()) {
+            double pan = avm1_to_number(args[0]);
+            if (!isfinite(pan)) pan = 0.0;
+            pan = std::max(-100.0, std::min(100.0, pan));
+            native.properties["__pan"] = avm1_number(pan);
         } else if (method == "getPan") {
-            *result = avm1_number(0);
+            auto pit = native.properties.find("__pan");
+            *result = pit != native.properties.end() ? pit->second : avm1_number(0);
+        } else if (method == "setTransform" && !args.empty() && args[0].type == AVM1ValueType::Object) {
+            native.properties["__xform"] = args[0];
+        } else if (method == "getTransform") {
+            auto xit = native.properties.find("__xform");
+            if (xit != native.properties.end()) {
+                *result = xit->second;
+            } else if (avm1_create_object(false, result)) {
+                avm1_set_member(*result, "ll", avm1_number(100));
+                avm1_set_member(*result, "lr", avm1_number(0));
+                avm1_set_member(*result, "rl", avm1_number(0));
+                avm1_set_member(*result, "rr", avm1_number(100));
+            }
         } else *handled = false;
     } else if (kind == "Color") {
         if (native.native_int < 0 || (size_t)native.native_int >= g_state.avm1_movieclips.size()) {
@@ -5033,11 +5292,579 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
                                 src.pixels[(size_t)y * (size_t)src.width + (size_t)x];
                 }
             }
-        } else if (method == "applyFilter" || method == "perlinNoise" || method == "threshold" || method == "compare") {
+        } else if (method == "floodFill" && args.size() >= 3) {
+            const int32_t sx = (int32_t)avm1_to_number(args[0]);
+            const int32_t sy = (int32_t)avm1_to_number(args[1]);
+            uint32_t fill_col = (uint32_t)(int64_t)avm1_to_number(args[2]);
+            if (!bmp.transparent) fill_col = 0xFF000000u | (fill_col & 0xFFFFFFu);
+            if (sx >= 0 && sx < bmp.width && sy >= 0 && sy < bmp.height &&
+                bmp.width > 0 && bmp.height > 0 &&
+                (int64_t)bmp.width * bmp.height <= 1048576) {
+                const uint32_t target_col = bmp.pixels[(size_t)sy * (size_t)bmp.width + (size_t)sx];
+                if (target_col != fill_col) {
+                    std::vector<std::pair<int32_t, int32_t>> stack;
+                    stack.reserve(256);
+                    stack.emplace_back(sx, sy);
+                    while (!stack.empty()) {
+                        const auto pt = stack.back();
+                        stack.pop_back();
+                        const int32_t px = pt.first, py = pt.second;
+                        if (px < 0 || px >= bmp.width || py < 0 || py >= bmp.height) continue;
+                        size_t idx = (size_t)py * (size_t)bmp.width + (size_t)px;
+                        if (bmp.pixels[idx] != target_col) continue;
+                        bmp.pixels[idx] = fill_col;
+                        stack.emplace_back(px + 1, py);
+                        stack.emplace_back(px - 1, py);
+                        stack.emplace_back(px, py + 1);
+                        stack.emplace_back(px, py - 1);
+                    }
+                }
+            }
+        } else if (method == "noise" && !args.empty()) {
+            uint32_t rng = (uint32_t)(int64_t)avm1_to_number(args[0]);
+            if (rng == 0) rng = 1u;
+            int low = args.size() > 1 ? (int)avm1_to_number(args[1]) : 0;
+            int high = args.size() > 2 ? (int)avm1_to_number(args[2]) : 255;
+            low = std::max(0, std::min(255, low));
+            high = std::max(low, std::min(255, high));
+            const int span = high - low + 1;
+            const int channels = args.size() > 3 ? (int)avm1_to_number(args[3]) : 7;
+            const bool gray = args.size() > 4 && avm1_to_boolean(args[4]);
+            auto next_byte = [&]() -> uint32_t {
+                rng = rng * 1664525u + 1013904223u;
+                return (uint32_t)(low + ((rng >> 16) % (uint32_t)span));
+            };
+            for (size_t i = 0; i < bmp.pixels.size(); ++i) {
+                uint32_t r = 0, g = 0, b = 0, a = 255u;
+                if (gray) {
+                    const uint32_t v = next_byte();
+                    r = (channels & 1) ? v : 0;
+                    g = (channels & 2) ? v : 0;
+                    b = (channels & 4) ? v : 0;
+                } else {
+                    r = (channels & 1) ? next_byte() : 0;
+                    g = (channels & 2) ? next_byte() : 0;
+                    b = (channels & 4) ? next_byte() : 0;
+                }
+                if (bmp.transparent && (channels & 8)) a = next_byte();
+                bmp.pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        } else if (method == "getColorBoundsRect" && args.size() >= 2) {
+            const uint32_t mask = (uint32_t)(int64_t)avm1_to_number(args[0]);
+            const uint32_t color = (uint32_t)(int64_t)avm1_to_number(args[1]);
+            const bool find_color = args.size() < 3 || avm1_to_boolean(args[2]);
+            int32_t min_x = bmp.width, min_y = bmp.height, max_x = -1, max_y = -1;
+            for (int32_t y = 0; y < bmp.height; ++y) {
+                for (int32_t x = 0; x < bmp.width; ++x) {
+                    const uint32_t px = bmp.pixels[(size_t)y * (size_t)bmp.width + (size_t)x];
+                    const bool match = ((px & mask) == (color & mask));
+                    if (match == find_color) {
+                        min_x = std::min(min_x, x);
+                        min_y = std::min(min_y, y);
+                        max_x = std::max(max_x, x);
+                        max_y = std::max(max_y, y);
+                    }
+                }
+            }
+            if (!avm1_make_native_object("Rectangle", result)) return false;
+            if (max_x >= min_x && max_y >= min_y) {
+                avm1_set_member(*result, "x", avm1_number(min_x));
+                avm1_set_member(*result, "y", avm1_number(min_y));
+                avm1_set_member(*result, "width", avm1_number(max_x - min_x + 1));
+                avm1_set_member(*result, "height", avm1_number(max_y - min_y + 1));
+            } else {
+                avm1_set_member(*result, "x", avm1_number(0));
+                avm1_set_member(*result, "y", avm1_number(0));
+                avm1_set_member(*result, "width", avm1_number(0));
+                avm1_set_member(*result, "height", avm1_number(0));
+            }
+        } else if (method == "compare" && !args.empty() && args[0].type == AVM1ValueType::Object) {
+            const int32_t oid = g_state.avm1_objects[args[0].object_id].native_int;
+            if (oid < 0 || (size_t)oid >= g_state.bitmap_datas.size() ||
+                g_state.bitmap_datas[(size_t)oid].disposed) {
+                *result = avm1_number(-1);
+            } else {
+                const AVM1BitmapData &other = g_state.bitmap_datas[(size_t)oid];
+                if (bmp.width != other.width) *result = avm1_number(-3);
+                else if (bmp.height != other.height) *result = avm1_number(-4);
+                else if (bmp.pixels == other.pixels) *result = avm1_number(0);
+                else {
+                    AVM1BitmapData diff;
+                    diff.width = bmp.width;
+                    diff.height = bmp.height;
+                    diff.transparent = true;
+                    diff.pixels.resize(bmp.pixels.size(), 0);
+                    for (size_t i = 0; i < bmp.pixels.size(); ++i) {
+                        if (bmp.pixels[i] != other.pixels[i]) {
+                            diff.pixels[i] = 0xFFFF0000u;
+                        }
+                    }
+                    if (g_state.bitmap_datas.size() < 256) {
+                        g_state.bitmap_datas.push_back(std::move(diff));
+                        if (!avm1_make_native_object("BitmapData", result)) return false;
+                        g_state.avm1_objects[result->object_id].native_int =
+                            (int32_t)g_state.bitmap_datas.size() - 1;
+                    } else {
+                        *result = avm1_number(0);
+                    }
+                }
+            }
+        } else if (method == "threshold" && args.size() >= 5 && args[0].type == AVM1ValueType::Object) {
+            const int32_t sid = g_state.avm1_objects[args[0].object_id].native_int;
+            if (sid < 0 || (size_t)sid >= g_state.bitmap_datas.size() ||
+                g_state.bitmap_datas[(size_t)sid].disposed) {
+                *result = avm1_number(0);
+            } else {
+                const AVM1BitmapData src = g_state.bitmap_datas[(size_t)sid];
+                int32_t sx = 0, sy = 0, sw = 0, sh = 0;
+                read_rect(args[1], &sx, &sy, &sw, &sh);
+                AVM1Value dxv, dyv;
+                avm1_get_member(args[2], "x", &dxv);
+                avm1_get_member(args[2], "y", &dyv);
+                const int32_t dx = (int32_t)avm1_to_number(dxv), dy = (int32_t)avm1_to_number(dyv);
+                std::string op;
+                if (!avm1_to_string(args[3], &op)) return false;
+                const uint32_t thresh = (uint32_t)(int64_t)avm1_to_number(args[4]);
+                const uint32_t color = args.size() > 5 ? (uint32_t)(int64_t)avm1_to_number(args[5]) : 0u;
+                const uint32_t mask = args.size() > 6 ? (uint32_t)(int64_t)avm1_to_number(args[6]) : 0xFFFFFFFFu;
+                const bool copy_src = args.size() > 7 && avm1_to_boolean(args[7]);
+                const uint32_t t_masked = thresh & mask;
+                uint32_t hits = 0;
+                for (int32_t iy = 0; iy < sh; ++iy) {
+                    const int32_t py = sy + iy, ty = dy + iy;
+                    if (py < 0 || py >= src.height || ty < 0 || ty >= bmp.height) continue;
+                    for (int32_t ix = 0; ix < sw; ++ix) {
+                        const int32_t px = sx + ix, tx = dx + ix;
+                        if (px < 0 || px >= src.width || tx < 0 || tx >= bmp.width) continue;
+                        const uint32_t sc = src.pixels[(size_t)py * (size_t)src.width + (size_t)px];
+                        const uint32_t val = sc & mask;
+                        bool pass = false;
+                        if (op == "<") pass = val < t_masked;
+                        else if (op == "<=") pass = val <= t_masked;
+                        else if (op == ">") pass = val > t_masked;
+                        else if (op == ">=") pass = val >= t_masked;
+                        else if (op == "==") pass = val == t_masked;
+                        else if (op == "!=") pass = val != t_masked;
+                        if (pass) {
+                            bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] =
+                                bmp.transparent ? color : (0xFF000000u | (color & 0xFFFFFFu));
+                            ++hits;
+                        } else if (copy_src) {
+                            bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] =
+                                bmp.transparent ? sc : (0xFF000000u | (sc & 0xFFFFFFu));
+                        }
+                    }
+                }
+                *result = avm1_number((double)hits);
+            }
+        } else if (method == "merge" && args.size() >= 7 && args[0].type == AVM1ValueType::Object) {
+            const int32_t sid = g_state.avm1_objects[args[0].object_id].native_int;
+            if (sid >= 0 && (size_t)sid < g_state.bitmap_datas.size() &&
+                !g_state.bitmap_datas[(size_t)sid].disposed) {
+                const AVM1BitmapData src = g_state.bitmap_datas[(size_t)sid];
+                int32_t sx = 0, sy = 0, sw = 0, sh = 0;
+                read_rect(args[1], &sx, &sy, &sw, &sh);
+                AVM1Value dxv, dyv;
+                avm1_get_member(args[2], "x", &dxv);
+                avm1_get_member(args[2], "y", &dyv);
+                const int32_t dx = (int32_t)avm1_to_number(dxv), dy = (int32_t)avm1_to_number(dyv);
+                const int32_t rm = std::max<int32_t>(0, std::min<int32_t>(256, (int32_t)avm1_to_number(args[3])));
+                const int32_t gm = std::max<int32_t>(0, std::min<int32_t>(256, (int32_t)avm1_to_number(args[4])));
+                const int32_t bm = std::max<int32_t>(0, std::min<int32_t>(256, (int32_t)avm1_to_number(args[5])));
+                const int32_t am = std::max<int32_t>(0, std::min<int32_t>(256, (int32_t)avm1_to_number(args[6])));
+                auto blend_ch = [](uint32_t s, uint32_t d, int32_t m) -> uint32_t {
+                    return (uint32_t)std::min<int32_t>(255, ((int32_t)s * m + (int32_t)d * (256 - m)) / 256);
+                };
+                for (int32_t iy = 0; iy < sh; ++iy) {
+                    const int32_t py = sy + iy, ty = dy + iy;
+                    if (py < 0 || py >= src.height || ty < 0 || ty >= bmp.height) continue;
+                    for (int32_t ix = 0; ix < sw; ++ix) {
+                        const int32_t px = sx + ix, tx = dx + ix;
+                        if (px < 0 || px >= src.width || tx < 0 || tx >= bmp.width) continue;
+                        const uint32_t sc = src.pixels[(size_t)py * (size_t)src.width + (size_t)px];
+                        const uint32_t dc = bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx];
+                        const uint32_t a = bmp.transparent ? blend_ch((sc >> 24) & 0xFFu, (dc >> 24) & 0xFFu, am) : 255u;
+                        const uint32_t r = blend_ch((sc >> 16) & 0xFFu, (dc >> 16) & 0xFFu, rm);
+                        const uint32_t g = blend_ch((sc >> 8) & 0xFFu, (dc >> 8) & 0xFFu, gm);
+                        const uint32_t b = blend_ch(sc & 0xFFu, dc & 0xFFu, bm);
+                        bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] =
+                            (a << 24) | (r << 16) | (g << 8) | b;
+                    }
+                }
+            }
+        } else if (method == "hitTest" && args.size() >= 3) {
+            AVM1Value fxv, fyv;
+            avm1_get_member(args[0], "x", &fxv);
+            avm1_get_member(args[0], "y", &fyv);
+            const int32_t fx = (int32_t)avm1_to_number(fxv), fy = (int32_t)avm1_to_number(fyv);
+            const uint32_t alpha1 = (uint32_t)std::max(0, std::min(255, (int)avm1_to_number(args[1])));
+            bool hit = false;
+            if (args[2].type == AVM1ValueType::Object &&
+                args[2].object_id < g_state.avm1_objects.size()) {
+                const AVM1Object &so = g_state.avm1_objects[args[2].object_id];
+                if (so.native_class == "BitmapData" && so.native_int >= 0 &&
+                    (size_t)so.native_int < g_state.bitmap_datas.size()) {
+                    const AVM1BitmapData &other = g_state.bitmap_datas[(size_t)so.native_int];
+                    int32_t sx = 0, sy = 0;
+                    if (args.size() > 3) {
+                        AVM1Value sxv, syv;
+                        avm1_get_member(args[3], "x", &sxv);
+                        avm1_get_member(args[3], "y", &syv);
+                        sx = (int32_t)avm1_to_number(sxv);
+                        sy = (int32_t)avm1_to_number(syv);
+                    }
+                    const uint32_t alpha2 = args.size() > 4
+                        ? (uint32_t)std::max(0, std::min(255, (int)avm1_to_number(args[4]))) : 1u;
+                    const int32_t x0 = std::max(fx, sx), y0 = std::max(fy, sy);
+                    const int32_t x1 = std::min(fx + bmp.width, sx + other.width);
+                    const int32_t y1 = std::min(fy + bmp.height, sy + other.height);
+                    for (int32_t y = y0; y < y1 && !hit; ++y) {
+                        for (int32_t x = x0; x < x1; ++x) {
+                            const uint32_t a1 = (bmp.pixels[(size_t)(y - fy) * (size_t)bmp.width + (size_t)(x - fx)] >> 24) & 0xFFu;
+                            const uint32_t a2 = (other.pixels[(size_t)(y - sy) * (size_t)other.width + (size_t)(x - sx)] >> 24) & 0xFFu;
+                            if (a1 >= alpha1 && a2 >= alpha2) { hit = true; break; }
+                        }
+                    }
+                } else if (so.native_class == "Rectangle") {
+                    int32_t rx = 0, ry = 0, rw = 0, rh = 0;
+                    read_rect(args[2], &rx, &ry, &rw, &rh);
+                    const int32_t x0 = std::max<int32_t>(0, rx - fx), y0 = std::max<int32_t>(0, ry - fy);
+                    const int32_t x1 = std::min(bmp.width, rx + rw - fx), y1 = std::min(bmp.height, ry + rh - fy);
+                    for (int32_t y = y0; y < y1 && !hit; ++y) {
+                        for (int32_t x = x0; x < x1; ++x) {
+                            const uint32_t a1 = (bmp.pixels[(size_t)y * (size_t)bmp.width + (size_t)x] >> 24) & 0xFFu;
+                            if (a1 >= alpha1) { hit = true; break; }
+                        }
+                    }
+                } else {
+                    AVM1Value pxv, pyv;
+                    avm1_get_member(args[2], "x", &pxv);
+                    avm1_get_member(args[2], "y", &pyv);
+                    const int32_t px = (int32_t)avm1_to_number(pxv) - fx;
+                    const int32_t py = (int32_t)avm1_to_number(pyv) - fy;
+                    if (px >= 0 && px < bmp.width && py >= 0 && py < bmp.height) {
+                        const uint32_t a1 = (bmp.pixels[(size_t)py * (size_t)bmp.width + (size_t)px] >> 24) & 0xFFu;
+                        hit = a1 >= alpha1;
+                    }
+                }
+            }
+            *result = avm1_boolean(hit);
+        } else if (method == "paletteMap" && args.size() >= 3 && args[0].type == AVM1ValueType::Object) {
+            const int32_t sid = g_state.avm1_objects[args[0].object_id].native_int;
+            if (sid >= 0 && (size_t)sid < g_state.bitmap_datas.size() &&
+                !g_state.bitmap_datas[(size_t)sid].disposed) {
+                const AVM1BitmapData src = g_state.bitmap_datas[(size_t)sid];
+                int32_t sx = 0, sy = 0, sw = 0, sh = 0;
+                read_rect(args[1], &sx, &sy, &sw, &sh);
+                AVM1Value dxv, dyv;
+                avm1_get_member(args[2], "x", &dxv);
+                avm1_get_member(args[2], "y", &dyv);
+                const int32_t dx = (int32_t)avm1_to_number(dxv), dy = (int32_t)avm1_to_number(dyv);
+                auto read_lut = [&](size_t arg_idx, std::vector<uint32_t> *lut, uint32_t shift) {
+                    lut->resize(256);
+                    for (uint32_t i = 0; i < 256; ++i) (*lut)[i] = i << shift;
+                    if (args.size() > arg_idx && args[arg_idx].type == AVM1ValueType::Object) {
+                        for (uint32_t i = 0; i < 256; ++i) {
+                            AVM1Value v;
+                            char idx_buf[8];
+                            snprintf(idx_buf, sizeof(idx_buf), "%u", i);
+                            if (avm1_get_member(args[arg_idx], idx_buf, &v) &&
+                                v.type != AVM1ValueType::Undefined) {
+                                (*lut)[i] = (uint32_t)(int64_t)avm1_to_number(v);
+                            }
+                        }
+                    }
+                };
+                std::vector<uint32_t> r_lut, g_lut, b_lut, a_lut;
+                read_lut(3, &r_lut, 16);
+                read_lut(4, &g_lut, 8);
+                read_lut(5, &b_lut, 0);
+                read_lut(6, &a_lut, 24);
+                for (int32_t iy = 0; iy < sh; ++iy) {
+                    const int32_t py = sy + iy, ty = dy + iy;
+                    if (py < 0 || py >= src.height || ty < 0 || ty >= bmp.height) continue;
+                    for (int32_t ix = 0; ix < sw; ++ix) {
+                        const int32_t px = sx + ix, tx = dx + ix;
+                        if (px < 0 || px >= src.width || tx < 0 || tx >= bmp.width) continue;
+                        const uint32_t sc = src.pixels[(size_t)py * (size_t)src.width + (size_t)px];
+                        uint32_t out = r_lut[(sc >> 16) & 0xFFu] + g_lut[(sc >> 8) & 0xFFu] +
+                                       b_lut[sc & 0xFFu] + a_lut[(sc >> 24) & 0xFFu];
+                        if (!bmp.transparent) out = 0xFF000000u | (out & 0xFFFFFFu);
+                        bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] = out;
+                    }
+                }
+            }
+        } else if (method == "pixelDissolve" && args.size() >= 3 && args[0].type == AVM1ValueType::Object) {
+            const int32_t sid = g_state.avm1_objects[args[0].object_id].native_int;
+            uint32_t seed = args.size() > 3 ? (uint32_t)(int64_t)avm1_to_number(args[3]) : 1u;
+            if (seed == 0) seed = 1u;
+            if (sid >= 0 && (size_t)sid < g_state.bitmap_datas.size() &&
+                !g_state.bitmap_datas[(size_t)sid].disposed) {
+                const AVM1BitmapData src = g_state.bitmap_datas[(size_t)sid];
+                int32_t sx = 0, sy = 0, sw = 0, sh = 0;
+                read_rect(args[1], &sx, &sy, &sw, &sh);
+                AVM1Value dxv, dyv;
+                avm1_get_member(args[2], "x", &dxv);
+                avm1_get_member(args[2], "y", &dyv);
+                const int32_t dx = (int32_t)avm1_to_number(dxv), dy = (int32_t)avm1_to_number(dyv);
+                const int32_t num_px = args.size() > 4 ? std::max<int32_t>(0, (int32_t)avm1_to_number(args[4])) : 0;
+                const uint32_t fill_col = args.size() > 5 ? (uint32_t)(int64_t)avm1_to_number(args[5]) : 0u;
+                const bool same_bmp = (sid == native.native_int);
+                if (sw > 0 && sh > 0) {
+                    const int32_t total = sw * sh;
+                    const int32_t count = std::min(total, num_px);
+                    for (int32_t i = 0; i < count; ++i) {
+                        seed = seed * 1664525u + 1013904223u;
+                        const int32_t pos = (int32_t)((seed >> 8) % (uint32_t)total);
+                        const int32_t ix = pos % sw, iy = pos / sw;
+                        const int32_t px = sx + ix, py = sy + iy;
+                        const int32_t tx = dx + ix, ty = dy + iy;
+                        if (tx >= 0 && tx < bmp.width && ty >= 0 && ty < bmp.height) {
+                            uint32_t col = fill_col;
+                            if (!same_bmp && px >= 0 && px < src.width && py >= 0 && py < src.height) {
+                                col = src.pixels[(size_t)py * (size_t)src.width + (size_t)px];
+                            }
+                            if (!bmp.transparent) col = 0xFF000000u | (col & 0xFFFFFFu);
+                            bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] = col;
+                        }
+                    }
+                }
+            }
+            *result = avm1_number((double)seed);
+        } else if (method == "applyFilter" && args.size() >= 4 &&
+                   args[0].type == AVM1ValueType::Object && args[3].type == AVM1ValueType::Object) {
+            const int32_t sid = g_state.avm1_objects[args[0].object_id].native_int;
+            const std::string &flt_cls = g_state.avm1_objects[args[3].object_id].native_class;
+            if (sid >= 0 && (size_t)sid < g_state.bitmap_datas.size() &&
+                !g_state.bitmap_datas[(size_t)sid].disposed) {
+                const AVM1BitmapData src = g_state.bitmap_datas[(size_t)sid];
+                int32_t sx = 0, sy = 0, sw = 0, sh = 0;
+                read_rect(args[1], &sx, &sy, &sw, &sh);
+                AVM1Value dxv, dyv;
+                avm1_get_member(args[2], "x", &dxv);
+                avm1_get_member(args[2], "y", &dyv);
+                const int32_t dx = (int32_t)avm1_to_number(dxv), dy = (int32_t)avm1_to_number(dyv);
+                if (flt_cls == "ColorMatrixFilter") {
+                    AVM1Value mat_v;
+                    avm1_get_member(args[3], "matrix", &mat_v);
+                    double m[20] = {1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0};
+                    if (mat_v.type == AVM1ValueType::Object) {
+                        for (int i = 0; i < 20; ++i) {
+                            AVM1Value mv;
+                            char ib[8];
+                            snprintf(ib, sizeof(ib), "%d", i);
+                            if (avm1_get_member(mat_v, ib, &mv) && mv.type != AVM1ValueType::Undefined)
+                                m[i] = avm1_to_number(mv);
+                        }
+                    }
+                    auto clamp_u8 = [](double v) -> uint32_t {
+                        return (uint32_t)std::max(0, std::min(255, (int)llround(v)));
+                    };
+                    for (int32_t iy = 0; iy < sh; ++iy) {
+                        const int32_t py = sy + iy, ty = dy + iy;
+                        if (py < 0 || py >= src.height || ty < 0 || ty >= bmp.height) continue;
+                        for (int32_t ix = 0; ix < sw; ++ix) {
+                            const int32_t px = sx + ix, tx = dx + ix;
+                            if (px < 0 || px >= src.width || tx < 0 || tx >= bmp.width) continue;
+                            const uint32_t sc = src.pixels[(size_t)py * (size_t)src.width + (size_t)px];
+                            const double sr = (double)((sc >> 16) & 0xFFu);
+                            const double sg = (double)((sc >> 8) & 0xFFu);
+                            const double sb = (double)(sc & 0xFFu);
+                            const double sa = (double)((sc >> 24) & 0xFFu);
+                            const uint32_t nr = clamp_u8(m[0]*sr + m[1]*sg + m[2]*sb + m[3]*sa + m[4]);
+                            const uint32_t ng = clamp_u8(m[5]*sr + m[6]*sg + m[7]*sb + m[8]*sa + m[9]);
+                            const uint32_t nb = clamp_u8(m[10]*sr + m[11]*sg + m[12]*sb + m[13]*sa + m[14]);
+                            const uint32_t na = bmp.transparent
+                                ? clamp_u8(m[15]*sr + m[16]*sg + m[17]*sb + m[18]*sa + m[19]) : 255u;
+                            bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] =
+                                (na << 24) | (nr << 16) | (ng << 8) | nb;
+                        }
+                    }
+                } else {
+                    AVM1Value bxv, byv;
+                    avm1_get_member(args[3], "blurX", &bxv);
+                    avm1_get_member(args[3], "blurY", &byv);
+                    const int32_t rx = std::max<int32_t>(0, std::min<int32_t>(8, (int32_t)(avm1_to_number(bxv) * 0.5)));
+                    const int32_t ry = std::max<int32_t>(0, std::min<int32_t>(8, (int32_t)(avm1_to_number(byv) * 0.5)));
+                    for (int32_t iy = 0; iy < sh; ++iy) {
+                        const int32_t ty = dy + iy;
+                        if (ty < 0 || ty >= bmp.height) continue;
+                        for (int32_t ix = 0; ix < sw; ++ix) {
+                            const int32_t tx = dx + ix;
+                            if (tx < 0 || tx >= bmp.width) continue;
+                            uint32_t sa = 0, sr = 0, sg = 0, sb = 0, cnt = 0;
+                            for (int32_t ky = -ry; ky <= ry; ++ky) {
+                                const int32_t py = sy + iy + ky;
+                                if (py < 0 || py >= src.height) continue;
+                                for (int32_t kx = -rx; kx <= rx; ++kx) {
+                                    const int32_t px = sx + ix + kx;
+                                    if (px < 0 || px >= src.width) continue;
+                                    const uint32_t sc = src.pixels[(size_t)py * (size_t)src.width + (size_t)px];
+                                    sa += (sc >> 24) & 0xFFu;
+                                    sr += (sc >> 16) & 0xFFu;
+                                    sg += (sc >> 8) & 0xFFu;
+                                    sb += sc & 0xFFu;
+                                    ++cnt;
+                                }
+                            }
+                            if (cnt > 0) {
+                                const uint32_t na = bmp.transparent ? (sa / cnt) : 255u;
+                                bmp.pixels[(size_t)ty * (size_t)bmp.width + (size_t)tx] =
+                                    (na << 24) | ((sr / cnt) << 16) | ((sg / cnt) << 8) | (sb / cnt);
+                            }
+                        }
+                    }
+                }
+            }
+            *result = avm1_number(0);
+        } else if (method == "perlinNoise" && args.size() >= 4) {
+            const double base_x = std::max(1.0, avm1_to_number(args[0]));
+            const double base_y = std::max(1.0, avm1_to_number(args[1]));
+            const int octaves = std::max(1, std::min(8, (int)avm1_to_number(args[2])));
+            const uint32_t seed = (uint32_t)(int64_t)avm1_to_number(args[3]);
+            const bool fractal = args.size() > 5 && avm1_to_boolean(args[5]);
+            const int channels = args.size() > 6 ? (int)avm1_to_number(args[6]) : 7;
+            const bool gray = args.size() > 7 && avm1_to_boolean(args[7]);
+            auto hash2d = [&](int32_t ix, int32_t iy, uint32_t ch_seed) -> double {
+                uint32_t h = (uint32_t)ix * 374761393u + (uint32_t)iy * 668265263u + ch_seed * 1442695041u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return (double)((h ^ (h >> 16)) & 0xFFFFu) / 65535.0;
+            };
+            auto smooth_noise = [&](double x, double y, uint32_t ch_seed) -> double {
+                const int32_t ix = (int32_t)floor(x), iy = (int32_t)floor(y);
+                const double fx = x - ix, fy = y - iy;
+                const double ux = fx * fx * (3.0 - 2.0 * fx);
+                const double uy = fy * fy * (3.0 - 2.0 * fy);
+                const double a = hash2d(ix, iy, ch_seed), b = hash2d(ix + 1, iy, ch_seed);
+                const double c = hash2d(ix, iy + 1, ch_seed), d = hash2d(ix + 1, iy + 1, ch_seed);
+                return (a + (b - a) * ux) * (1.0 - uy) + (c + (d - c) * ux) * uy;
+            };
+            auto fbm = [&](int32_t px, int32_t py, uint32_t ch_seed) -> uint32_t {
+                double sum = 0.0, amp = 1.0, norm = 0.0, freq = 1.0;
+                for (int o = 0; o < octaves; ++o) {
+                    const double n = smooth_noise((double)px * freq / base_x, (double)py * freq / base_y, ch_seed + (uint32_t)o * 97u);
+                    sum += (fractal ? n : fabs(n * 2.0 - 1.0)) * amp;
+                    norm += amp;
+                    amp *= 0.5;
+                    freq *= 2.0;
+                }
+                return (uint32_t)std::max(0, std::min(255, (int)llround((sum / norm) * 255.0)));
+            };
+            for (int32_t y = 0; y < bmp.height; ++y) {
+                for (int32_t x = 0; x < bmp.width; ++x) {
+                    uint32_t r = 0, g = 0, b = 0, a = 255u;
+                    if (gray) {
+                        const uint32_t v = fbm(x, y, seed);
+                        r = (channels & 1) ? v : 0;
+                        g = (channels & 2) ? v : 0;
+                        b = (channels & 4) ? v : 0;
+                    } else {
+                        r = (channels & 1) ? fbm(x, y, seed + 11u) : 0;
+                        g = (channels & 2) ? fbm(x, y, seed + 23u) : 0;
+                        b = (channels & 4) ? fbm(x, y, seed + 37u) : 0;
+                    }
+                    if (bmp.transparent && (channels & 8)) a = fbm(x, y, seed + 53u);
+                    bmp.pixels[(size_t)y * (size_t)bmp.width + (size_t)x] = (a << 24) | (r << 16) | (g << 8) | b;
+                }
+            }
             *result = avm1_number(0);
         } else *handled = false;
+    } else if (kind == "TextSnapshot") {
+        if (method == "getCount") {
+            *result = avm1_number((double)native.native_int);
+        } else if (method == "getText") {
+            const std::string &full = native.native_name;
+            int32_t b = args.size() > 0 ? std::max<int32_t>(0, (int32_t)avm1_to_number(args[0])) : 0;
+            int32_t e = args.size() > 1 ? (int32_t)avm1_to_number(args[1]) : (int32_t)full.size();
+            b = std::min<int32_t>(b, (int32_t)full.size());
+            e = std::max<int32_t>(b, std::min<int32_t>(e, (int32_t)full.size()));
+            *result = avm1_string(full.substr((size_t)b, (size_t)(e - b)));
+        } else if (method == "findText" && args.size() >= 2) {
+            const std::string &full = native.native_name;
+            const int32_t start = std::max<int32_t>(0, (int32_t)avm1_to_number(args[0]));
+            std::string needle;
+            if (!avm1_to_string(args[1], &needle)) return false;
+            const bool case_sens = args.size() < 3 || avm1_to_boolean(args[2]);
+            if (needle.empty() || (size_t)start >= full.size()) {
+                *result = avm1_number(-1);
+            } else if (case_sens) {
+                size_t pos = full.find(needle, (size_t)start);
+                *result = avm1_number(pos == std::string::npos ? -1.0 : (double)pos);
+            } else {
+                auto ci_eq = [](char a, char b) {
+                    return tolower((unsigned char)a) == tolower((unsigned char)b);
+                };
+                auto it = std::search(full.begin() + start, full.end(),
+                                      needle.begin(), needle.end(), ci_eq);
+                *result = avm1_number(it == full.end() ? -1.0 : (double)(it - full.begin()));
+            }
+        } else if (method == "getSelected" || method == "setSelected") {
+            *result = avm1_boolean(false);
+        } else if (method == "getSelectedText") {
+            *result = avm1_string("");
+        } else *handled = false;
+    } else if (kind == "TextFormat") {
+        if (method == "getTextExtent" && !args.empty()) {
+            std::string text;
+            if (!avm1_to_string(args[0], &text)) return false;
+            AVM1Value size_v;
+            avm1_get_member(object, "size", &size_v);
+            double font_size = avm1_to_number(size_v);
+            if (!isfinite(font_size) || font_size <= 0.0) font_size = 12.0;
+            const double ascent = font_size * 0.85;
+            const double descent = font_size * 0.25;
+            const double line_h = ascent + descent;
+            const double char_w = font_size * 0.55;
+            const double max_w = args.size() > 1 ? avm1_to_number(args[1]) : 0.0;
+            const double raw_w = (double)text.size() * char_w;
+            const int lines = (isfinite(max_w) && max_w > char_w)
+                ? std::max(1, (int)ceil(raw_w / max_w)) : 1;
+            const double out_w = (isfinite(max_w) && max_w > 0.0) ? std::min(raw_w, max_w) : raw_w;
+            const double out_h = lines * line_h;
+            if (!avm1_create_object(false, result)) return false;
+            avm1_set_member(*result, "width", avm1_number(out_w));
+            avm1_set_member(*result, "height", avm1_number(out_h));
+            avm1_set_member(*result, "ascent", avm1_number(ascent));
+            avm1_set_member(*result, "descent", avm1_number(descent));
+            avm1_set_member(*result, "textFieldWidth", avm1_number(out_w + 4.0));
+            avm1_set_member(*result, "textFieldHeight", avm1_number(out_h + 4.0));
+        } else *handled = false;
     } else if (kind == "NativeClass") {
-        if (native.native_name == "ExternalInterface") {
+        if (native.native_name == "Point") {
+            auto pt_xy = [&](const AVM1Value &v, double *x, double *y) {
+                AVM1Value xv, yv;
+                avm1_get_member(v, "x", &xv);
+                avm1_get_member(v, "y", &yv);
+                *x = avm1_to_number(xv);
+                *y = avm1_to_number(yv);
+                if (!isfinite(*x)) *x = 0.0;
+                if (!isfinite(*y)) *y = 0.0;
+            };
+            if (method == "distance" && args.size() >= 2) {
+                double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+                pt_xy(args[0], &x1, &y1);
+                pt_xy(args[1], &x2, &y2);
+                *result = avm1_number(hypot(x2 - x1, y2 - y1));
+            } else if (method == "interpolate" && args.size() >= 3) {
+                double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+                pt_xy(args[0], &x1, &y1);
+                pt_xy(args[1], &x2, &y2);
+                const double f = avm1_to_number(args[2]);
+                if (!avm1_make_native_object("Point", result)) return false;
+                avm1_set_member(*result, "x", avm1_number(x2 + (x1 - x2) * f));
+                avm1_set_member(*result, "y", avm1_number(y2 + (y1 - y2) * f));
+            } else if (method == "polar" && args.size() >= 2) {
+                const double len = avm1_to_number(args[0]);
+                const double ang = avm1_to_number(args[1]);
+                if (!avm1_make_native_object("Point", result)) return false;
+                avm1_set_member(*result, "x", avm1_number(len * cos(ang)));
+                avm1_set_member(*result, "y", avm1_number(len * sin(ang)));
+            } else *handled = false;
+        } else if (native.native_name == "System") {
+            if (method == "setClipboard" || method == "showSettings") {
+                *result = avm1_undefined();
+            } else *handled = false;
+        } else if (native.native_name == "ExternalInterface") {
             if (method == "call") {
                 avm1_note_gap("ExternalInterface.call: host bridge unavailable");
                 *result = avm1_undefined();
@@ -5149,6 +5976,41 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
             } else *handled = false;
         } else if (native.native_name == "BitmapData") {
             if (method == "loadBitmap") {
+                std::string linkage_name;
+                if (!args.empty() && avm1_to_string(args[0], &linkage_name)) {
+                    uint16_t character_id = 0;
+                    for (const F3DLinkage &linkage : g_state.symbol_linkages) {
+                        if (linkage.name == linkage_name) {
+                            character_id = linkage.character_id;
+                            break;
+                        }
+                    }
+                    const F3DGraphicDef *g = character_id ? v14_find_graphic(character_id) : NULL;
+                    if (!g && character_id) {
+                        for (const auto &entry : g_state.v14_graphics) {
+                            if (entry.second.bitmap_id == character_id) {
+                                g = &entry.second;
+                                break;
+                            }
+                        }
+                    }
+                    if (g && g_state.bitmap_datas.size() < 64) {
+                        const int32_t gw = (g->x_max - g->x_min) / 20;
+                        const int32_t gh = (g->y_max - g->y_min) / 20;
+                        AVM1BitmapData bmp;
+                        bmp.width = std::max<int32_t>(1, std::min<int32_t>(2048, gw));
+                        bmp.height = std::max<int32_t>(1, std::min<int32_t>(2048, gh));
+                        bmp.transparent = true;
+                        bmp.backing_bitmap_id = g->bitmap_id ? g->bitmap_id : g->character_id;
+                        bmp.backing_bitmap_format = g->bitmap_format;
+                        bmp.pixels.assign((size_t)bmp.width * (size_t)bmp.height, 0);
+                        if (!avm1_make_native_object("BitmapData", result)) return false;
+                        g_state.bitmap_datas.push_back(std::move(bmp));
+                        g_state.avm1_objects[result->object_id].native_int =
+                            (int32_t)(g_state.bitmap_datas.size() - 1);
+                        return true;
+                    }
+                }
                 avm1_note_gap("BitmapData.loadBitmap()");
                 *result = avm1_undefined();
             } else *handled = false;
@@ -6792,13 +7654,14 @@ bool avm1_method_known(const AVM1Value &object, const std::string &method)
         "cos", "exp", "floor", "log", "max", "min", "pow", "random", "round", "sin", "sqrt", "tan");
     if (kind == "MovieClip") return F3D_NAME_IN(method, "play", "stop", "nextFrame", "prevFrame",
         "gotoAndPlay", "gotoAndStop", "getNextHighestDepth", "getDepth", "createEmptyMovieClip",
-        "duplicateMovieClip", "removeMovieClip", "attachMovie", "swapDepths", "getBounds", "hitTest",
-        "addListener", "removeListener", "broadcastMessage",
+        "duplicateMovieClip", "removeMovieClip", "attachMovie", "swapDepths", "getBounds", "getRect",
+        "hitTest", "addListener", "removeListener", "broadcastMessage",
         "localToGlobal", "globalToLocal", "startDrag", "stopDrag", "getBytesLoaded", "getBytesTotal",
         "getSWFVersion", "getInstanceAtDepth", "addProperty", "createTextField", "removeTextField",
         "setTextFormat", "getTextFormat", "setNewTextFormat", "getNewTextFormat", "replaceSel",
-        "clear", "lineStyle", "beginFill", "beginGradientFill", "moveTo", "lineTo", "curveTo",
-        "endFill", "attachBitmap", "loadMovie", "unloadMovie");
+        "replaceText", "clear", "lineStyle", "lineGradientStyle", "beginFill", "beginGradientFill",
+        "beginBitmapFill", "moveTo", "lineTo", "curveTo",
+        "endFill", "attachBitmap", "loadMovie", "unloadMovie", "setMask", "getTextSnapshot");
     if (kind == "Function") return method == "call" || method == "apply";
     if (kind == "Number") return F3D_NAME_IN(method, "toString", "toLocaleString",
         "valueOf", "toFixed", "toExponential", "toPrecision");
@@ -8153,8 +9016,31 @@ int execute_avm1_action_script(
             } else if (name == "loadMovieNum" && !args.empty()) {
                 std::string url;
                 if (!avm1_to_string(args[0], &url)) return -1;
-                avm1_load_movie_into(url, avm1_root_clip_value());
-            } else if ((name == "unloadMovie" || name == "unloadMovieNum") && !args.empty()) {
+                int level_num = args.size() >= 2 ? (int)avm1_to_number(args[1]) : 0;
+                if (level_num < 0) level_num = 0;
+                AVM1Value target = avm1_get_or_create_level(level_num);
+                avm1_load_movie_into(url, target);
+            } else if (name == "unloadMovieNum" && !args.empty()) {
+                int level_num = -1;
+                if (args[0].type == AVM1ValueType::Number) {
+                    level_num = (int)avm1_to_number(args[0]);
+                } else {
+                    std::string path;
+                    if (avm1_to_string(args[0], &path)) {
+                        if (!avm1_parse_level_name(path, &level_num)) level_num = atoi(path.c_str());
+                    }
+                }
+                if (level_num >= 0) {
+                    AVM1Value target = avm1_find_level(level_num);
+                    if (target.type == AVM1ValueType::MovieClip) {
+                        avm1_unload_movie(target);
+                        if (level_num > 0) {
+                            v14_remove_clip_recursive(target.object_id);
+                            g_state.avm1_levels.erase(level_num);
+                        }
+                    }
+                }
+            } else if (name == "unloadMovie" && !args.empty()) {
                 AVM1Value target = args[0];
                 if (target.type != AVM1ValueType::MovieClip) {
                     std::string path;
@@ -9109,14 +9995,48 @@ int execute_avm1_action_script(
                         result.type = AVM1ValueType::MovieClip;
                         result.object_id = (uint32_t)g_state.avm1_movieclips.size() - 1;
                     }
-                } else if (method == "getBounds") {
+                } else if (method == "getBounds" || method == "getRect") {
                     double left, top, right, bottom;
-                    if (avm1_movieclip_bounds(object.object_id, &left, &top, &right, &bottom) &&
-                        avm1_create_object(false, &result)) {
-                        if (!avm1_set_member(result, "xMin", avm1_number(left)) ||
-                            !avm1_set_member(result, "xMax", avm1_number(right)) ||
-                            !avm1_set_member(result, "yMin", avm1_number(top)) ||
-                            !avm1_set_member(result, "yMax", avm1_number(bottom))) return -1;
+                    if (avm1_movieclip_bounds(object.object_id, &left, &top, &right, &bottom)) {
+                        if (!args.empty() && args[0].type == AVM1ValueType::MovieClip &&
+                            args[0].object_id != 0 &&
+                            args[0].object_id < g_state.avm1_movieclips.size() &&
+                            g_state.has_v14_tree) {
+                            const F3DMatrix2D inv = v14_invert_matrix(
+                                v14_clip_world_matrix(args[0].object_id));
+                            const double xs[4] = {left, right, left, right};
+                            const double ys[4] = {top, top, bottom, bottom};
+                            double nl = std::numeric_limits<double>::infinity();
+                            double nt = std::numeric_limits<double>::infinity();
+                            double nr = -std::numeric_limits<double>::infinity();
+                            double nb = -std::numeric_limits<double>::infinity();
+                            for (int corner = 0; corner < 4; ++corner) {
+                                const double tx = inv.a * xs[corner] + inv.c * ys[corner] + inv.tx;
+                                const double ty = inv.b * xs[corner] + inv.d * ys[corner] + inv.ty;
+                                nl = std::min(nl, tx); nt = std::min(nt, ty);
+                                nr = std::max(nr, tx); nb = std::max(nb, ty);
+                            }
+                            left = nl; top = nt; right = nr; bottom = nb;
+                        }
+                        if (avm1_create_object(false, &result)) {
+                            if (!avm1_set_member(result, "xMin", avm1_number(left)) ||
+                                !avm1_set_member(result, "xMax", avm1_number(right)) ||
+                                !avm1_set_member(result, "yMin", avm1_number(top)) ||
+                                !avm1_set_member(result, "yMax", avm1_number(bottom))) return -1;
+                        }
+                    }
+                } else if (method == "setMask") {
+                    if (clip.runtime_mask_clip_id > 0 &&
+                        clip.runtime_mask_clip_id < g_state.avm1_movieclips.size()) {
+                        g_state.avm1_movieclips[clip.runtime_mask_clip_id].is_runtime_mask = false;
+                    }
+                    clip.runtime_mask_clip_id = 0;
+                    if (!args.empty() && args[0].type == AVM1ValueType::MovieClip &&
+                        args[0].object_id > 0 &&
+                        args[0].object_id < g_state.avm1_movieclips.size() &&
+                        args[0].object_id != object.object_id) {
+                        clip.runtime_mask_clip_id = args[0].object_id;
+                        g_state.avm1_movieclips[args[0].object_id].is_runtime_mask = true;
                     }
                 } else if (method == "localToGlobal" || method == "globalToLocal") {
                     if (!args.empty() && args[0].type == AVM1ValueType::Object &&
@@ -9125,31 +10045,53 @@ int execute_avm1_action_script(
                         if (!avm1_get_member(point, "x", &xv) ||
                             !avm1_get_member(point, "y", &yv)) return -1;
                         double x = avm1_to_number(xv), y = avm1_to_number(yv);
-                        std::vector<uint32_t> chain;
-                        uint32_t current = object.object_id;
-                        for (size_t guard = 0; current < g_state.avm1_movieclips.size() &&
-                             guard < g_state.avm1_movieclips.size(); ++guard) {
-                            chain.push_back(current);
-                            if (!current) break;
-                            current = g_state.avm1_movieclips[current].parent_id;
-                        }
-                        auto apply = [&](uint32_t id, bool inverse) {
-                            if (id >= g_state.avm1_movieclips.size()) return;
-                            const AVM1MovieClip &part = g_state.avm1_movieclips[id];
-                            const double sx = part.xscale / 100.0;
-                            const double sy = part.yscale / 100.0;
-                            if (inverse) {
-                                x = (x - part.x) / sx;
-                                y = (y - part.y) / sy;
+                        if (g_state.has_v14_tree) {
+                            const F3DMatrix2D wm = v14_clip_world_matrix(object.object_id);
+                            if (method == "localToGlobal") {
+                                const double nx = wm.a * x + wm.c * y + wm.tx;
+                                const double ny = wm.b * x + wm.d * y + wm.ty;
+                                x = nx; y = ny;
                             } else {
-                                x = part.x + x * sx;
-                                y = part.y + y * sy;
+                                const F3DMatrix2D inv = v14_invert_matrix(wm);
+                                const double nx = inv.a * x + inv.c * y + inv.tx;
+                                const double ny = inv.b * x + inv.d * y + inv.ty;
+                                x = nx; y = ny;
                             }
-                        };
-                        if (method == "localToGlobal") {
-                            for (uint32_t id : chain) apply(id, false);
                         } else {
-                            for (auto id = chain.rbegin(); id != chain.rend(); ++id) apply(*id, true);
+                            std::vector<uint32_t> chain;
+                            uint32_t current = object.object_id;
+                            for (size_t guard = 0; current < g_state.avm1_movieclips.size() &&
+                                 guard < g_state.avm1_movieclips.size(); ++guard) {
+                                chain.push_back(current);
+                                if (!current) break;
+                                current = g_state.avm1_movieclips[current].parent_id;
+                            }
+                            auto apply = [&](uint32_t id, bool inverse) {
+                                if (id >= g_state.avm1_movieclips.size()) return;
+                                const AVM1MovieClip &part = g_state.avm1_movieclips[id];
+                                const double sx = part.xscale / 100.0;
+                                const double sy = part.yscale / 100.0;
+                                const double rad = part.rotation * 3.14159265358979323846 / 180.0;
+                                const double cs = cos(rad), sn = sin(rad);
+                                if (inverse) {
+                                    const double dx = x - part.x;
+                                    const double dy = y - part.y;
+                                    const double rx = dx * cs + dy * sn;
+                                    const double ry = -dx * sn + dy * cs;
+                                    x = sx != 0.0 ? rx / sx : 0.0;
+                                    y = sy != 0.0 ? ry / sy : 0.0;
+                                } else {
+                                    const double sx_x = x * sx;
+                                    const double sy_y = y * sy;
+                                    x = part.x + sx_x * cs - sy_y * sn;
+                                    y = part.y + sx_x * sn + sy_y * cs;
+                                }
+                            };
+                            if (method == "localToGlobal") {
+                                for (uint32_t id : chain) apply(id, false);
+                            } else {
+                                for (auto id = chain.rbegin(); id != chain.rend(); ++id) apply(*id, true);
+                            }
                         }
                         if (!avm1_set_member(point, "x", avm1_number(x)) ||
                             !avm1_set_member(point, "y", avm1_number(y))) return -1;
@@ -9293,6 +10235,27 @@ int execute_avm1_action_script(
                     if (!avm1_to_string(args[0], &ins)) return -1;
                     clip.text_override = v14_evaluate_edittext(clip) + ins;
                     clip.has_text_override = true;
+                } else if (method == "replaceText" && args.size() >= 3) {
+                    std::string cur = v14_evaluate_edittext(clip);
+                    std::string ins;
+                    if (!avm1_to_string(args[2], &ins)) return -1;
+                    size_t b = (size_t)std::max<int32_t>(0, (int32_t)avm1_to_number(args[0]));
+                    size_t e = (size_t)std::max<int32_t>(0, (int32_t)avm1_to_number(args[1]));
+                    b = std::min(b, cur.size());
+                    e = std::max(b, std::min(e, cur.size()));
+                    clip.text_override = cur.substr(0, b) + ins + cur.substr(e);
+                    clip.has_text_override = true;
+                } else if (method == "getTextSnapshot") {
+                    std::string collected;
+                    for (const AVM1MovieClip &child : g_state.avm1_movieclips) {
+                        if (!child.removed && child.parent_id == object.object_id && child.kind == 4) {
+                            collected += v14_evaluate_edittext(child);
+                        }
+                    }
+                    if (!avm1_make_native_object("TextSnapshot", &result)) return -1;
+                    g_state.avm1_objects[result.object_id].native_name = std::move(collected);
+                    g_state.avm1_objects[result.object_id].native_int =
+                        (int32_t)g_state.avm1_objects[result.object_id].native_name.size();
                 } else if (method == "clear") {
                     clip.draw_state = AVM1DrawState{};
                 } else if (method == "lineStyle") {
@@ -9306,6 +10269,35 @@ int execute_avm1_action_script(
                         clip.draw_state.line_thickness = (float)std::max(1.0, th);
                         clip.draw_state.line_color = (rgb << 8) | (uint32_t)llround(al * 2.55);
                     }
+                } else if (method == "lineGradientStyle") {
+                    uint32_t rgb = 0u;
+                    double al = 100.0;
+                    if (args.size() > 1 && args[1].type == AVM1ValueType::Object) {
+                        AVM1Value c0;
+                        if (avm1_get_member(args[1], "0", &c0)) rgb = (uint32_t)(int64_t)avm1_to_number(c0) & 0xFFFFFFu;
+                    }
+                    if (args.size() > 2 && args[2].type == AVM1ValueType::Object) {
+                        AVM1Value a0;
+                        if (avm1_get_member(args[2], "0", &a0)) al = std::max(0.0, std::min(100.0, avm1_to_number(a0)));
+                    }
+                    clip.draw_state.has_line = true;
+                    clip.draw_state.line_color = (rgb << 8) | (uint32_t)llround(al * 2.55);
+                } else if (method == "beginBitmapFill") {
+                    avm1_draw_flush_fill(&clip.draw_state);
+                    uint32_t rgba = 0x808080FFu;
+                    if (!args.empty() && args[0].type == AVM1ValueType::Object &&
+                        args[0].object_id < g_state.avm1_objects.size()) {
+                        const int32_t bid = g_state.avm1_objects[args[0].object_id].native_int;
+                        if (bid >= 0 && (size_t)bid < g_state.bitmap_datas.size() &&
+                            !g_state.bitmap_datas[(size_t)bid].pixels.empty()) {
+                            const uint32_t px = g_state.bitmap_datas[(size_t)bid].pixels[0];
+                            rgba = ((px & 0xFFFFFFu) << 8) | ((px >> 24) & 0xFFu);
+                        }
+                    }
+                    clip.draw_state.has_fill = true;
+                    clip.draw_state.fill_color = rgba;
+                    clip.draw_state.fill_points.clear();
+                    clip.draw_state.fill_points.push_back({clip.draw_state.pen_x, clip.draw_state.pen_y});
                 } else if (method == "beginFill") {
                     avm1_draw_flush_fill(&clip.draw_state);
                     uint32_t rgb = !args.empty() ? ((uint32_t)(int64_t)avm1_to_number(args[0]) & 0xFFFFFFu) : 0u;
@@ -12103,6 +13095,7 @@ static int load_movie_impl(const char *path)
     g_state.avm1_captured_variable_count = 0;
     g_state.compat_gaps.clear();
     g_state.native_globals.clear();
+    g_state.native_prototypes.clear();
     g_state.key_listeners.clear();
     g_state.mouse_listeners.clear();
     g_state.selection_listeners.clear();
@@ -13241,17 +14234,115 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
 {
     if (clip_id >= g_state.avm1_movieclips.size()) return;
     const AVM1MovieClip &node = g_state.avm1_movieclips[clip_id];
-    if (!node.visible || node.removed) return;
+    if (!node.visible || node.removed || node.is_runtime_mask) return;
+
+    const bool parent_clip_enabled = clip_enabled;
+    const int32_t parent_clip_x = clip_x, parent_clip_y = clip_y;
+    const int32_t parent_clip_w = clip_w, parent_clip_h = clip_h;
+    if (node.runtime_mask_clip_id > 0 &&
+        node.runtime_mask_clip_id < g_state.avm1_movieclips.size() &&
+        !g_state.avm1_movieclips[node.runtime_mask_clip_id].removed) {
+        double ml = 0, mt = 0, mr = 0, mb = 0;
+        if (v14_compute_clip_bounds(node.runtime_mask_clip_id, true, true, &ml, &mt, &mr, &mb)) {
+            const int32_t m_left = (int32_t)floor(ml);
+            const int32_t m_top = (int32_t)floor(mt);
+            const int32_t m_right = (int32_t)ceil(mr);
+            const int32_t m_bottom = (int32_t)ceil(mb);
+            if (!clip_enabled) {
+                clip_x = m_left; clip_y = m_top;
+                clip_w = std::max<int32_t>(0, m_right - m_left);
+                clip_h = std::max<int32_t>(0, m_bottom - m_top);
+                clip_enabled = true;
+            } else {
+                const int32_t r = std::min(clip_x + clip_w, m_right);
+                const int32_t b = std::min(clip_y + clip_h, m_bottom);
+                clip_x = std::max(clip_x, m_left);
+                clip_y = std::max(clip_y, m_top);
+                clip_w = std::max<int32_t>(0, r - clip_x);
+                clip_h = std::max<int32_t>(0, b - clip_y);
+            }
+            f3d_platform_set_clip_rect(clip_enabled, clip_x, clip_y, clip_w, clip_h);
+        }
+    }
 
     const F3DMatrix2D local_m = v14_clip_local_matrix(node);
-    const F3DMatrix2D world_m =
+    F3DMatrix2D world_m =
         (clip_id == 0) ? local_m : v14_compose_matrix(parent_m, local_m);
+    auto sr_it = node.properties.find("scrollRect");
+    if (sr_it != node.properties.end() && sr_it->second.type == AVM1ValueType::Object &&
+        sr_it->second.object_id < g_state.avm1_objects.size()) {
+        const auto &sr_props = g_state.avm1_objects[sr_it->second.object_id].properties;
+        auto sr_num = [&](const char *k) -> double {
+            auto f = sr_props.find(k);
+            return f != sr_props.end() ? avm1_to_number(f->second) : 0.0;
+        };
+        const double sx = sr_num("x"), sy = sr_num("y");
+        const double sw = sr_num("width"), sh = sr_num("height");
+        if (isfinite(sx) && isfinite(sy) && isfinite(sw) && isfinite(sh) && sw >= 0.0 && sh >= 0.0) {
+            const double p0x = world_m.a * sx + world_m.c * sy + world_m.tx;
+            const double p0y = world_m.b * sx + world_m.d * sy + world_m.ty;
+            const double p1x = world_m.a * (sx + sw) + world_m.c * (sy + sh) + world_m.tx;
+            const double p1y = world_m.b * (sx + sw) + world_m.d * (sy + sh) + world_m.ty;
+            const int32_t s_left = (int32_t)floor(std::min(p0x, p1x));
+            const int32_t s_top = (int32_t)floor(std::min(p0y, p1y));
+            const int32_t s_right = (int32_t)ceil(std::max(p0x, p1x));
+            const int32_t s_bottom = (int32_t)ceil(std::max(p0y, p1y));
+            if (!clip_enabled) {
+                clip_x = s_left; clip_y = s_top;
+                clip_w = std::max<int32_t>(0, s_right - s_left);
+                clip_h = std::max<int32_t>(0, s_bottom - s_top);
+                clip_enabled = true;
+            } else {
+                const int32_t r = std::min(clip_x + clip_w, s_right);
+                const int32_t b = std::min(clip_y + clip_h, s_bottom);
+                clip_x = std::max(clip_x, s_left);
+                clip_y = std::max(clip_y, s_top);
+                clip_w = std::max<int32_t>(0, r - clip_x);
+                clip_h = std::max<int32_t>(0, b - clip_y);
+            }
+            f3d_platform_set_clip_rect(clip_enabled, clip_x, clip_y, clip_w, clip_h);
+            world_m.tx -= (float)(world_m.a * sx + world_m.c * sy);
+            world_m.ty -= (float)(world_m.b * sx + world_m.d * sy);
+        }
+    }
     F3DColorTransform local_cx = node.placement_cxform;
     if (node.alpha_override) {
         local_cx.ma = (int16_t)std::max(-32768, std::min(32767,
             (int)llround(local_cx.ma * (node.alpha / 100.0))));
         local_cx.aa = (int16_t)std::max(-32768, std::min(32767,
             (int)llround(local_cx.aa * (node.alpha / 100.0))));
+    }
+    auto flt_it = node.properties.find("filters");
+    if (flt_it != node.properties.end() && flt_it->second.type == AVM1ValueType::Object &&
+        flt_it->second.object_id < g_state.avm1_objects.size()) {
+        const AVM1Object &arr = g_state.avm1_objects[flt_it->second.object_id];
+        for (size_t fi = 0; fi < 4; ++fi) {
+            char ib[8];
+            snprintf(ib, sizeof(ib), "%zu", fi);
+            auto elem = arr.properties.find(ib);
+            if (elem == arr.properties.end() || elem->second.type != AVM1ValueType::Object ||
+                elem->second.object_id >= g_state.avm1_objects.size()) continue;
+            const AVM1Object &fobj = g_state.avm1_objects[elem->second.object_id];
+            if (fobj.native_class == "ColorMatrixFilter") {
+                auto mat_p = fobj.properties.find("matrix");
+                if (mat_p != fobj.properties.end() && mat_p->second.type == AVM1ValueType::Object &&
+                    mat_p->second.object_id < g_state.avm1_objects.size()) {
+                    const auto &mp = g_state.avm1_objects[mat_p->second.object_id].properties;
+                    auto m_at = [&](const char *k, double def) {
+                        auto it = mp.find(k);
+                        return it != mp.end() ? avm1_to_number(it->second) : def;
+                    };
+                    local_cx.mr = (int16_t)std::max(-32768, std::min(32767, (int)llround(local_cx.mr * m_at("0", 1.0))));
+                    local_cx.mg = (int16_t)std::max(-32768, std::min(32767, (int)llround(local_cx.mg * m_at("6", 1.0))));
+                    local_cx.mb = (int16_t)std::max(-32768, std::min(32767, (int)llround(local_cx.mb * m_at("12", 1.0))));
+                    local_cx.ma = (int16_t)std::max(-32768, std::min(32767, (int)llround(local_cx.ma * m_at("18", 1.0))));
+                    local_cx.ar = (int16_t)std::max(-32768, std::min(32767, (int)(local_cx.ar + m_at("4", 0.0))));
+                    local_cx.ag = (int16_t)std::max(-32768, std::min(32767, (int)(local_cx.ag + m_at("9", 0.0))));
+                    local_cx.ab = (int16_t)std::max(-32768, std::min(32767, (int)(local_cx.ab + m_at("14", 0.0))));
+                    local_cx.aa = (int16_t)std::max(-32768, std::min(32767, (int)(local_cx.aa + m_at("19", 0.0))));
+                }
+            }
+        }
     }
     const F3DColorTransform world_cx = v14_compose_cxform(parent_cx, local_cx);
 
@@ -13297,6 +14388,25 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
     } else {
         if (!node.draw_state.quads.empty()) {
             v14_emit_draw_state(node.draw_state, world_m, world_cx);
+        }
+        if (node.attached_bitmap.type == AVM1ValueType::Object &&
+            node.attached_bitmap.object_id < g_state.avm1_objects.size()) {
+            const AVM1Object &bobj = g_state.avm1_objects[node.attached_bitmap.object_id];
+            if (bobj.native_class == "BitmapData" && bobj.native_int >= 0 &&
+                (size_t)bobj.native_int < g_state.bitmap_datas.size()) {
+                const AVM1BitmapData &bmp = g_state.bitmap_datas[(size_t)bobj.native_int];
+                if (!bmp.disposed && bmp.backing_bitmap_id != 0) {
+                    F3DGraphicDef gd = {};
+                    gd.x_min = 0;
+                    gd.y_min = 0;
+                    gd.x_max = bmp.width * 20;
+                    gd.y_max = bmp.height * 20;
+                    gd.is_bitmap = 1;
+                    gd.bitmap_id = bmp.backing_bitmap_id;
+                    gd.bitmap_format = bmp.backing_bitmap_format;
+                    v14_emit_graphic(gd, world_m, world_cx);
+                }
+            }
         }
         struct ClipMaskBounds {
             uint32_t clip_id;
@@ -13364,6 +14474,12 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
                             child_clip_enabled, child_x, child_y, child_w, child_h);
         }
         f3d_platform_set_clip_rect(clip_enabled, clip_x, clip_y, clip_w, clip_h);
+    }
+    if (clip_enabled != parent_clip_enabled ||
+        (clip_enabled && (clip_x != parent_clip_x || clip_y != parent_clip_y ||
+                          clip_w != parent_clip_w || clip_h != parent_clip_h))) {
+        f3d_platform_set_clip_rect(parent_clip_enabled, parent_clip_x, parent_clip_y,
+                                   parent_clip_w, parent_clip_h);
     }
 }
 

@@ -203,6 +203,66 @@ std::string env_or(const char *name, const char *fallback)
     return value && *value ? value : fallback;
 }
 
+std::string executable_directory()
+{
+    char buffer[MAX_PATH] = {};
+    DWORD length = GetModuleFileNameA(NULL, buffer, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+        return "";
+    }
+    std::string path(buffer, (size_t)length);
+    size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? "" : path.substr(0, slash);
+}
+
+bool file_exists_win32(const std::string &path)
+{
+    DWORD attrs = GetFileAttributesA(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES &&
+           (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::string resolve_romfs_root()
+{
+    const char *env = getenv("F3D_ROMFS_ROOT");
+    if (env && *env) return env;
+    const std::string exe_dir = executable_directory();
+    if (!exe_dir.empty()) {
+        if (file_exists_win32(exe_dir + "\\romfs\\timeline.bin")) {
+            return exe_dir + "\\romfs";
+        }
+        if (file_exists_win32(exe_dir + "\\timeline.bin")) {
+            return exe_dir;
+        }
+    }
+    return ".";
+}
+
+std::string resolve_save_root()
+{
+    const char *env = getenv("F3D_SAVE_ROOT");
+    if (env && *env) return env;
+    const std::string exe_dir = executable_directory();
+    if (!exe_dir.empty() &&
+        (file_exists_win32(exe_dir + "\\romfs\\timeline.bin") ||
+         file_exists_win32(exe_dir + "\\timeline.bin"))) {
+        return exe_dir + "\\saves";
+    }
+    return "saves";
+}
+
+std::string resolve_font_pack_root()
+{
+    const char *env = getenv("F3D_FONT_PACK_ROOT");
+    if (env && *env) return env;
+    const std::string exe_dir = executable_directory();
+    if (!exe_dir.empty() &&
+        file_exists_win32(exe_dir + "\\assets\\fonts\\font_families.tsv")) {
+        return exe_dir + "\\assets\\fonts";
+    }
+    return "";
+}
+
 std::string fold_font_name(const std::string &name)
 {
     std::string folded = name;
@@ -236,7 +296,7 @@ bool read_font_manifest(const std::string &path,
 
 void load_font_pack_metadata()
 {
-    const std::string root = env_or("F3D_FONT_PACK_ROOT", "");
+    const std::string root = resolve_font_pack_root();
     if (g_font_pack_metadata_loaded && g_font_pack_metadata_root == root) return;
     g_font_pack_metadata_root = root;
     g_font_pack_root = root;
@@ -271,7 +331,7 @@ bool font_name_to_wide(const std::string &name, std::wstring *wide_name)
 
 void load_private_font_collection()
 {
-    const std::string root = env_or("F3D_ROMFS_ROOT", ".");
+    const std::string root = resolve_romfs_root();
     const std::string directory = root + "\\fonts";
     if (g_private_font_directory_loaded &&
         g_private_font_directory == directory) return;
@@ -763,7 +823,7 @@ FILE *f3d_platform_open(const char *path, const char *mode)
     std::string resolved(path);
     const char prefix[] = "romfs:/";
     if (resolved.compare(0, sizeof(prefix) - 1, prefix) == 0) {
-        std::string root = env_or("F3D_ROMFS_ROOT", ".");
+        std::string root = resolve_romfs_root();
         resolved = root + "\\" + resolved.substr(sizeof(prefix) - 1);
         std::replace(resolved.begin(), resolved.end(), '/', '\\');
     }
@@ -776,7 +836,7 @@ int f3d_platform_save_path(
     if (!config || !key || !out || capacity == 0) {
         return -1;
     }
-    std::string root = env_or("F3D_SAVE_ROOT", "saves");
+    std::string root = resolve_save_root();
     CreateDirectoryA(root.c_str(), NULL);
     std::string game_dir = root + "\\" + config->game_id;
     CreateDirectoryA(game_dir.c_str(), NULL);
@@ -794,7 +854,7 @@ int f3d_platform_replace_file(const char *source, const char *destination)
 int f3d_platform_user_ini_path(const F3DConfig *config, char *out, size_t capacity)
 {
     if (!config || !out || capacity == 0) return -1;
-    std::string root = env_or("F3D_SAVE_ROOT", "saves");
+    std::string root = resolve_save_root();
     CreateDirectoryA(root.c_str(), NULL);
     std::string game_dir = root + "\\" + config->game_id;
     CreateDirectoryA(game_dir.c_str(), NULL);
@@ -1047,12 +1107,12 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
     if (asset_directory) {
         const char prefix[] = "romfs:/";
         if (root.compare(0, sizeof(prefix) - 1, prefix) == 0) {
-            root = env_or("F3D_ROMFS_ROOT", ".") + "\\" +
+            root = resolve_romfs_root() + "\\" +
                    root.substr(sizeof(prefix) - 1);
         }
         std::replace(root.begin(), root.end(), '/', '\\');
     } else {
-        root = env_or("F3D_ROMFS_ROOT", ".");
+        root = resolve_romfs_root();
     }
     int written = snprintf(filename, sizeof(filename), "%s\\sounds\\%u.wav",
                            root.c_str(), (unsigned)asset_file_id);
@@ -1316,12 +1376,12 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         if (asset_directory) {
             const char prefix[] = "romfs:/";
             if (root.compare(0, sizeof(prefix) - 1, prefix) == 0) {
-                root = env_or("F3D_ROMFS_ROOT", ".") + "\\" +
+                root = resolve_romfs_root() + "\\" +
                        root.substr(sizeof(prefix) - 1);
             }
             std::replace(root.begin(), root.end(), '/', '\\');
         } else {
-            root = env_or("F3D_ROMFS_ROOT", ".");
+            root = resolve_romfs_root();
         }
         const char *primary_ext = bitmap_format == 1 ? "png" : "jpg";
         const char *fallback_ext = bitmap_format == 1 ? "jpg" : "png";

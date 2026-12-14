@@ -429,7 +429,27 @@ def _build_name_table(font: ExtractedFont) -> bytes:
 
 def build_ttf_bytes(font: ExtractedFont) -> bytes:
     """Compile an ExtractedFont into a valid TrueType (.ttf) binary."""
-    upem = font.units_per_em
+    max_coord = max(abs(font.ascent), abs(font.descent), abs(font.leading), 1)
+    for g in font.glyphs.values():
+        max_coord = max(max_coord, abs(g.advance))
+        for c in g.contours:
+            for x, y, _ in c:
+                max_coord = max(max_coord, abs(x), abs(y))
+
+    coord_scale = 1.0
+    if font.units_per_em > 16384:
+        coord_scale = min(coord_scale, 1024.0 / font.units_per_em)
+    if max_coord * coord_scale > 16000:
+        coord_scale = min(coord_scale, 16000.0 / max_coord)
+
+    def _s(v: int) -> int:
+        return max(-16384, min(16384, round(v * coord_scale)))
+
+    upem = max(16, round(font.units_per_em * coord_scale))
+    scaled_ascent = _s(font.ascent)
+    scaled_descent = _s(font.descent)
+    scaled_leading = _s(font.leading)
+
     # Glyph 0 = .notdef (empty box), followed by sorted codepoints
     notdef_adv = round(upem * 0.5)
     notdef_box = [
@@ -446,7 +466,11 @@ def build_ttf_bytes(font: ExtractedFont) -> bytes:
     cp_to_gid: dict[int, int] = {}
     for idx, cp in enumerate(sorted_cps, start=1):
         g = font.glyphs[cp]
-        glyph_records.append((g.contours, g.advance))
+        scaled_contours = [
+            [(_s(x), _s(y), on_curve) for x, y, on_curve in c]
+            for c in g.contours
+        ]
+        glyph_records.append((scaled_contours, max(0, _s(g.advance))))
         cp_to_gid[cp] = idx
 
     # Ensure space (0x20) exists so line layout never fails
@@ -460,9 +484,9 @@ def build_ttf_bytes(font: ExtractedFont) -> bytes:
     hmtx_buf = bytearray()
 
     global_xmin = 0
-    global_ymin = font.descent
+    global_ymin = scaled_descent
     global_xmax = upem
-    global_ymax = font.ascent
+    global_ymax = scaled_ascent
     max_points = 4
     max_contours = 1
     max_adv = notdef_adv
@@ -485,8 +509,8 @@ def build_ttf_bytes(font: ExtractedFont) -> bytes:
     loca_offsets.append(len(glyf_buf))
     loca_buf = b"".join(struct.pack(">I", off) for off in loca_offsets)
 
-    ascent = max(font.ascent, global_ymax, 1)
-    descent = min(font.descent, global_ymin, 0)
+    ascent = max(scaled_ascent, global_ymax, 1)
+    descent = min(scaled_descent, global_ymin, 0)
     mac_style = (1 if font.bold else 0) | (2 if font.italic else 0)
 
     head_buf = bytearray(
@@ -513,7 +537,7 @@ def build_ttf_bytes(font: ExtractedFont) -> bytes:
         0x00010000,
         ascent,
         descent,
-        font.leading,
+        scaled_leading,
         max_adv,
         global_xmin,
         0,
@@ -552,7 +576,7 @@ def build_ttf_bytes(font: ExtractedFont) -> bytes:
         max(cp_to_gid.keys()),
         ascent,
         descent,
-        font.leading,
+        scaled_leading,
         ascent,
         abs(descent),
     )
