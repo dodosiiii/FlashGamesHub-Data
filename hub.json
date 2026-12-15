@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.4.1",
+  "latest_version": "0.4.2",
   "minimum_supported_version": "0.4.0",
   "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/FlashGamesHub.cia",
-  "sha256": "AA8413AB3551EB18D455362E20B25E36E56AC8DB0F464C463B59BC145B999FBD",
-  "release_notes": "v0.4.1 improves download buffering, removes the version label from the main screen, and includes performance refinements."
+  "sha256": "040F3D1392C497E72A7911E389DAB04303F4AB7094A8ADB9F3BFA158D7A379CA",
+  "release_notes": "v0.4.2 includes reliability, save safety, search, and compatibility improvements."
 }
