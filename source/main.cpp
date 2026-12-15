@@ -2935,9 +2935,6 @@ void drawBottomFooter(const char* idleText) {
     } else if (idleText) {
         drawText(idleText, 12, 219, 0.34f, kMuted);
     }
-    char version[32];
-    std::snprintf(version, sizeof(version), "v%s", kHubVersion);
-    drawRight(version, 308, 220, 0.30f, kFaint);
 }
 
 void drawScrollbar(float top, float height, std::size_t count, std::size_t rows, float scrollAnim) {
