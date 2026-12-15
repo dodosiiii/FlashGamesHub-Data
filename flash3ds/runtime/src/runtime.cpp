@@ -77,14 +77,30 @@ struct AVM1DrawQuad {
     uint32_t color;
 };
 
+struct AVM1DrawGradient {
+    bool active = false;
+    bool radial = false;
+    std::vector<uint32_t> colors; // RGBA8888
+    std::vector<uint8_t> ratios;
+    F3DMatrix2D matrix = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+    bool has_matrix = false;
+    double focal = 0.0;
+};
+
 struct AVM1DrawState {
     double pen_x = 0.0;
     double pen_y = 0.0;
     bool has_line = false;
     float line_thickness = 1.0f;
     uint32_t line_color = 0x000000FF;
+    AVM1DrawGradient line_grad;
     bool has_fill = false;
     uint32_t fill_color = 0x000000FF;
+    AVM1DrawGradient fill_grad;
+    bool fill_is_bitmap = false;
+    int32_t fill_bitmap_id = -1;
+    bool fill_bitmap_repeat = true;
+    F3DMatrix2D fill_bitmap_matrix = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
     std::vector<std::pair<double, double>> fill_points;
     std::vector<AVM1DrawQuad> quads;
 };
@@ -2924,7 +2940,9 @@ bool avm1_get_member(
             return true;
         }
         if (name == "blendMode") {
-            *value = avm1_string("normal");
+            const auto &properties = g_state.avm1_movieclips[object_value.object_id].properties;
+            auto mode = properties.find("blendMode");
+            *value = mode == properties.end() ? avm1_string("normal") : mode->second;
             return true;
         }
         {
@@ -4294,7 +4312,11 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
             *result = avm1_boolean(!args.empty() && avm1_add_listener(&g_state.mouse_listeners, args[0]));
         } else if (method == "removeListener") {
             *result = avm1_boolean(!args.empty() && avm1_remove_listener(&g_state.mouse_listeners, args[0]));
-        } else if (method == "show" || method == "hide") {
+        } else if (method == "show") {
+            f3d_platform_set_mouse_visible(true);
+            *result = avm1_number(1);
+        } else if (method == "hide") {
+            f3d_platform_set_mouse_visible(false);
             *result = avm1_number(0);
         } else *handled = false;
     } else if (kind == "Stage") {
@@ -7442,6 +7464,54 @@ bool avm1_load_movie_into(const std::string &url, const AVM1Value &target)
     return true;
 }
 
+static uint32_t avm1_lerp_rgba(uint32_t c0, uint32_t c1, double t)
+{
+    t = std::max(0.0, std::min(1.0, t));
+    uint32_t r = (uint32_t)llround(((c0 >> 24) & 0xFF) * (1.0 - t) + ((c1 >> 24) & 0xFF) * t);
+    uint32_t g = (uint32_t)llround(((c0 >> 16) & 0xFF) * (1.0 - t) + ((c1 >> 16) & 0xFF) * t);
+    uint32_t b = (uint32_t)llround(((c0 >> 8) & 0xFF) * (1.0 - t) + ((c1 >> 8) & 0xFF) * t);
+    uint32_t a = (uint32_t)llround((c0 & 0xFF) * (1.0 - t) + (c1 & 0xFF) * t);
+    return (r << 24) | (g << 16) | (b << 8) | a;
+}
+
+static uint32_t avm1_eval_gradient_color(const AVM1DrawGradient &grad, double x, double y,
+                                         double min_x, double min_y, double max_x, double max_y)
+{
+    if (grad.colors.empty()) return 0x000000FFu;
+    if (grad.colors.size() == 1) return grad.colors[0];
+    double gx = 0.0, gy = 0.0;
+    if (grad.has_matrix) {
+        const double det = (double)grad.matrix.a * grad.matrix.d - (double)grad.matrix.b * grad.matrix.c;
+        if (fabs(det) > 1e-9) {
+            const double dx = x - grad.matrix.tx;
+            const double dy = y - grad.matrix.ty;
+            gx = ((double)grad.matrix.d * dx - (double)grad.matrix.c * dy) / (det * 819.2);
+            gy = (-(double)grad.matrix.b * dx + (double)grad.matrix.a * dy) / (det * 819.2);
+        }
+    } else {
+        const double w = std::max(1.0, max_x - min_x);
+        const double h = std::max(1.0, max_y - min_y);
+        gx = ((x - min_x) / w) * 2.0 - 1.0;
+        gy = ((y - min_y) / h) * 2.0 - 1.0;
+    }
+    double t = grad.radial
+        ? std::max(0.0, std::min(1.0, hypot(gx - grad.focal, gy)))
+        : std::max(0.0, std::min(1.0, (gx + 1.0) * 0.5));
+    const uint8_t pos = (uint8_t)llround(t * 255.0);
+    if (pos <= grad.ratios.front()) return grad.colors.front();
+    if (pos >= grad.ratios.back()) return grad.colors.back();
+    for (size_t i = 0; i + 1 < grad.colors.size(); ++i) {
+        const uint8_t r0 = grad.ratios[i];
+        const uint8_t r1 = grad.ratios[i + 1];
+        if (pos <= r1) {
+            const double span = (double)(r1 - r0);
+            const double local_t = span > 0.0 ? (double)(pos - r0) / span : 0.0;
+            return avm1_lerp_rgba(grad.colors[i], grad.colors[i + 1], local_t);
+        }
+    }
+    return grad.colors.back();
+}
+
 void avm1_draw_line_seg(AVM1DrawState *ds, double x0, double y0, double x1, double y1)
 {
     if (!ds->has_line || ds->quads.size() >= 8192) return;
@@ -7451,6 +7521,26 @@ void avm1_draw_line_seg(AVM1DrawState *ds, double x0, double y0, double x1, doub
     double half_w = std::max(0.5, (double)ds->line_thickness * 0.5);
     double nx = -dy / len * half_w;
     double ny = dx / len * half_w;
+    if (ds->line_grad.active && ds->line_grad.colors.size() >= 2) {
+        const int segs = 8;
+        const double min_x = std::min(x0, x1), max_x = std::max(x0, x1);
+        const double min_y = std::min(y0, y1), max_y = std::max(y0, y1);
+        for (int s = 0; s < segs && ds->quads.size() < 8192; ++s) {
+            double t0 = (double)s / segs;
+            double t1 = (double)(s + 1) / segs;
+            double sx0 = x0 + dx * t0, sy0 = y0 + dy * t0;
+            double sx1 = x0 + dx * t1, sy1 = y0 + dy * t1;
+            AVM1DrawQuad q = {};
+            q.x[0] = (float)(sx0 + nx); q.y[0] = (float)(sy0 + ny);
+            q.x[1] = (float)(sx1 + nx); q.y[1] = (float)(sy1 + ny);
+            q.x[2] = (float)(sx1 - nx); q.y[2] = (float)(sy1 - ny);
+            q.x[3] = (float)(sx0 - nx); q.y[3] = (float)(sy0 - ny);
+            q.color = avm1_eval_gradient_color(ds->line_grad, (sx0 + sx1) * 0.5, (sy0 + sy1) * 0.5,
+                                               min_x, min_y, max_x, max_y);
+            ds->quads.push_back(q);
+        }
+        return;
+    }
     AVM1DrawQuad q = {};
     q.x[0] = (float)(x0 + nx); q.y[0] = (float)(y0 + ny);
     q.x[1] = (float)(x1 + nx); q.y[1] = (float)(y1 + ny);
@@ -7500,10 +7590,23 @@ void avm1_draw_flush_fill(AVM1DrawState *ds)
         return c1 >= -1e-9 && c2 >= -1e-9 && c3 >= -1e-9;
     };
 
+    double min_x = std::numeric_limits<double>::infinity();
+    double min_y = std::numeric_limits<double>::infinity();
+    double max_x = -std::numeric_limits<double>::infinity();
+    double max_y = -std::numeric_limits<double>::infinity();
+    for (const auto &p : pts) {
+        min_x = std::min(min_x, p.first);
+        min_y = std::min(min_y, p.second);
+        max_x = std::max(max_x, p.first);
+        max_y = std::max(max_y, p.second);
+    }
+
+    struct Tri { double x0, y0, x1, y1, x2, y2; };
+    std::vector<Tri> tris;
     std::vector<size_t> idx(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) idx[i] = i;
 
-    while (idx.size() >= 3 && ds->quads.size() < 8192) {
+    while (idx.size() >= 3 && tris.size() < 4096) {
         bool clipped = false;
         const size_t m = idx.size();
         for (size_t i = 0; i < m; ++i) {
@@ -7518,29 +7621,160 @@ void avm1_draw_flush_fill(AVM1DrawState *ds)
                 if (in_tri(pts[ik], pts[ip], pts[ic], pts[in])) { empty = false; break; }
             }
             if (!empty) continue;
-            AVM1DrawQuad q = {};
-            q.x[0] = (float)pts[ip].first; q.y[0] = (float)pts[ip].second;
-            q.x[1] = (float)pts[ic].first; q.y[1] = (float)pts[ic].second;
-            q.x[2] = (float)pts[in].first; q.y[2] = (float)pts[in].second;
-            q.x[3] = q.x[0];               q.y[3] = q.y[0];
-            q.color = ds->fill_color;
-            ds->quads.push_back(q);
+            tris.push_back({pts[ip].first, pts[ip].second,
+                            pts[ic].first, pts[ic].second,
+                            pts[in].first, pts[in].second});
             idx.erase(idx.begin() + (ptrdiff_t)i);
             clipped = true;
             break;
         }
         if (!clipped) {
-            for (size_t i = 1; i + 1 < idx.size() && ds->quads.size() < 8192; ++i) {
-                AVM1DrawQuad q = {};
-                q.x[0] = (float)pts[idx[0]].first;     q.y[0] = (float)pts[idx[0]].second;
-                q.x[1] = (float)pts[idx[i]].first;     q.y[1] = (float)pts[idx[i]].second;
-                q.x[2] = (float)pts[idx[i + 1]].first; q.y[2] = (float)pts[idx[i + 1]].second;
-                q.x[3] = q.x[0];                       q.y[3] = q.y[0];
-                q.color = ds->fill_color;
-                ds->quads.push_back(q);
+            for (size_t i = 1; i + 1 < idx.size() && tris.size() < 4096; ++i) {
+                tris.push_back({pts[idx[0]].first, pts[idx[0]].second,
+                                pts[idx[i]].first, pts[idx[i]].second,
+                                pts[idx[i + 1]].first, pts[idx[i + 1]].second});
             }
             break;
         }
+    }
+
+    if (ds->fill_is_bitmap && ds->fill_bitmap_id >= 0 &&
+        (size_t)ds->fill_bitmap_id < g_state.bitmap_datas.size() &&
+        !g_state.bitmap_datas[(size_t)ds->fill_bitmap_id].disposed &&
+        !g_state.bitmap_datas[(size_t)ds->fill_bitmap_id].pixels.empty()) {
+        const AVM1BitmapData &bmp = g_state.bitmap_datas[(size_t)ds->fill_bitmap_id];
+        const int32_t bw = bmp.width, bh = bmp.height;
+        const double det = (double)ds->fill_bitmap_matrix.a * ds->fill_bitmap_matrix.d -
+                           (double)ds->fill_bitmap_matrix.b * ds->fill_bitmap_matrix.c;
+        const double w = std::max(1.0, max_x - min_x);
+        const double h = std::max(1.0, max_y - min_y);
+        const double step = std::max(1.0, ceil(std::max(w, h) / 48.0));
+        auto sample_bmp = [&](double sx, double sy) -> uint32_t {
+            double u = sx, v = sy;
+            if (fabs(det) > 1e-9) {
+                double dx = sx - ds->fill_bitmap_matrix.tx;
+                double dy = sy - ds->fill_bitmap_matrix.ty;
+                u = ((double)ds->fill_bitmap_matrix.d * dx - (double)ds->fill_bitmap_matrix.c * dy) / det;
+                v = (-(double)ds->fill_bitmap_matrix.b * dx + (double)ds->fill_bitmap_matrix.a * dy) / det;
+            }
+            int32_t ix = (int32_t)floor(u);
+            int32_t iy = (int32_t)floor(v);
+            if (ds->fill_bitmap_repeat) {
+                ix = ((ix % bw) + bw) % bw;
+                iy = ((iy % bh) + bh) % bh;
+            } else {
+                ix = std::max<int32_t>(0, std::min(bw - 1, ix));
+                iy = std::max<int32_t>(0, std::min(bh - 1, iy));
+            }
+            uint32_t argb = bmp.pixels[(size_t)iy * (size_t)bw + (size_t)ix];
+            return ((argb & 0xFFFFFFu) << 8) | ((argb >> 24) & 0xFFu);
+        };
+        auto point_in_tris = [&](double px, double py) -> bool {
+            std::pair<double, double> p = {px, py};
+            for (const Tri &t : tris) {
+                double a_s = cross({t.x0, t.y0}, {t.x1, t.y1}, {t.x2, t.y2}) >= 0.0 ? 1.0 : -1.0;
+                double c1 = cross({t.x0, t.y0}, {t.x1, t.y1}, p) * a_s;
+                double c2 = cross({t.x1, t.y1}, {t.x2, t.y2}, p) * a_s;
+                double c3 = cross({t.x2, t.y2}, {t.x0, t.y0}, p) * a_s;
+                if (c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6) return true;
+            }
+            return false;
+        };
+        for (double py = min_y; py < max_y && ds->quads.size() < 8192; py += step) {
+            double cy = py + step * 0.5;
+            bool in_run = false;
+            double run_x0 = 0.0;
+            uint32_t run_col = 0;
+            for (double px = min_x; px < max_x && ds->quads.size() < 8192; px += step) {
+                double cx = px + step * 0.5;
+                bool inside = point_in_tris(cx, cy);
+                uint32_t col = inside ? sample_bmp(cx, cy) : 0u;
+                if (inside && (col & 0xFFu) != 0) {
+                    if (!in_run) {
+                        in_run = true;
+                        run_x0 = px;
+                        run_col = col;
+                    } else if (col != run_col) {
+                        AVM1DrawQuad q = {};
+                        q.x[0] = (float)run_x0; q.y[0] = (float)py;
+                        q.x[1] = (float)px;     q.y[1] = (float)py;
+                        q.x[2] = (float)px;     q.y[2] = (float)std::min(max_y, py + step);
+                        q.x[3] = (float)run_x0; q.y[3] = q.y[2];
+                        q.color = run_col;
+                        ds->quads.push_back(q);
+                        run_x0 = px;
+                        run_col = col;
+                    }
+                } else if (in_run) {
+                    AVM1DrawQuad q = {};
+                    q.x[0] = (float)run_x0; q.y[0] = (float)py;
+                    q.x[1] = (float)px;     q.y[1] = (float)py;
+                    q.x[2] = (float)px;     q.y[2] = (float)std::min(max_y, py + step);
+                    q.x[3] = (float)run_x0; q.y[3] = q.y[2];
+                    q.color = run_col;
+                    ds->quads.push_back(q);
+                    in_run = false;
+                }
+            }
+            if (in_run && ds->quads.size() < 8192) {
+                AVM1DrawQuad q = {};
+                q.x[0] = (float)run_x0; q.y[0] = (float)py;
+                q.x[1] = (float)max_x;  q.y[1] = (float)py;
+                q.x[2] = (float)max_x;  q.y[2] = (float)std::min(max_y, py + step);
+                q.x[3] = (float)run_x0; q.y[3] = q.y[2];
+                q.color = run_col;
+                ds->quads.push_back(q);
+            }
+        }
+        return;
+    }
+
+    if (ds->fill_grad.active && ds->fill_grad.colors.size() >= 2) {
+        const int N = 4;
+        auto bary = [](const Tri &t, double u, double v) -> std::pair<double, double> {
+            double w = 1.0 - u - v;
+            return {w * t.x0 + u * t.x1 + v * t.x2, w * t.y0 + u * t.y1 + v * t.y2};
+        };
+        auto emit_tri = [&](std::pair<double, double> a, std::pair<double, double> b, std::pair<double, double> c) {
+            if (ds->quads.size() >= 8192) return;
+            AVM1DrawQuad q = {};
+            q.x[0] = (float)a.first; q.y[0] = (float)a.second;
+            q.x[1] = (float)b.first; q.y[1] = (float)b.second;
+            q.x[2] = (float)c.first; q.y[2] = (float)c.second;
+            q.x[3] = q.x[0];         q.y[3] = q.y[0];
+            q.color = avm1_eval_gradient_color(
+                ds->fill_grad,
+                (a.first + b.first + c.first) / 3.0,
+                (a.second + b.second + c.second) / 3.0,
+                min_x, min_y, max_x, max_y);
+            ds->quads.push_back(q);
+        };
+        for (const Tri &t : tris) {
+            for (int i = 0; i < N; ++i) {
+                for (int j = 0; j < N - i; ++j) {
+                    double u0 = (double)i / N, v0 = (double)j / N;
+                    double u1 = (double)(i + 1) / N, v1 = (double)j / N;
+                    double u2 = (double)i / N, v2 = (double)(j + 1) / N;
+                    emit_tri(bary(t, u0, v0), bary(t, u1, v1), bary(t, u2, v2));
+                    if (i + j + 1 < N) {
+                        double u3 = (double)(i + 1) / N, v3 = (double)(j + 1) / N;
+                        emit_tri(bary(t, u1, v1), bary(t, u3, v3), bary(t, u2, v2));
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    for (const Tri &t : tris) {
+        if (ds->quads.size() >= 8192) break;
+        AVM1DrawQuad q = {};
+        q.x[0] = (float)t.x0; q.y[0] = (float)t.y0;
+        q.x[1] = (float)t.x1; q.y[1] = (float)t.y1;
+        q.x[2] = (float)t.x2; q.y[2] = (float)t.y2;
+        q.x[3] = q.x[0];      q.y[3] = q.y[0];
+        q.color = ds->fill_color;
+        ds->quads.push_back(q);
     }
 }
 
@@ -9928,8 +10162,31 @@ int execute_avm1_action_script(
                     }
                     const bool lock_center = !args.empty() && avm1_to_boolean(args[0]);
                     g_state.drag_clip_id = (int32_t)object.object_id;
-                    g_state.drag_offset_x = lock_center ? 0.0 : clip.x - g_state.input.pointer_x;
-                    g_state.drag_offset_y = lock_center ? 0.0 : clip.y - g_state.input.pointer_y;
+                    double pointer_x = (double)g_state.input.pointer_x;
+                    double pointer_y = (double)g_state.input.pointer_y;
+                    double center_x = clip.x;
+                    double center_y = clip.y;
+                    double bounds_left, bounds_top, bounds_right, bounds_bottom;
+                    if (lock_center && avm1_movieclip_bounds(object.object_id,
+                            &bounds_left, &bounds_top, &bounds_right, &bounds_bottom)) {
+                        center_x = (bounds_left + bounds_right) * 0.5;
+                        center_y = (bounds_top + bounds_bottom) * 0.5;
+                    }
+                    if (g_state.has_v14_tree && clip.parent_id < g_state.avm1_movieclips.size()) {
+                        const F3DMatrix2D inv = v14_invert_matrix(v14_clip_world_matrix(clip.parent_id));
+                        pointer_x = inv.a * pointer_x + inv.c * pointer_y + inv.tx;
+                        pointer_y = inv.b * (double)g_state.input.pointer_x +
+                                    inv.d * (double)g_state.input.pointer_y + inv.ty;
+                        if (lock_center) {
+                            const double world_cx = center_x, world_cy = center_y;
+                            center_x = inv.a * world_cx + inv.c * world_cy + inv.tx;
+                            center_y = inv.b * world_cx + inv.d * world_cy + inv.ty;
+                        }
+                    }
+                    g_state.drag_offset_x = lock_center
+                        ? clip.x - center_x : clip.x - pointer_x;
+                    g_state.drag_offset_y = lock_center
+                        ? clip.y - center_y : clip.y - pointer_y;
                     g_state.drag_has_bounds = args.size() >= 5;
                     if (g_state.drag_has_bounds) {
                         g_state.drag_min_x = avm1_to_number(args[1]);
@@ -9942,7 +10199,7 @@ int execute_avm1_action_script(
                 } else if (method == "getBytesLoaded" || method == "getBytesTotal") {
                     result = avm1_number(100);  // le film est déjà entièrement en mémoire
                 } else if (method == "getSWFVersion") {
-                    result = avm1_number(8);
+                    result = avm1_number(g_state.swf_version);
                 } else if (method == "getInstanceAtDepth") {
                     const double raw_depth = args.empty() ? NAN : avm1_to_number(args[0]);
                     for (size_t id = 1; id < g_state.avm1_movieclips.size(); ++id) {
@@ -10259,6 +10516,7 @@ int execute_avm1_action_script(
                 } else if (method == "clear") {
                     clip.draw_state = AVM1DrawState{};
                 } else if (method == "lineStyle") {
+                    clip.draw_state.line_grad = AVM1DrawGradient{};
                     if (args.empty() || args[0].type == AVM1ValueType::Undefined) {
                         clip.draw_state.has_line = false;
                     } else {
@@ -10269,32 +10527,124 @@ int execute_avm1_action_script(
                         clip.draw_state.line_thickness = (float)std::max(1.0, th);
                         clip.draw_state.line_color = (rgb << 8) | (uint32_t)llround(al * 2.55);
                     }
-                } else if (method == "lineGradientStyle") {
-                    uint32_t rgb = 0u;
-                    double al = 100.0;
+                } else if (method == "lineGradientStyle" || method == "beginGradientFill") {
+                    const bool is_line = (method == "lineGradientStyle");
+                    if (!is_line) {
+                        avm1_draw_flush_fill(&clip.draw_state);
+                    }
+                    AVM1DrawGradient grad;
+                    std::string gtype;
+                    if (!args.empty() && avm1_to_string(args[0], &gtype)) {
+                        grad.radial = (gtype == "radial");
+                    }
+                    size_t stop_count = 0;
                     if (args.size() > 1 && args[1].type == AVM1ValueType::Object) {
-                        AVM1Value c0;
-                        if (avm1_get_member(args[1], "0", &c0)) rgb = (uint32_t)(int64_t)avm1_to_number(c0) & 0xFFFFFFu;
+                        AVM1Value len_v;
+                        if (avm1_get_member(args[1], "length", &len_v)) {
+                            stop_count = (size_t)std::max(0.0, std::min(15.0, avm1_to_number(len_v)));
+                        }
                     }
-                    if (args.size() > 2 && args[2].type == AVM1ValueType::Object) {
-                        AVM1Value a0;
-                        if (avm1_get_member(args[2], "0", &a0)) al = std::max(0.0, std::min(100.0, avm1_to_number(a0)));
+                    for (size_t i = 0; i < stop_count; ++i) {
+                        char idx_buf[8];
+                        snprintf(idx_buf, sizeof(idx_buf), "%zu", i);
+                        uint32_t rgb = 0u;
+                        double al = 100.0;
+                        uint8_t ratio = stop_count > 1 ? (uint8_t)llround(255.0 * i / (stop_count - 1)) : 0;
+                        AVM1Value cv, av, rv;
+                        if (avm1_get_member(args[1], idx_buf, &cv)) {
+                            rgb = (uint32_t)(int64_t)avm1_to_number(cv) & 0xFFFFFFu;
+                        }
+                        if (args.size() > 2 && args[2].type == AVM1ValueType::Object &&
+                            avm1_get_member(args[2], idx_buf, &av)) {
+                            al = std::max(0.0, std::min(100.0, avm1_to_number(av)));
+                        }
+                        if (args.size() > 3 && args[3].type == AVM1ValueType::Object &&
+                            avm1_get_member(args[3], idx_buf, &rv)) {
+                            ratio = (uint8_t)std::max(0.0, std::min(255.0, avm1_to_number(rv)));
+                        }
+                        grad.colors.push_back((rgb << 8) | (uint32_t)llround(al * 2.55));
+                        grad.ratios.push_back(ratio);
                     }
-                    clip.draw_state.has_line = true;
-                    clip.draw_state.line_color = (rgb << 8) | (uint32_t)llround(al * 2.55);
+                    if (args.size() > 4 && args[4].type == AVM1ValueType::Object) {
+                        AVM1Value mtype;
+                        std::string mtype_s;
+                        if (avm1_get_member(args[4], "matrixType", &mtype) &&
+                            avm1_to_string(mtype, &mtype_s) && mtype_s == "box") {
+                            AVM1Value vx, vy, vw, vh, vr;
+                            double x = avm1_get_member(args[4], "x", &vx) ? avm1_to_number(vx) : 0.0;
+                            double y = avm1_get_member(args[4], "y", &vy) ? avm1_to_number(vy) : 0.0;
+                            double w = avm1_get_member(args[4], "w", &vw) ? avm1_to_number(vw) : 100.0;
+                            double h = avm1_get_member(args[4], "h", &vh) ? avm1_to_number(vh) : 100.0;
+                            double r = avm1_get_member(args[4], "r", &vr) ? avm1_to_number(vr) : 0.0;
+                            double cs = cos(r), sn = sin(r);
+                            grad.matrix.a = (float)(cs * (w / 1638.4));
+                            grad.matrix.b = (float)(sn * (w / 1638.4));
+                            grad.matrix.c = (float)(-sn * (h / 1638.4));
+                            grad.matrix.d = (float)(cs * (h / 1638.4));
+                            grad.matrix.tx = (float)(x + w * 0.5);
+                            grad.matrix.ty = (float)(y + h * 0.5);
+                            grad.has_matrix = true;
+                        } else {
+                            AVM1Value va, vb, vc, vd, vtx, vty;
+                            if (avm1_get_member(args[4], "a", &va)) grad.matrix.a = (float)avm1_to_number(va);
+                            if (avm1_get_member(args[4], "b", &vb)) grad.matrix.b = (float)avm1_to_number(vb);
+                            if (avm1_get_member(args[4], "c", &vc)) grad.matrix.c = (float)avm1_to_number(vc);
+                            if (avm1_get_member(args[4], "d", &vd)) grad.matrix.d = (float)avm1_to_number(vd);
+                            if (avm1_get_member(args[4], "tx", &vtx)) grad.matrix.tx = (float)avm1_to_number(vtx);
+                            if (avm1_get_member(args[4], "ty", &vty)) grad.matrix.ty = (float)avm1_to_number(vty);
+                            grad.has_matrix = true;
+                        }
+                    }
+                    if (args.size() > 7) {
+                        grad.focal = std::max(-1.0, std::min(1.0, avm1_to_number(args[7])));
+                    }
+                    grad.active = grad.colors.size() >= 2;
+                    uint32_t fallback_col = grad.colors.empty() ? 0x000000FFu : grad.colors[0];
+                    if (is_line) {
+                        clip.draw_state.has_line = true;
+                        clip.draw_state.line_color = fallback_col;
+                        clip.draw_state.line_grad = std::move(grad);
+                    } else {
+                        clip.draw_state.has_fill = true;
+                        clip.draw_state.fill_is_bitmap = false;
+                        clip.draw_state.fill_bitmap_id = -1;
+                        clip.draw_state.fill_color = fallback_col;
+                        clip.draw_state.fill_grad = std::move(grad);
+                        clip.draw_state.fill_points.clear();
+                        clip.draw_state.fill_points.push_back({clip.draw_state.pen_x, clip.draw_state.pen_y});
+                    }
                 } else if (method == "beginBitmapFill") {
                     avm1_draw_flush_fill(&clip.draw_state);
                     uint32_t rgba = 0x808080FFu;
+                    int32_t bid = -1;
                     if (!args.empty() && args[0].type == AVM1ValueType::Object &&
                         args[0].object_id < g_state.avm1_objects.size()) {
-                        const int32_t bid = g_state.avm1_objects[args[0].object_id].native_int;
+                        bid = g_state.avm1_objects[args[0].object_id].native_int;
                         if (bid >= 0 && (size_t)bid < g_state.bitmap_datas.size() &&
                             !g_state.bitmap_datas[(size_t)bid].pixels.empty()) {
                             const uint32_t px = g_state.bitmap_datas[(size_t)bid].pixels[0];
                             rgba = ((px & 0xFFFFFFu) << 8) | ((px >> 24) & 0xFFu);
+                        } else {
+                            bid = -1;
                         }
                     }
+                    F3DMatrix2D bmat = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+                    if (args.size() > 1 && args[1].type == AVM1ValueType::Object) {
+                        AVM1Value va, vb, vc, vd, vtx, vty;
+                        if (avm1_get_member(args[1], "a", &va)) bmat.a = (float)avm1_to_number(va);
+                        if (avm1_get_member(args[1], "b", &vb)) bmat.b = (float)avm1_to_number(vb);
+                        if (avm1_get_member(args[1], "c", &vc)) bmat.c = (float)avm1_to_number(vc);
+                        if (avm1_get_member(args[1], "d", &vd)) bmat.d = (float)avm1_to_number(vd);
+                        if (avm1_get_member(args[1], "tx", &vtx)) bmat.tx = (float)avm1_to_number(vtx);
+                        if (avm1_get_member(args[1], "ty", &vty)) bmat.ty = (float)avm1_to_number(vty);
+                    }
+                    bool repeat = args.size() > 2 ? avm1_to_boolean(args[2]) : true;
                     clip.draw_state.has_fill = true;
+                    clip.draw_state.fill_grad = AVM1DrawGradient{};
+                    clip.draw_state.fill_is_bitmap = (bid >= 0);
+                    clip.draw_state.fill_bitmap_id = bid;
+                    clip.draw_state.fill_bitmap_repeat = repeat;
+                    clip.draw_state.fill_bitmap_matrix = bmat;
                     clip.draw_state.fill_color = rgba;
                     clip.draw_state.fill_points.clear();
                     clip.draw_state.fill_points.push_back({clip.draw_state.pen_x, clip.draw_state.pen_y});
@@ -10303,22 +10653,9 @@ int execute_avm1_action_script(
                     uint32_t rgb = !args.empty() ? ((uint32_t)(int64_t)avm1_to_number(args[0]) & 0xFFFFFFu) : 0u;
                     double al = args.size() > 1 ? std::max(0.0, std::min(100.0, avm1_to_number(args[1]))) : 100.0;
                     clip.draw_state.has_fill = true;
-                    clip.draw_state.fill_color = (rgb << 8) | (uint32_t)llround(al * 2.55);
-                    clip.draw_state.fill_points.clear();
-                    clip.draw_state.fill_points.push_back({clip.draw_state.pen_x, clip.draw_state.pen_y});
-                } else if (method == "beginGradientFill") {
-                    avm1_draw_flush_fill(&clip.draw_state);
-                    uint32_t rgb = 0u;
-                    double al = 100.0;
-                    if (args.size() > 1 && args[1].type == AVM1ValueType::Object) {
-                        AVM1Value c0;
-                        if (avm1_get_member(args[1], "0", &c0)) rgb = (uint32_t)(int64_t)avm1_to_number(c0) & 0xFFFFFFu;
-                    }
-                    if (args.size() > 2 && args[2].type == AVM1ValueType::Object) {
-                        AVM1Value a0;
-                        if (avm1_get_member(args[2], "0", &a0)) al = std::max(0.0, std::min(100.0, avm1_to_number(a0)));
-                    }
-                    clip.draw_state.has_fill = true;
+                    clip.draw_state.fill_grad = AVM1DrawGradient{};
+                    clip.draw_state.fill_is_bitmap = false;
+                    clip.draw_state.fill_bitmap_id = -1;
                     clip.draw_state.fill_color = (rgb << 8) | (uint32_t)llround(al * 2.55);
                     clip.draw_state.fill_points.clear();
                     clip.draw_state.fill_points.push_back({clip.draw_state.pen_x, clip.draw_state.pen_y});
@@ -10546,6 +10883,48 @@ int execute_avm1_action_script(
                     } else if (hit && args.size() >= 2) {
                         double px = avm1_to_number(args[0]), py = avm1_to_number(args[1]);
                         hit = isfinite(px) && isfinite(py) && px >= left && px <= right && py >= top && py <= bottom;
+                        // AVM1's third hitTest argument requests a shape test.  The
+                        // converted timeline retains rectangular display bounds, so
+                        // test each visible item instead of the union bounds. This
+                        // preserves holes between disjoint items without claiming
+                        // pixel-perfect coverage for vector contours.
+                        if (hit && args.size() >= 3 && avm1_to_boolean(args[2]) &&
+                            !g_state.has_v14_tree && object.object_id < g_state.avm1_movieclips.size()) {
+                            const F3DFrame &frame = g_state.frames[g_state.current_frame];
+                            bool shape_hit = false;
+                            for (const F3DRect &rect : frame.rectangles) {
+                                if (!avm1_context_belongs_to(rect.context_id, object.object_id)) continue;
+                                double x0 = rect.x, y0 = rect.y;
+                                double x1 = x0 + rect.width, y1 = y0 + rect.height;
+                                uint16_t current = rect.context_id;
+                                bool visible = true;
+                                for (size_t guard = 0; current != 0 &&
+                                     guard < g_state.avm1_movieclips.size(); ++guard) {
+                                    if (current >= g_state.avm1_movieclips.size()) break;
+                                    const AVM1MovieClip &ancestor = g_state.avm1_movieclips[current];
+                                    if (!ancestor.visible || ancestor.removed) {
+                                        visible = false;
+                                        break;
+                                    }
+                                    for (const F3DFrame::ActiveClip &active : frame.active_clips) {
+                                        if (active.context_id != current) continue;
+                                        const double dx = ancestor.x_override
+                                            ? (ancestor.x - active.local_x) * active.parent_xscale / 100.0 : 0.0;
+                                        const double dy = ancestor.y_override
+                                            ? (ancestor.y - active.local_y) * active.parent_yscale / 100.0 : 0.0;
+                                        x0 += dx; x1 += dx; y0 += dy; y1 += dy;
+                                        break;
+                                    }
+                                    current = (uint16_t)ancestor.parent_id;
+                                }
+                                if (visible && px >= std::min(x0, x1) && px <= std::max(x0, x1) &&
+                                    py >= std::min(y0, y1) && py <= std::max(y0, y1)) {
+                                    shape_hit = true;
+                                    break;
+                                }
+                            }
+                            hit = shape_hit;
+                        }
                     } else hit = false;
                     result = avm1_boolean(hit);
                 } else if (method == "play") {
@@ -13467,6 +13846,9 @@ int dispatch_input_listeners()
         !avm1_broadcast(g_state.mouse_listeners, "onMouseUp", {})) return -1;
     if ((input.pointer_x != g_state.pointer_last_x || input.pointer_y != g_state.pointer_last_y) &&
         !avm1_broadcast(g_state.mouse_listeners, "onMouseMove", {})) return -1;
+    if (input.wheel_delta != 0 &&
+        !avm1_broadcast(g_state.mouse_listeners, "onMouseWheel",
+                        {avm1_number((double)input.wheel_delta), avm1_undefined()})) return -1;
     return avm1_fire_due_timers() ? 0 : -1;
 }
 } // namespace
@@ -14623,12 +15005,23 @@ static int run_impl(void)
         g_state.pointer_last_y = g_state.input.pointer_y;
         g_state.pointer_was_down = g_state.input.pointer_down;
         if (g_state.drag_clip_id >= 0) {
-            if (!g_state.input.pointer_down || (size_t)g_state.drag_clip_id >= g_state.avm1_movieclips.size()) {
+            if ((size_t)g_state.drag_clip_id >= g_state.avm1_movieclips.size() ||
+                g_state.avm1_movieclips[(size_t)g_state.drag_clip_id].removed) {
                 g_state.drag_clip_id = -1;
             } else {
                 AVM1MovieClip &clip = g_state.avm1_movieclips[(size_t)g_state.drag_clip_id];
-                double x = g_state.input.pointer_x + g_state.drag_offset_x;
-                double y = g_state.input.pointer_y + g_state.drag_offset_y;
+                double px = (double)g_state.input.pointer_x;
+                double py = (double)g_state.input.pointer_y;
+                if (g_state.has_v14_tree &&
+                    clip.parent_id < g_state.avm1_movieclips.size()) {
+                    const F3DMatrix2D inv = v14_invert_matrix(v14_clip_world_matrix(clip.parent_id));
+                    const double nx = inv.a * px + inv.c * py + inv.tx;
+                    const double ny = inv.b * px + inv.d * py + inv.ty;
+                    px = nx;
+                    py = ny;
+                }
+                double x = px + g_state.drag_offset_x;
+                double y = py + g_state.drag_offset_y;
                 if (g_state.drag_has_bounds) {
                     x = std::max(g_state.drag_min_x, std::min(g_state.drag_max_x, x));
                     y = std::max(g_state.drag_min_y, std::min(g_state.drag_max_y, y));
@@ -14697,7 +15090,8 @@ static int run_impl(void)
                         g_state.initialized = false;
                         return -1;
                     }
-                    if ((!g_state.playing && !child_playing) || g_state.frame_actions_pending) {
+                    if ((!g_state.playing && !child_playing && !g_state.has_v14_tree) ||
+                        g_state.frame_actions_pending) {
                         break;
                     }
                 }

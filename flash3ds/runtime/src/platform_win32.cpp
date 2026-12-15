@@ -51,6 +51,7 @@ int g_stage_height = 240;
 bool g_clip_enabled = false;
 int32_t g_clip_x = 0, g_clip_y = 0, g_clip_w = 0, g_clip_h = 0;
 bool g_hand_cursor = false;
+bool g_mouse_visible = true;
 bool g_host_physical_down[256] = {};
 uint8_t g_host_physical_codes[256] = {};
 ULONG_PTR g_gdiplus_token = 0;
@@ -504,6 +505,28 @@ uint8_t flash_key_code(WPARAM key)
     case VK_DOWN: return 40;
     case VK_INSERT: return 45;
     case VK_DELETE: return 46;
+    case VK_NUMPAD0: case VK_NUMPAD1: case VK_NUMPAD2: case VK_NUMPAD3:
+    case VK_NUMPAD4: case VK_NUMPAD5: case VK_NUMPAD6: case VK_NUMPAD7:
+    case VK_NUMPAD8: case VK_NUMPAD9: return (uint8_t)key;
+    case VK_MULTIPLY: return 106;
+    case VK_ADD: return 107;
+    case VK_SUBTRACT: return 109;
+    case VK_DECIMAL: return 110;
+    case VK_DIVIDE: return 111;
+    case VK_F1: case VK_F2: case VK_F3: case VK_F4:
+    case VK_F5: case VK_F6: case VK_F7: case VK_F8:
+    case VK_F9: case VK_F10: case VK_F11: case VK_F12: return (uint8_t)key;
+    case VK_OEM_1: return 186;
+    case VK_OEM_PLUS: return 187;
+    case VK_OEM_COMMA: return 188;
+    case VK_OEM_MINUS: return 189;
+    case VK_OEM_PERIOD: return 190;
+    case VK_OEM_2: return 191;
+    case VK_OEM_3: return 192;
+    case VK_OEM_4: return 219;
+    case VK_OEM_5: return 220;
+    case VK_OEM_6: return 221;
+    case VK_OEM_7: return 222;
     default: return 0;
     }
 }
@@ -600,7 +623,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     }
     if (message == WM_SETCURSOR && LOWORD(lparam) == HTCLIENT) {
-        SetCursor(LoadCursor(NULL, g_hand_cursor ? IDC_HAND : IDC_ARROW));
+        SetCursor(g_mouse_visible
+            ? LoadCursor(NULL, g_hand_cursor ? IDC_HAND : IDC_ARROW)
+            : NULL);
         return TRUE;
     }
     if (g_current_input) {
@@ -618,6 +643,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             ReleaseCapture();
             g_current_input->pointer_down = false;
             break;
+        case WM_MOUSEWHEEL: {
+            const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
+            if (delta != 0) {
+                g_current_input->wheel_delta += (int16_t)(delta / 40);
+            }
+            break;
+        }
         case WM_KEYDOWN:
         case WM_KEYUP: {
             bool pressed = message == WM_KEYDOWN;
@@ -953,6 +985,7 @@ void f3d_platform_poll(F3DPlatformInput *input)
     reclaim_audio_voices();
     g_current_input = input;
     input->pointer_pressed = false;
+    input->wheel_delta = 0;
     memset(input->key_pressed, 0, sizeof(input->key_pressed));
     memset(input->key_released, 0, sizeof(input->key_released));
     MSG message;
@@ -1038,7 +1071,24 @@ int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
 void f3d_platform_set_hand_cursor(bool enabled)
 {
     g_hand_cursor = enabled;
-    SetCursor(LoadCursor(NULL, enabled ? IDC_HAND : IDC_ARROW));
+    SetCursor(g_mouse_visible ? LoadCursor(NULL, enabled ? IDC_HAND : IDC_ARROW) : NULL);
+}
+
+void f3d_platform_set_mouse_visible(bool visible)
+{
+    g_mouse_visible = visible;
+    if (g_window) {
+        POINT pt;
+        if (GetCursorPos(&pt) && ScreenToClient(g_window, &pt)) {
+            RECT rc;
+            GetClientRect(g_window, &rc);
+            if (PtInRect(&rc, pt)) {
+                SetCursor(visible
+                    ? LoadCursor(NULL, g_hand_cursor ? IDC_HAND : IDC_ARROW)
+                    : NULL);
+            }
+        }
+    }
 }
 
 void f3d_platform_begin_frame(uint32_t background_color)
@@ -1070,9 +1120,10 @@ void f3d_platform_begin_frame(uint32_t background_color)
         }
         if (g_gdiplus_token) {
             g_frame_graphics = new Gdiplus::Graphics(device);
-            g_frame_graphics->SetCompositingQuality(Gdiplus::CompositingQualityHighSpeed);
-            g_frame_graphics->SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
-            g_frame_graphics->SetSmoothingMode(Gdiplus::SmoothingModeHighSpeed);
+            g_frame_graphics->SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+            g_frame_graphics->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBilinear);
+            g_frame_graphics->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            g_frame_graphics->SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
             g_frame_graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
         }
         release_frame_dc(device);
@@ -1528,6 +1579,25 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     std::wstring resolved_font_name = font_name;
     const bool private_font_loaded =
         load_private_font(font_face, font_name.c_str(), &resolved_font_name);
+    auto font_supports_wide_text = [&](Gdiplus::Font *f) -> bool {
+        if (!f || f->GetLastStatus() != Gdiplus::Ok || wide_text.empty()) return true;
+        LOGFONTW lf = {};
+        if (f->GetLogFontW(graphics, &lf) != Gdiplus::Ok) return true;
+        HFONT hf = CreateFontIndirectW(&lf);
+        if (!hf) return true;
+        HGDIOBJ old = SelectObject(device, hf);
+        std::vector<WORD> glyphs(wide_text.size(), 0);
+        const DWORD res = GetGlyphIndicesW(
+            device, wide_text.c_str(), (int)wide_text.size(),
+            glyphs.data(), GGI_MARK_NONEXISTING_GLYPHS);
+        SelectObject(device, old);
+        DeleteObject(hf);
+        if (res == GDI_ERROR) return true;
+        for (size_t i = 0; i < wide_text.size(); ++i) {
+            if (wide_text[i] > 0x20 && glyphs[i] == 0xFFFF) return false;
+        }
+        return true;
+    };
     auto make_font = [&](float px) -> std::unique_ptr<Gdiplus::Font> {
         std::unique_ptr<Gdiplus::Font> created;
         if (private_font_loaded && g_private_fonts) {
@@ -1540,7 +1610,11 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
                     resolved_font_name.c_str(), px, Gdiplus::FontStyleRegular,
                     Gdiplus::UnitPixel, g_private_fonts.get()));
             }
-        } else {
+            if (created && !font_supports_wide_text(created.get())) {
+                created.reset();
+            }
+        }
+        if (!created) {
             created.reset(new Gdiplus::Font(
                 font_name.c_str(), px, font_style, Gdiplus::UnitPixel));
         }
@@ -1652,7 +1726,7 @@ void f3d_platform_end_frame(void)
         delete g_frame_graphics;
         g_frame_graphics = NULL;
     }
-    if (g_config.cursor_mode != F3D_CURSOR_TOUCH) {
+    if (g_config.cursor_mode != F3D_CURSOR_TOUCH && g_mouse_visible) {
         RECT client;
         GetClientRect(g_window, &client);
         const int client_width = client.right - client.left;
@@ -1666,6 +1740,16 @@ void f3d_platform_end_frame(void)
             const int view_height = (int)(g_stage_height * scale);
             const int x = (client_width - view_width) / 2 + (int)(g_cursor_x * scale);
             const int y = (client_height - view_height) / 2 + (int)(g_cursor_y * scale);
+            HPEN outline = CreatePen(PS_SOLID, 3, RGB(0, 0, 0));
+            if (outline) {
+                HGDIOBJ previous = SelectObject(device, outline);
+                MoveToEx(device, x - 7, y, NULL);
+                LineTo(device, x + 8, y);
+                MoveToEx(device, x, y - 7, NULL);
+                LineTo(device, x, y + 8);
+                SelectObject(device, previous);
+                DeleteObject(outline);
+            }
             HPEN pen = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
             if (pen) {
                 HGDIOBJ previous = SelectObject(device, pen);

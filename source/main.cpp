@@ -119,9 +119,9 @@ constexpr float kGameUpdateButtonX = 166.0f;
 constexpr float kGameUpdateButtonW = 144.0f;
 constexpr float kLangFrX = 22.0f;
 constexpr float kLangEnX = 162.0f;
-constexpr float kLangY = 76.0f;
+constexpr float kLangY = 54.0f;
 constexpr float kLangW = 128.0f;
-constexpr float kLangH = 34.0f;
+constexpr float kLangH = 24.0f;
 constexpr float kClearCacheX = 10.0f;
 constexpr float kClearCacheY = 174.0f;
 constexpr float kClearCacheW = 300.0f;
@@ -150,6 +150,27 @@ struct TileIconEntry {
 constexpr std::size_t kTileIconCacheSize = 12;
 TileIconEntry gTileIconCache[kTileIconCacheSize]{};
 std::size_t gNextTileIconCacheEntry = 0;
+C2D_SpriteSheet gRetiredTileSheets[kTileIconCacheSize]{};
+std::size_t gRetiredTileSheetCount = 0;
+
+C2D_SpriteSheet loadValidSpriteSheet(const char* path) {
+    C2D_SpriteSheet sheet = C2D_SpriteSheetLoad(path);
+    if (sheet && C2D_SpriteSheetCount(sheet) == 0) {
+        C2D_SpriteSheetFree(sheet);
+        return nullptr;
+    }
+    return sheet;
+}
+
+void flushRetiredTileSheets() {
+    for (std::size_t i = 0; i < gRetiredTileSheetCount; ++i) {
+        if (gRetiredTileSheets[i]) {
+            C2D_SpriteSheetFree(gRetiredTileSheets[i]);
+            gRetiredTileSheets[i] = nullptr;
+        }
+    }
+    gRetiredTileSheetCount = 0;
+}
 
 GameCatalog gCatalog{};
 GameCatalog gCachedCatalog{};
@@ -328,7 +349,6 @@ constexpr Translation kTranslations[] = {
     {"%s utilisés (%u %%)", "%s used (%u %%)"},
     {"Jeux installés  %s", "Installed games  %s"},
     {"Genre : %s", "Genre: %s"},
-    {"Crédit", "Credit"},
     {"Tous", "All"},
     {"Rechercher", "Search"},
     {"Favoris", "Favorites"},
@@ -1523,7 +1543,7 @@ void requestStoreScreenshot() {
                   game->id, static_cast<unsigned>(gStoreScreenshotIndex), static_cast<unsigned long>(pathHash));
     struct stat info{};
     if (stat(localPath, &info) == 0 && info.st_size > 0) {
-        gStoreScreenshotSheet = C2D_SpriteSheetLoad(localPath);
+        gStoreScreenshotSheet = loadValidSpriteSheet(localPath);
         if (gStoreScreenshotSheet) {
             std::snprintf(gStoreScreenshotSheetPath, sizeof(gStoreScreenshotSheetPath), "%s", localPath);
             return;
@@ -1533,7 +1553,7 @@ void requestStoreScreenshot() {
     char embeddedPath[256];
     const char* relativePath = mediaPath[0] == '/' ? mediaPath + 1 : mediaPath;
     std::snprintf(embeddedPath, sizeof(embeddedPath), "romfs:/%s", relativePath);
-    gStoreScreenshotSheet = C2D_SpriteSheetLoad(embeddedPath);
+    gStoreScreenshotSheet = loadValidSpriteSheet(embeddedPath);
     if (gStoreScreenshotSheet) {
         std::snprintf(gStoreScreenshotSheetPath, sizeof(gStoreScreenshotSheetPath), "%s", embeddedPath);
         return;
@@ -2208,6 +2228,11 @@ void applyDownloadedCatalog() {
             char selectedId[64]{};
             if (const CatalogGame* selected = selectedStoreGame())
                 std::snprintf(selectedId, sizeof(selectedId), "%s", selected->id);
+            char detailId[64]{};
+            if (gStoreDetailOpen) {
+                if (const CatalogGame* active = activeStoreGame())
+                    std::snprintf(detailId, sizeof(detailId), "%s", active->id);
+            }
             gCatalog = gDownloadedCatalog;
             gCatalogLoaded = true;
             if (!gSeenGameListLoaded && !saveSeenGameIds()) {
@@ -2221,9 +2246,25 @@ void applyDownloadedCatalog() {
                 clampScroll(gStoreSel, gFilteredCount, kStoreRows, &gStoreScroll);
                 break;
             }
+            if (gStoreDetailOpen) {
+                bool foundDetail = false;
+                if (detailId[0]) {
+                    for (std::size_t i = 0; i < gCatalog.count; ++i) {
+                        if (std::strcmp(gCatalog.games[i].id, detailId) == 0) {
+                            gStoreDetailGameIndex = i;
+                            foundDetail = true;
+                            break;
+                        }
+                    }
+                }
+                if (!foundDetail) closeStoreDetail();
+            }
             gDescriptionWrap.valid = false;
-            if (gInstalledGamesLoaded && gLibrarySel >= gInstalledGames.count) gLibrarySel = 0;
             syncInstalledCiaGames();
+            if (gInstalledGamesLoaded && gLibrarySel >= gInstalledGames.count) {
+                gLibrarySel = gInstalledGames.count ? gInstalledGames.count - 1 : 0;
+            }
+            clampScroll(gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
             invalidateUpdateCache();
             const std::size_t pendingUpdates = countGameUpdates();
             if (!gUpdateToastShown && pendingUpdates > 0) {
@@ -2336,7 +2377,11 @@ C2D_SpriteSheet loadTileIcon(const CatalogGame* game) {
 
     TileIconEntry& entry = found ? *found : gTileIconCache[gNextTileIconCacheEntry];
     if (!found) {
-        if (entry.sheet) C2D_SpriteSheetFree(entry.sheet);
+        if (entry.sheet) {
+            if (gRetiredTileSheetCount >= kTileIconCacheSize) return nullptr;
+            gRetiredTileSheets[gRetiredTileSheetCount++] = entry.sheet;
+            entry.sheet = nullptr;
+        }
         entry = TileIconEntry{};
         std::snprintf(entry.source, sizeof(entry.source), "%s", source);
         entry.loaded = true;
@@ -2347,7 +2392,7 @@ C2D_SpriteSheet loadTileIcon(const CatalogGame* game) {
         const char* relative = source[0] == '/' ? source + 1 : source;
         char embeddedPath[320];
         std::snprintf(embeddedPath, sizeof(embeddedPath), "romfs:/%s", relative);
-        entry.sheet = C2D_SpriteSheetLoad(embeddedPath);
+        entry.sheet = loadValidSpriteSheet(embeddedPath);
     }
     if (!entry.sheet) {
         u32 pathHash = 2166136261u;
@@ -2359,7 +2404,7 @@ C2D_SpriteSheet loadTileIcon(const CatalogGame* game) {
                       game->id, static_cast<unsigned long>(pathHash));
         struct stat info{};
         if (stat(cachedPath, &info) == 0 && info.st_size > 0) {
-            entry.sheet = C2D_SpriteSheetLoad(cachedPath);
+            entry.sheet = loadValidSpriteSheet(cachedPath);
             if (!entry.sheet) std::remove(cachedPath);
         }
     }
@@ -2379,6 +2424,7 @@ void drawTileIcon(const CatalogGame* game, float x, float y, float size) {
 }
 
 void freeTileIconCache() {
+    flushRetiredTileSheets();
     for (TileIconEntry& entry : gTileIconCache) {
         if (entry.sheet) C2D_SpriteSheetFree(entry.sheet);
         entry = TileIconEntry{};
@@ -2470,11 +2516,6 @@ void drawGameDetail(const CatalogGame& game) {
     const float columnX = 138.0f + enterOffset;
     constexpr float columnWidth = 242.0f;
     char fitted[128];
-    if (std::strcmp(game.id, "age-of-war") == 0 && game.developer[0]) {
-        drawCentered(L("Crédit"), 72, 184, 0.30f, kFaint);
-        fitText(game.developer, tile + 8.0f, 0.43f, fitted, sizeof(fitted));
-        drawCentered(fitted, 72, 194, 0.43f, kAccent);
-    }
     fitText(game.name[0] ? game.name : game.id, columnWidth, 0.62f, fitted, sizeof(fitted));
     drawBold(fitted, columnX, 47, 0.62f, kText);
 
@@ -2609,7 +2650,7 @@ void drawKeyValue(float x, float y, const char* key, const char* value) {
 }
 
 void drawTopLibrary() {
-    if (!gInstalledGamesLoaded || gInstalledGames.count == 0) {
+    if (!gInstalledGamesLoaded || gInstalledGames.count == 0 || gLibrarySel >= gInstalledGames.count) {
         drawTopMessage(L("Aucun jeu installé"), L("Les jeux installés apparaîtront ici."));
         return;
     }
@@ -2962,14 +3003,6 @@ void drawBottomStoreDetail() {
     const WrappedText& wrappedDescription =
         cachedWrap(gDescriptionWrap, description, 272, 0.33f, count > 1 ? 2 : 3);
     drawWrapped(wrappedDescription, 20, descriptionY, 11.5f, 0.33f, kMuted);
-    if (std::strcmp(game->id, "age-of-war") == 0 && game->developer[0]) {
-        char credit[96];
-        std::snprintf(credit, sizeof(credit), "%s: %s", L("Crédit"), game->developer);
-        const int descriptionLines = wrappedDescription.count > 0 ? wrappedDescription.count : 1;
-        const float creditY = descriptionY + static_cast<float>(descriptionLines) * 11.5f + 2.0f;
-        drawText(credit, 20, creditY, 0.36f, kAccent);
-    }
-
     drawText(L("Captures d’écran"), 20, 130, 0.28f, kFaint);
     drawCard(18, 141, 284, 24, kSurface2);
     if (game->screenshotCount == 0 && !game->cover[0]) {
@@ -3285,8 +3318,8 @@ void drawBottomStorage() {
 void drawBottomSettings() {
     drawCardOutlined(10, 42, 300, 166, kSurface, kBorder);
     drawText(L("LANGUE"), 22, 47, 0.30f, kFaint);
-    drawButton(kLangFrX, 54, kLangW, 24, "Français", gLang == 0);
-    drawButton(kLangEnX, 54, kLangW, 24, "English", gLang == 1);
+    drawButton(kLangFrX, kLangY, kLangW, kLangH, "Français", gLang == 0);
+    drawButton(kLangEnX, kLangY, kLangW, kLangH, "English", gLang == 1);
     const char* format = gDefaultCiaFormat ? ".cia" : ".3dsx";
     const char* sort = gStoreSortMode == 1 ? L("Nom") :
                        gStoreSortMode == 2 ? L("Taille") :
@@ -3721,6 +3754,7 @@ void handleInput() {
 }
 
 void updateAnimation() {
+    flushRetiredTileSheets();
     ++gFrame;
     gDepthOffset = osGet3DSliderState() * 0.035f;
     if (gToastFrames > 0) --gToastFrames;
@@ -3777,7 +3811,7 @@ void updateAnimation() {
         const bool currentRequest = gPendingScreenshotCachePath[0] &&
                                     std::strcmp(gPendingScreenshotCachePath, screenshotResult.localPath) == 0;
         if (gStoreDetailOpen && currentRequest && screenshotResult.state == ScreenshotCacheState::Ready) {
-            gStoreScreenshotSheet = C2D_SpriteSheetLoad(screenshotResult.localPath);
+            gStoreScreenshotSheet = loadValidSpriteSheet(screenshotResult.localPath);
             if (gStoreScreenshotSheet) {
                 std::snprintf(gStoreScreenshotSheetPath, sizeof(gStoreScreenshotSheetPath), "%s", screenshotResult.localPath);
             } else {

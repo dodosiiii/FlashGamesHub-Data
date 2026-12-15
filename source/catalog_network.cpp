@@ -902,18 +902,23 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             if (existingBytes > 0 && static_cast<u64>(existingBytes) <= maxBytes &&
                 (!expectedBytes || static_cast<u64>(existingBytes) <= expectedBytes) &&
                 std::fseek(output, 0, SEEK_SET) == 0) {
-                unsigned char prefix[32 * 1024];
-                u64 remaining = static_cast<u64>(existingBytes);
-                while (remaining > 0) {
-                    const std::size_t requested = remaining < sizeof(prefix)
-                        ? static_cast<std::size_t>(remaining) : sizeof(prefix);
-                    const std::size_t read = std::fread(prefix, 1, requested, output);
-                    if (read != requested ||
-                        mbedtls_sha256_update_ret(&sink.hash, prefix, read) != 0) {
-                        hashStarted = false;
-                        break;
+                unsigned char* prefix = static_cast<unsigned char*>(std::malloc(32 * 1024));
+                if (!prefix) {
+                    hashStarted = false;
+                } else {
+                    u64 remaining = static_cast<u64>(existingBytes);
+                    while (remaining > 0) {
+                        const std::size_t requested = remaining < 32 * 1024
+                            ? static_cast<std::size_t>(remaining) : 32 * 1024;
+                        const std::size_t read = std::fread(prefix, 1, requested, output);
+                        if (read != requested ||
+                            mbedtls_sha256_update_ret(&sink.hash, prefix, read) != 0) {
+                            hashStarted = false;
+                            break;
+                        }
+                        remaining -= read;
                     }
-                    remaining -= read;
+                    std::free(prefix);
                 }
                 if (hashStarted) {
                     resumeOffset = static_cast<u64>(existingBytes);
@@ -989,8 +994,10 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
         const bool closed = std::fclose(output) == 0;
 
         if (packageCancelled()) {
-            std::remove(tempPath);
-            *reason = "Annulé";
+            // Garder le .part : le prochain essai le re-hashe puis reprend
+            // avec une requête HTTP Range. Il ne sera installé qu'après
+            // vérification complète de la taille et du SHA-256.
+            *reason = "Annulé — reprise possible";
             return false;
         }
         const bool expectedResponse = resumeOffset > 0 ? responseCode == 206 : responseCode == 200;
@@ -1052,9 +1059,10 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
 }
 
 void gamePackageWorker(void* userData) {
-    const GamePackageRequest request = *static_cast<const GamePackageRequest*>(userData);
-    const CatalogGame game = request.game;
-    const char* packageFormat = request.format;
+    const GamePackageRequest* request = static_cast<const GamePackageRequest*>(userData);
+    const CatalogGame& game = request->game;
+    const char* packageFormat = request->format;
+    const bool allowDowngrade = request->allowDowngrade;
     const bool isCia = std::strcmp(packageFormat, "cia") == 0;
     const bool is3dsx = std::strcmp(packageFormat, "3dsx") == 0;
     const bool ciaIsPrimary = isCia && std::strcmp(game.downloadFormat, "cia") == 0;
@@ -1070,17 +1078,22 @@ void gamePackageWorker(void* userData) {
     std::snprintf(temporaryPath, sizeof(temporaryPath), "%s.part", targetPath);
     std::snprintf(backupPath, sizeof(backupPath), "%s.bak", targetPath);
 
-    InstalledGameList installedGames{};
+    struct InstalledListGuard {
+        InstalledGameList* ptr;
+        ~InstalledListGuard() { std::free(ptr); }
+    } installedGamesGuard{static_cast<InstalledGameList*>(std::calloc(1, sizeof(InstalledGameList)))};
+    InstalledGameList* installedGames = installedGamesGuard.ptr;
+    if (!installedGames) return failPackage(game.id, "Mémoire insuffisante");
     const InstalledGame* installed = nullptr;
     struct stat targetInfo{};
-    const bool registryLoaded = loadInstalledGamesFromSd(&installedGames);
+    const bool registryLoaded = loadInstalledGamesFromSd(installedGames);
     struct stat registryInfo{};
     struct stat registryBackupInfo{};
     const bool registryExists =
         stat("sdmc:/3ds/FlashGamesHub/installed.json", &registryInfo) == 0 ||
         stat("sdmc:/3ds/FlashGamesHub/installed.json.bak", &registryBackupInfo) == 0;
     const bool targetExists = stat(targetPath, &targetInfo) == 0 && targetInfo.st_size > 0;
-    const bool isUpdate = isInstalledGame(installedGames, game.id, &installed);
+    const bool isUpdate = isInstalledGame(*installedGames, game.id, &installed);
 
     if (!registryLoaded && registryExists) return failPackage(game.id, "Liste des jeux installés illisible");
     if (game.status != GameStatus::Available && game.status != GameStatus::Development)
@@ -1092,7 +1105,7 @@ void gamePackageWorker(void* userData) {
         return failPackage(game.id, "Informations du jeu incomplètes");
     if (isUpdate && (!installed || std::strcmp(installed->format, packageFormat) != 0))
         return failPackage(game.id, "Format différent de l'installation");
-    if (isUpdate && compareVersions(game.version, installed->version) < 0 && !request.allowDowngrade)
+    if (isUpdate && compareVersions(game.version, installed->version) < 0 && !allowDowngrade)
         return failPackage(game.id, "Une version plus récente est déjà installée");
     if (packageCancelled()) return failPackage(game.id, "Annulé");
 
@@ -1131,7 +1144,7 @@ void gamePackageWorker(void* userData) {
             return failPackage(game.id, reason);
         }
         std::remove(temporaryPath);
-        if (!registerInstalledGame(&installedGames, game.id, game.version, packageBytes, "cia", titleId))
+        if (!registerInstalledGame(installedGames, game.id, game.version, packageBytes, "cia", titleId))
             return failPackage(game.id, "Installé, liste non mise à jour");
         gPackageError = "";
         finishGamePackage(GamePackageState::Installed, game.id);
@@ -1148,7 +1161,7 @@ void gamePackageWorker(void* userData) {
         std::remove(temporaryPath);
         return failPackage(game.id, "Écriture SD impossible");
     }
-    if (!registerInstalledGame(&installedGames, game.id, game.version, packageBytes, "3dsx", 0)) {
+    if (!registerInstalledGame(installedGames, game.id, game.version, packageBytes, "3dsx", 0)) {
         std::remove(targetPath);
         if (replaceExisting) std::rename(backupPath, targetPath);
         return failPackage(game.id, "Liste des jeux non mise à jour");
@@ -1161,7 +1174,7 @@ void gamePackageWorker(void* userData) {
 HubManifest gHubUpdateRequest{};
 
 void hubUpdateWorker(void* userData) {
-    const HubManifest manifest = *static_cast<const HubManifest*>(userData);
+    const HubManifest& manifest = *static_cast<const HubManifest*>(userData);
     constexpr const char* kHubTempPath = "sdmc:/3ds/FlashGamesHub/FlashGamesHub-update.cia.part";
     if (!manifest.published || std::strncmp(manifest.ciaUrl, "https://", 8) != 0 ||
         std::strlen(manifest.sha256) != 64) {
@@ -1465,7 +1478,7 @@ bool startScreenshotCache(const char* sourcePath, const char* localPath) {
     if (!sourcePath || !sourcePath[0] || !localPath || !localPath[0] || !ensureNetwork() || std::strlen(localPath) >= sizeof(gScreenshotRequest.localPath) - 4) return false;
     LightLock_Lock(&gStateLock);
     const bool canStart = gScreenshotState == ScreenshotCacheState::Idle && !gScreenshotThread &&
-                          gGamePackageState == GamePackageState::Idle;
+                          gGamePackageState == GamePackageState::Idle && !gDownloadThread;
     if (canStart) {
         gScreenshotRequest = ScreenshotRequest{};
         if (std::strncmp(sourcePath, "https://", 8) == 0) {

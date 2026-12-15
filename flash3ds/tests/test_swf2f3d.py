@@ -1718,7 +1718,7 @@ class SWFConverterTests(unittest.TestCase):
         self.assertEqual(asset["extension"], "png")
         self.assertEqual(movie["frames"][0][0][6], 7)
         self.assertEqual(movie["unsupported"].get("DefineBitsJPEG4", 0), 0)
-        self.assertEqual(movie["approximations"]["JPEG4DeblockingIgnored"], 1)
+        self.assertEqual(movie["approximations"].get("JPEG4DeblockingIgnored", 0), 0)
         with Image.open(io.BytesIO(asset["data"])) as decoded:
             self.assertEqual(decoded.convert("RGBA").tobytes()[3::4],
                              bytes((0, 64, 128, 255)))
@@ -2070,6 +2070,60 @@ class SWFConverterTests(unittest.TestCase):
                 (0x00020000, 13, b"\x00"),
             ],
         )
+
+    def test_supports_legacy_and_extended_swf_tags(self):
+        from tools.swf2f3d import SUPPORTED_TAGS, decode_png_rgba, encode_rgba_png
+
+        for tag_id in (6, 7, 10, 13, 17, 62, 74, 89):
+            self.assertIn(tag_id, SUPPORTED_TAGS)
+
+        # Pure-Python PNG roundtrip
+        rgba = bytes([255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 255, 255, 255, 255, 0])
+        png_bytes = encode_rgba_png(2, 2, rgba)
+        decoded = decode_png_rgba(png_bytes)
+        self.assertIsNotNone(decoded)
+        self.assertEqual(decoded, (2, 2, rgba))
+
+        # DefineButton (7), DefineFont (10), DefineFontInfo (13), DefineButtonSound (17),
+        # CSMTextSettings (74), DefineSound (14), ExportAssets (56), StartSound2 (89)
+        define_font = struct.pack("<HH", 5, 2)
+        define_font_info = struct.pack("<HB", 5, 4) + b"Test" + b"\x00" + struct.pack("<H", 65)
+        define_button = (
+            struct.pack("<H", 6)
+            + bytes([0x01]) + struct.pack("<HH", 5, 1) + b"\x00"  # hit/up record with identity matrix
+            + bytes([0x00])  # end records
+            + b"\x07\x00"  # ActionStop + ActionEnd
+        )
+        define_sound = struct.pack("<HBI", 8, 0x02, 2) + b"\x00\x00\x00\x00"
+        define_button_sound = (
+            struct.pack("<H", 6)
+            + struct.pack("<H", 0)
+            + struct.pack("<HB", 8, 0x00)
+            + struct.pack("<H", 0)
+            + struct.pack("<H", 0)
+        )
+        csm_settings = struct.pack("<HBff", 9, 0x40, 0.0, 0.0)
+        export_assets = struct.pack("<HH", 1, 8) + b"sfx_beep\x00"
+        start_sound2 = b"sfx_beep\x00\x00"
+        tags = b"".join([
+            tag(10, define_font),
+            tag(13, define_font_info),
+            tag(7, define_button),
+            tag(14, define_sound),
+            tag(17, define_button_sound),
+            tag(74, csm_settings),
+            tag(56, export_assets),
+            tag(89, start_sound2),
+            tag(1, b""),
+            tag(0, b""),
+        ])
+        body = rect(0, 4000, 0, 2400) + struct.pack("<HH", 30 * 256, 1) + tags
+        swf_bytes = b"FWS\x08" + struct.pack("<I", len(body) + 8) + body
+        movie = parse_swf(swf_bytes)
+        for name in ("DefineButton", "DefineFont", "DefineFontInfo", "DefineButtonSound", "CSMTextSettings", "StartSound2"):
+            self.assertNotIn(name, movie["unsupported"])
+        self.assertIn(6, movie["v14_data"]["buttons"])
+        self.assertIn("idle_to_over_up", movie["v14_data"]["buttons"][6]["sounds"])
 
 
 if __name__ == "__main__":

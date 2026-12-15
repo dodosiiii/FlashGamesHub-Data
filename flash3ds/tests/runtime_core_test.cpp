@@ -466,6 +466,10 @@ void f3d_platform_set_hand_cursor(bool)
 {
 }
 
+void f3d_platform_set_mouse_visible(bool)
+{
+}
+
 void f3d_platform_begin_frame(uint32_t background_color)
 {
     g_last_background = background_color;
@@ -2410,6 +2414,20 @@ int main(int argc, char **argv)
         a.push_i32(1); a.get_var("box"); a.push_str("setMask"); a.op(0x52); a.op(0x17);
         // box.getRect(_root)
         a.get_var("_root"); a.push_i32(1); a.get_var("box"); a.push_str("getRect"); a.op(0x52); a.op(0x17);
+        // box.filters.length == 0
+        a.get_var("box"); a.push_str("filters"); a.op(0x4E); a.push_str("length"); a.op(0x4E); a.assert_eq_i32(0);
+        // Array.prototype.customTag = 77; [1].customTag == 77
+        a.get_var("Array"); a.push_str("prototype"); a.op(0x4E); a.push_str("customTag"); a.push_i32(77); a.op(0x4F);
+        a.push_i32(1); a.push_i32(1); a.op(0x42); a.push_str("customTag"); a.op(0x4E); a.assert_eq_i32(77);
+        // MovieClip.prototype.mcTag = 88; box.mcTag == 88
+        a.get_var("MovieClip"); a.push_str("prototype"); a.op(0x4E); a.push_str("mcTag"); a.push_i32(88); a.op(0x4F);
+        a.get_var("box"); a.push_str("mcTag"); a.op(0x4E); a.assert_eq_i32(88);
+        // Mouse.hide() == 0; Mouse.show() == 1
+        a.push_i32(0); a.get_var("Mouse"); a.push_str("hide"); a.op(0x52); a.assert_eq_i32(0);
+        a.push_i32(0); a.get_var("Mouse"); a.push_str("show"); a.op(0x52); a.assert_eq_i32(1);
+        // box.startDrag(true); box.stopDrag()
+        a.push_i32(1); a.push_i32(1); a.get_var("box"); a.push_str("startDrag"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.get_var("box"); a.push_str("stopDrag"); a.op(0x52); a.op(0x17);
         // unloadMovieNum(1)
         a.push_i32(1); a.push_i32(1); a.push_str("unloadMovieNum"); a.op(0x3D); a.op(0x17);
         a.pass_and_stop();

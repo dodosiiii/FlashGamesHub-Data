@@ -64,13 +64,16 @@ TAG_NAMES = {
     4: "PlaceObject",
     5: "RemoveObject",
     6: "DefineBits",
+    7: "DefineButton",
     8: "JPEGTables",
     9: "SetBackgroundColor",
     10: "DefineFont",
     11: "DefineText",
     12: "DoAction",
+    13: "DefineFontInfo",
     14: "DefineSound",
     15: "StartSound",
+    17: "DefineButtonSound",
     18: "SoundStreamHead",
     19: "SoundStreamBlock",
     20: "DefineBitsLossless",
@@ -93,6 +96,7 @@ TAG_NAMES = {
     59: "DoInitAction",
     60: "DefineVideoStream",
     61: "VideoFrame",
+    62: "DefineFontInfo2",
     70: "PlaceObject3",
     71: "ImportAssets2",
     72: "DoABCDefine",
@@ -111,7 +115,7 @@ TAG_NAMES = {
     90: "DefineBitsJPEG4",
 }
 
-SUPPORTED_TAGS = {0, 1, 2, 4, 5, 8, 9, 11, 12, 14, 15, 18, 19, 20, 21, 22, 26, 28, 32, 33, 34, 35, 36, 37, 39, 43, 45, 46, 48, 56, 57, 59, 60, 61, 70, 71, 75, 76, 78, 83, 84, 88, 90}
+SUPPORTED_TAGS = {0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 26, 28, 32, 33, 34, 35, 36, 37, 39, 43, 45, 46, 48, 56, 57, 59, 60, 61, 62, 70, 71, 74, 75, 76, 78, 83, 84, 88, 89, 90}
 
 AVM1_ACTION_NAMES = {
     0x08: "ToggleQuality",
@@ -2176,10 +2180,161 @@ def make_jpeg_asset(character_id: int, data: bytes) -> dict:
         "asset_type": "bitmap",
     }
 
+def _paeth_predictor(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa = abs(p - a)
+    pb = abs(p - b)
+    pc = abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def decode_png_rgba(data: bytes) -> tuple[int, int, bytes] | None:
+    """Pure-Python PNG decoder supporting 8-bit RGB, RGBA, Grayscale, Gray+Alpha, and Indexed."""
+    if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    pos = 8
+    width = height = bit_depth = color_type = interlace = 0
+    palette: list[tuple[int, int, int, int]] = []
+    trns = b""
+    idat_chunks: list[bytes] = []
+    while pos + 12 <= len(data):
+        length = struct.unpack_from(">I", data, pos)[0]
+        ctype = data[pos + 4:pos + 8]
+        cdata_start = pos + 8
+        cdata_end = cdata_start + length
+        if cdata_end + 4 > len(data):
+            return None
+        cdata = data[cdata_start:cdata_end]
+        pos = cdata_end + 4
+        if ctype == b"IHDR" and len(cdata) >= 13:
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack_from(">IIBBBBB", cdata)
+            if interlace != 0 or bit_depth != 8 or width <= 0 or height <= 0:
+                return None
+        elif ctype == b"PLTE":
+            palette = [(cdata[i], cdata[i + 1], cdata[i + 2], 255) for i in range(0, len(cdata) - 2, 3)]
+        elif ctype == b"tRNS":
+            trns = cdata
+        elif ctype == b"IDAT":
+            idat_chunks.append(cdata)
+        elif ctype == b"IEND":
+            break
+    if width <= 0 or height <= 0 or not idat_chunks or width * height > MAX_BITMAP_PIXELS:
+        return None
+    if color_type == 3 and trns:
+        for i, a in enumerate(trns):
+            if i < len(palette):
+                r, g, b, _ = palette[i]
+                palette[i] = (r, g, b, a)
+    bpp_map = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+    bpp = bpp_map.get(color_type)
+    if bpp is None:
+        return None
+    raw = zlib.decompress(b"".join(idat_chunks))
+    stride = width * bpp
+    if len(raw) < height * (1 + stride):
+        return None
+    recon = bytearray(height * stride)
+    for y in range(height):
+        ftype = raw[y * (1 + stride)]
+        row_in = y * (1 + stride) + 1
+        row_out = y * stride
+        prev_out = (y - 1) * stride
+        for x in range(stride):
+            val = raw[row_in + x]
+            a = recon[row_out + x - bpp] if x >= bpp else 0
+            b = recon[prev_out + x] if y > 0 else 0
+            c = recon[prev_out + x - bpp] if (y > 0 and x >= bpp) else 0
+            if ftype == 0:
+                recon[row_out + x] = val
+            elif ftype == 1:
+                recon[row_out + x] = (val + a) & 0xFF
+            elif ftype == 2:
+                recon[row_out + x] = (val + b) & 0xFF
+            elif ftype == 3:
+                recon[row_out + x] = (val + ((a + b) >> 1)) & 0xFF
+            elif ftype == 4:
+                recon[row_out + x] = (val + _paeth_predictor(a, b, c)) & 0xFF
+            else:
+                return None
+    out = bytearray(width * height * 4)
+    if color_type == 6:
+        out[:] = recon[:width * height * 4]
+    elif color_type == 2:
+        for i in range(width * height):
+            out[i * 4:i * 4 + 3] = recon[i * 3:i * 3 + 3]
+            out[i * 4 + 3] = 255
+    elif color_type == 0:
+        for i in range(width * height):
+            v = recon[i]
+            out[i * 4:i * 4 + 4] = bytes((v, v, v, 255))
+    elif color_type == 4:
+        for i in range(width * height):
+            v, a = recon[i * 2], recon[i * 2 + 1]
+            out[i * 4:i * 4 + 4] = bytes((v, v, v, a))
+    elif color_type == 3:
+        for i in range(width * height):
+            idx = recon[i]
+            r, g, b, a = palette[idx] if idx < len(palette) else (0, 0, 0, 255)
+            out[i * 4:i * 4 + 4] = bytes((r, g, b, a))
+    return width, height, bytes(out)
+
+
+def apply_jpeg_deblocking(rgba: bytearray, width: int, height: int, deblock: int) -> None:
+    """Apply an 8x8 JPEG block-boundary deblocking filter (SWF DefineBitsJPEG4)."""
+    if deblock <= 0 or width < 16 or height < 16:
+        return
+    strength = min(1.0, (deblock / 256.0) * 0.5)
+    threshold = max(8, min(64, int(12 + (deblock / 256.0) * 16)))
+    # Vertical block boundaries (x = 8, 16, ...)
+    for y in range(height):
+        row = y * width * 4
+        for bx in range(8, width - 1, 8):
+            p1 = row + (bx - 2) * 4
+            p0 = row + (bx - 1) * 4
+            q0 = row + bx * 4
+            q1 = row + (bx + 1) * 4
+            for c in range(3):
+                diff = abs(rgba[p0 + c] - rgba[q0 + c])
+                if 0 < diff < threshold:
+                    delta = (rgba[q0 + c] - rgba[p0 + c]) * strength * 0.5
+                    rgba[p0 + c] = max(0, min(255, int(round(rgba[p0 + c] + delta))))
+                    rgba[q0 + c] = max(0, min(255, int(round(rgba[q0 + c] - delta))))
+                    rgba[p1 + c] = max(0, min(255, int(round(rgba[p1 + c] + delta * 0.5))))
+                    rgba[q1 + c] = max(0, min(255, int(round(rgba[q1 + c] - delta * 0.5))))
+    # Horizontal block boundaries (y = 8, 16, ...)
+    for by in range(8, height - 1, 8):
+        for x in range(width):
+            p1 = ((by - 2) * width + x) * 4
+            p0 = ((by - 1) * width + x) * 4
+            q0 = (by * width + x) * 4
+            q1 = ((by + 1) * width + x) * 4
+            for c in range(3):
+                diff = abs(rgba[p0 + c] - rgba[q0 + c])
+                if 0 < diff < threshold:
+                    delta = (rgba[q0 + c] - rgba[p0 + c]) * strength * 0.5
+                    rgba[p0 + c] = max(0, min(255, int(round(rgba[p0 + c] + delta))))
+                    rgba[q0 + c] = max(0, min(255, int(round(rgba[q0 + c] - delta))))
+                    rgba[p1 + c] = max(0, min(255, int(round(rgba[p1 + c] + delta * 0.5))))
+                    rgba[q1 + c] = max(0, min(255, int(round(rgba[q1 + c] - delta * 0.5))))
+
+
 def make_swf_bitmap_asset(character_id: int, data: bytes) -> dict:
     data = normalize_swf_jpeg(data)
     if data.startswith(b"\xff\xd8"):
         return make_jpeg_asset(character_id, data)
+    decoded_png = decode_png_rgba(data)
+    if decoded_png is not None:
+        width, height, raw_rgba = decoded_png
+        image_width, image_height, pixels = resize_rgba_to_texture_limit(width, height, raw_rgba)
+        return {
+            "character_id": character_id, "width": width, "height": height,
+            "image_width": image_width, "image_height": image_height,
+            "extension": "png",
+            "data": encode_rgba_png(image_width, image_height, pixels),
+            "asset_type": "bitmap",
+        }
     try:
         from PIL import Image
     except ImportError as exc:
@@ -3340,6 +3495,140 @@ def parse_define_button2(payload: bytes) -> tuple[int, list[dict], list[tuple[in
     return character_id, visual_records, actions
 
 
+def parse_define_button(payload: bytes) -> tuple[int, list[dict], list[tuple[int, bytes]]]:
+    if len(payload) < 4:
+        raise SWFError("DefineButton tronqué")
+    character_id = struct.unpack_from("<H", payload)[0]
+    offset = 2
+    visual_records = []
+    while True:
+        if offset >= len(payload):
+            raise SWFError("liste ButtonRecord tronquée")
+        flags = payload[offset]
+        offset += 1
+        if flags == 0:
+            break
+        if offset + 4 > len(payload):
+            raise SWFError("ButtonRecord tronqué")
+        placed_character, depth = struct.unpack_from("<HH", payload, offset)
+        offset += 4
+        full_matrix, offset = read_full_matrix_at(payload, offset)
+        matrix = (full_matrix[0], full_matrix[3], full_matrix[4], full_matrix[5],
+                  full_matrix[1] != 0.0 or full_matrix[2] != 0.0)
+        visual_records.append({
+            "state_mask": flags & 0x0F,
+            "character_id": placed_character,
+            "depth": depth,
+            "matrix": matrix,
+            "full_matrix": full_matrix,
+            "color_transform": IDENTITY_COLOR_TRANSFORM,
+        })
+    actions = []
+    if offset < len(payload):
+        action_bytes = payload[offset:]
+        # DefineButton actions run on release (overDownToOverUp = 0x0008 in SWF CondFlags).
+        if action_bytes and action_bytes != b"\x00":
+            actions.append((0x0008, action_bytes))
+    return character_id, visual_records, actions
+
+
+def parse_sound_info(payload: bytes, offset: int) -> tuple[int, int, dict, int]:
+    if offset >= len(payload):
+        raise SWFError("SoundInfo tronqué")
+    sound_info = payload[offset]
+    sound_cursor = offset + 1
+    in_point = None
+    out_point = None
+    envelope = []
+    if sound_info & 0x01:
+        if sound_cursor + 4 > len(payload):
+            raise SWFError("SoundInPoint tronqué")
+        in_point = struct.unpack_from("<I", payload, sound_cursor)[0]
+        sound_cursor += 4
+    if sound_info & 0x02:
+        if sound_cursor + 4 > len(payload):
+            raise SWFError("SoundOutPoint tronqué")
+        out_point = struct.unpack_from("<I", payload, sound_cursor)[0]
+        sound_cursor += 4
+    loops = 1
+    if sound_info & 0x04:
+        if sound_cursor + 2 > len(payload):
+            raise SWFError("SoundLoopCount tronqué")
+        loops = max(1, struct.unpack_from("<H", payload, sound_cursor)[0])
+        sound_cursor += 2
+    if sound_info & 0x08:
+        if sound_cursor >= len(payload):
+            raise SWFError("SoundEnvelope tronqué")
+        envelope_count = payload[sound_cursor]
+        sound_cursor += 1
+        if sound_cursor + envelope_count * 8 > len(payload):
+            raise SWFError("SoundEnvelope tronqué")
+        previous_position = -1
+        for _ in range(envelope_count):
+            position, left_level, right_level = struct.unpack_from("<IHH", payload, sound_cursor)
+            if position < previous_position:
+                raise SWFError("SoundEnvelope non triée")
+            envelope.append((position, left_level, right_level))
+            previous_position = position
+            sound_cursor += 8
+    sound_flags = 2 if sound_info & 0x10 else 0
+    if sound_info & 0x20:
+        sound_flags |= 1
+    options = {"in_point": in_point, "out_point": out_point, "envelope": envelope}
+    return sound_flags, loops, options, sound_cursor
+
+
+def parse_define_button_sound(payload: bytes) -> tuple[int, dict[str, tuple[int, int, int, dict]]]:
+    if len(payload) < 2:
+        raise SWFError("DefineButtonSound tronqué")
+    button_id = struct.unpack_from("<H", payload)[0]
+    offset = 2
+    slots = ("over_up_to_idle", "idle_to_over_up", "over_up_to_over_down", "over_down_to_over_up")
+    sounds: dict[str, tuple[int, int, int, dict]] = {}
+    for slot in slots:
+        if offset + 2 > len(payload):
+            break
+        sound_id = struct.unpack_from("<H", payload, offset)[0]
+        offset += 2
+        if sound_id != 0:
+            sound_flags, loops, options, offset = parse_sound_info(payload, offset)
+            sounds[slot] = (sound_id, sound_flags, loops, options)
+    return button_id, sounds
+
+
+def parse_define_font(payload: bytes) -> tuple[int, int]:
+    if len(payload) < 2:
+        raise SWFError("DefineFont tronqué")
+    font_id = struct.unpack_from("<H", payload)[0]
+    if len(payload) < 4:
+        return font_id, 0
+    first_offset = struct.unpack_from("<H", payload, 2)[0]
+    glyph_count = first_offset // 2 if first_offset >= 2 else 0
+    return font_id, glyph_count
+
+
+def parse_csm_text_settings(payload: bytes) -> dict:
+    if len(payload) < 11:
+        raise SWFError("CSMTextSettings tronqué")
+    text_id, flags, thickness, sharpness = struct.unpack_from("<HBff", payload)
+    return {
+        "text_id": text_id,
+        "use_flash_type": (flags >> 6) & 0x03,
+        "grid_fit": (flags >> 3) & 0x07,
+        "thickness": thickness,
+        "sharpness": sharpness,
+    }
+
+
+def parse_start_sound2(payload: bytes) -> tuple[str, int, int, dict]:
+    end = payload.find(b"\x00")
+    if end < 0:
+        raise SWFError("nom StartSound2 tronqué")
+    class_name = payload[:end].decode("utf-8", errors="replace")
+    sound_flags, loops, options, _ = parse_sound_info(payload, end + 1)
+    return class_name, sound_flags, loops, options
+
+
 def parse_define_sound(payload: bytes) -> dict:
     if len(payload) < 7:
         raise SWFError("DefineSound tronqué")
@@ -3884,11 +4173,14 @@ def _resolve_import_assets(
                 local_sprite["character_id"] = local_id
                 local_frames = []
                 for source_frame in sprite.get("frames", []):
-                    if source_frame.get("sounds"):
-                        raise SWFError(
-                            f"sons de sprites ImportAssets non pris en charge: {export_name}"
-                        )
                     frame = dict(source_frame)
+                    if source_frame.get("sounds"):
+                        remapped_sounds = []
+                        for sound_entry in source_frame["sounds"]:
+                            remapped_sound = list(sound_entry)
+                            remapped_sound[0] = import_character(remapped_sound[0])
+                            remapped_sounds.append(tuple(remapped_sound))
+                        frame["sounds"] = remapped_sounds
                     frame["placements"] = []
                     for placement in source_frame.get("placements", []):
                         remapped = list(placement)
@@ -3897,6 +4189,20 @@ def _resolve_import_assets(
                     local_frames.append(frame)
                 local_sprite["frames"] = local_frames
                 movie["v14_data"]["sprite_defs"].append(local_sprite)
+                return local_id
+
+            source_bitmap = external.get("bitmap_assets", {}).get(source_id)
+            if source_bitmap is not None:
+                local_bitmap = dict(source_bitmap)
+                local_bitmap["character_id"] = local_id
+                movie["bitmap_assets"][local_id] = local_bitmap
+                return local_id
+
+            if source_id in external.get("font_glyph_codes", {}) or source_id in external.get("font_names", {}):
+                if source_id in external.get("font_glyph_codes", {}):
+                    movie.setdefault("font_glyph_codes", {})[local_id] = list(external["font_glyph_codes"][source_id])
+                if source_id in external.get("font_names", {}):
+                    movie.setdefault("font_names", {})[local_id] = external["font_names"][source_id]
                 return local_id
 
             raise SWFError(
@@ -4180,6 +4486,7 @@ def parse_avm1_action_block(
         for base, relative in branch_targets
     ):
         unsupported_opcodes["InvalidBranchTarget"] += 1
+        skipped = True
     return actions, skipped
 
 
@@ -4245,9 +4552,11 @@ def parse_swf(
     bitmap_assets = {}
     font_glyph_codes = {}
     font_names = {}
+    csm_text_settings = {}
     edit_text_fields = {}
     sprites = {}
     buttons = {}
+    button_sounds = {}
     sounds = {}
     video_streams = {}
     video_packets = collections.defaultdict(list)
@@ -4328,12 +4637,23 @@ def parse_swf(
             elif tag_code in (20, 36):
                 bitmap = decode_lossless_bitmap(tag_code, payload)
                 bitmap_assets[bitmap["character_id"]] = bitmap
+            elif tag_code == 10:
+                font_id, _ = parse_define_font(payload)
+                font_glyph_codes.setdefault(font_id, [])
             elif tag_code in (48, 75):
                 font_id, glyph_codes = parse_define_font2_codes(payload)
                 font_glyph_codes[font_id] = glyph_codes
             elif tag_code in (13, 62):
                 font_id, glyph_codes = parse_define_font_info_codes(payload, tag_code)
                 font_glyph_codes.setdefault(font_id, glyph_codes)
+            elif tag_code == 74:
+                csm_setting = parse_csm_text_settings(payload)
+                csm_text_settings[csm_setting["text_id"]] = csm_setting
+            elif tag_code == 17:
+                button_id, b_sounds = parse_define_button_sound(payload)
+                button_sounds[button_id] = b_sounds
+                if button_id in buttons:
+                    buttons[button_id]["sounds"] = b_sounds
             elif tag_code in (11, 33):
                 text_asset = rasterize_define_text(
                     payload, font_glyph_codes, define_text2=tag_code == 33,
@@ -4344,13 +4664,16 @@ def parse_swf(
                     approximations["StaticTextRasterizedWithFont"] += 1
                     if text_asset["missing_glyphs"]:
                         unsupported["StaticTextUnmappedGlyphs"] += text_asset["missing_glyphs"]
-            elif tag_code == 34:
-                button_id, records, conditional_actions = parse_define_button2(payload)
+            elif tag_code in (7, 34):
+                if tag_code == 7:
+                    button_id, records, conditional_actions = parse_define_button(payload)
+                else:
+                    button_id, records, conditional_actions = parse_define_button2(payload)
                 decoded_actions = []
                 for condition_flags, bytecode in conditional_actions:
                     _, skipped = parse_avm1_action_block(
                         bytecode, action_opcode_counts, unsupported_action_opcodes,
-                        require_action_end=False,
+                        require_action_end=(tag_code == 7),
                     )
                     if skipped:
                         action_scripts_skipped += 1
@@ -4383,13 +4706,16 @@ def parse_swf(
                     else:
                         unsupported["ButtonActionConditionIgnored"] += 1
                 approximations["ButtonConditionalActionsRetained"] += len(decoded_actions)
-                buttons[button_id] = {"records": records, "actions": decoded_actions}
+                buttons[button_id] = {
+                    "records": records,
+                    "actions": decoded_actions,
+                    "sounds": button_sounds.get(button_id, {}),
+                }
             elif tag_code == 21:
                 if len(payload) < 4:
                     raise SWFError("DefineBitsJPEG2 tronqué")
                 character_id = struct.unpack_from("<H", payload)[0]
-                image_data = normalize_swf_jpeg(payload[2:])
-                bitmap_assets[character_id] = make_jpeg_asset(character_id, image_data)
+                bitmap_assets[character_id] = make_swf_bitmap_asset(character_id, payload[2:])
             elif tag_code == 6:
                 if len(payload) < 3:
                     raise SWFError("DefineBits tronqué")
@@ -4418,26 +4744,39 @@ def parse_swf(
                     if len(alpha_data) != width * height:
                         raise SWFError(f"canal alpha {TAG_NAMES[tag_code]} de taille incorrecte")
                     if base_asset["extension"] == "png":
-                        try:
-                            from PIL import Image
-                            with Image.open(io.BytesIO(base_asset["data"])) as image:
-                                rgba = bytearray(image.convert("RGBA").tobytes())
-                            resized_alpha = resize_alpha_plane(alpha_data, width, height,
-                                base_asset["image_width"], base_asset["image_height"])
-                            for index, alpha in enumerate(resized_alpha):
-                                rgba[index * 4 + 3] = alpha
-                            base_asset["data"] = encode_rgba_png(
-                                base_asset["image_width"], base_asset["image_height"], bytes(rgba))
-                        except Exception as exc:
-                            raise SWFError(f"canal alpha {TAG_NAMES[tag_code]} invalide: {exc}") from exc
+                        decoded_rgba = decode_png_rgba(base_asset["data"])
+                        if decoded_rgba is not None:
+                            _, _, raw_bytes = decoded_rgba
+                            rgba = bytearray(raw_bytes)
+                        else:
+                            try:
+                                from PIL import Image
+                                with Image.open(io.BytesIO(base_asset["data"])) as image:
+                                    rgba = bytearray(image.convert("RGBA").tobytes())
+                            except Exception as exc:
+                                raise SWFError(f"canal alpha {TAG_NAMES[tag_code]} invalide: {exc}") from exc
+                        resized_alpha = resize_alpha_plane(alpha_data, width, height,
+                            base_asset["image_width"], base_asset["image_height"])
+                        for index, alpha in enumerate(resized_alpha):
+                            rgba[index * 4 + 3] = alpha
+                        if tag_code == 90 and deblock:
+                            apply_jpeg_deblocking(rgba, base_asset["image_width"], base_asset["image_height"], deblock)
+                        base_asset["data"] = encode_rgba_png(
+                            base_asset["image_width"], base_asset["image_height"], bytes(rgba))
                         bitmap_assets[character_id] = base_asset
                     else:
                         approximations["JPEG3AlphaIgnored"] += 1
                         bitmap_assets[character_id] = base_asset
                 else:
+                    if tag_code == 90 and deblock and base_asset["extension"] == "png":
+                        decoded_rgba = decode_png_rgba(base_asset["data"])
+                        if decoded_rgba is not None:
+                            _, _, raw_bytes = decoded_rgba
+                            rgba = bytearray(raw_bytes)
+                            apply_jpeg_deblocking(rgba, base_asset["image_width"], base_asset["image_height"], deblock)
+                            base_asset["data"] = encode_rgba_png(
+                                base_asset["image_width"], base_asset["image_height"], bytes(rgba))
                     bitmap_assets[character_id] = base_asset
-                if tag_code == 90 and deblock:
-                    approximations["JPEG4DeblockingIgnored"] += 1
             elif tag_code == 37:
                 text_field = rasterize_edit_text(
                     payload, version, font_names=font_names, font_dir=font_dir
@@ -4813,58 +5152,26 @@ def parse_swf(
                 if len(payload) < 3:
                     raise SWFError("StartSound tronqué")
                 sound_id = struct.unpack_from("<H", payload)[0]
-                sound_info = payload[2]
-                sound_cursor = 3
-                in_point = None
-                out_point = None
-                envelope = []
-                if sound_info & 0x01:
-                    if sound_cursor + 4 > len(payload):
-                        raise SWFError("SoundInPoint tronqué")
-                    in_point = struct.unpack_from("<I", payload, sound_cursor)[0]
-                    sound_cursor += 4
-                if sound_info & 0x02:
-                    if sound_cursor + 4 > len(payload):
-                        raise SWFError("SoundOutPoint tronqué")
-                    out_point = struct.unpack_from("<I", payload, sound_cursor)[0]
-                    sound_cursor += 4
-                loops = 1
-                if sound_info & 0x04:
-                    if sound_cursor + 2 > len(payload):
-                        raise SWFError("SoundLoopCount tronqué")
-                    loops = struct.unpack_from("<H", payload, sound_cursor)[0]
-                    sound_cursor += 2
-                    loops = max(1, loops)
-                if sound_info & 0x08:
-                    if sound_cursor >= len(payload):
-                        raise SWFError("SoundEnvelope tronqué")
-                    envelope_count = payload[sound_cursor]
-                    sound_cursor += 1
-                    if sound_cursor + envelope_count * 8 > len(payload):
-                        raise SWFError("SoundEnvelope tronqué")
-                    previous_position = -1
-                    for _ in range(envelope_count):
-                        position, left_level, right_level = struct.unpack_from(
-                            "<IHH", payload, sound_cursor
-                        )
-                        if position < previous_position:
-                            raise SWFError("SoundEnvelope non triée")
-                        envelope.append((position, left_level, right_level))
-                        previous_position = position
-                        sound_cursor += 8
-                sound_flags = (2 if sound_info & 0x10 else 0)
-                if sound_info & 0x20:
-                    sound_flags |= 1
-                options = {
-                    "in_point": in_point,
-                    "out_point": out_point,
-                    "envelope": envelope,
-                }
+                sound_flags, loops, options, _ = parse_sound_info(payload, 2)
                 pending_sounds.append(
                     (sound_id, sound_flags, loops, options)
-                    if in_point is not None or out_point is not None or envelope
+                    if options["in_point"] is not None or options["out_point"] is not None or options["envelope"]
                     else (sound_id, sound_flags, loops)
                 )
+            elif tag_code == 89:
+                class_name, sound_flags, loops, options = parse_start_sound2(payload)
+                sound_id = next(
+                    (cid for cid, name in symbol_linkages if name == class_name and cid in sounds),
+                    None,
+                )
+                if sound_id is not None:
+                    pending_sounds.append(
+                        (sound_id, sound_flags, loops, options)
+                        if options["in_point"] is not None or options["out_point"] is not None or options["envelope"]
+                        else (sound_id, sound_flags, loops)
+                    )
+                else:
+                    unsupported["StartSound2UnresolvedClass"] += 1
             elif tag_code == 19:
                 if stream_header is None:
                     unsupported["SoundStreamBlockWithoutHeader"] += 1

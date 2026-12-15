@@ -23,13 +23,63 @@ Les dossiers `covers/`, `screenshots/` et `releases/` accueillent les medias
 et fichiers publies. Une fiche de jeu n'est marquee `available` qu'apres
 validation de son fichier et de sa compatibilite.
 
-La fiche Age of War reste au statut `development`. Sa description précise que
-les tests sur console réelle restent à faire ; ses valeurs de compatibilité
-`supported` dans le catalogue doivent donc être remplacées par `unverified`
-avant de considérer cette compatibilité comme validée. Le workflow
-`.github/workflows/sync-age-of-war.yml` vérifie toutes les six heures la dernière
-release stable de `spidychoipro/Age-of-War-3DS` et synchronise ses paquets CIA
-et 3DSX, leurs tailles et leurs empreintes SHA-256 dans les deux catalogues.
+## Publier un jeu volumineux sans refaire une Release à chaque fois
+
+Les gros fichiers `.3dsx` et `.cia` sont joints comme assets d'une **seule
+Release permanente**, taguée `games`. Le dépôt garde le catalogue, les
+signatures et les petites images. Une GitHub Action vérifie les assets toutes
+les six heures et met à jour taille, URL, version et SHA-256 dans les deux
+catalogues; elle signe ensuite les catalogues avec `HUB_SIGNING_KEY`.
+
+### Première mise en place
+
+1. Dans `dodosiiii/FlashGamesHub-Data`, ouvrir **Releases** → **Draft a new
+   release**, mettre `games` comme tag et publier la Release. Il n'y aura pas
+   besoin d'en créer d'autres pour les jeux.
+2. Pour chaque jeu, le nom de l'asset doit suivre exactement ce format :
+   `<id-du-catalogue>-<version>.<extension>`. Exemple pour la fiche
+   `worlds-hardest-game-1` en version 1.0.1 :
+   `worlds-hardest-game-1-1.0.1.3dsx` et
+   `worlds-hardest-game-1-1.0.1.cia`.
+3. Ajouter les fichiers comme assets à la Release `games`. Chaque fichier
+   doit faire moins de 2 GiB. Ne pas les mettre dans Git ou Git LFS.
+4. Vérifier dans **Settings → Secrets and variables → Actions** que le secret
+   `HUB_SIGNING_KEY` existe et correspond à
+   `keys/manifest-signing-public.pem`.
+
+### Pour publier une mise à jour ensuite
+
+1. Ouvrir la même Release `games` et y déposer le nouvel asset avec une
+   version plus haute dans son nom, par exemple
+   `worlds-hardest-game-1-1.0.2.3dsx` et
+   `worlds-hardest-game-1-1.0.2.cia`.
+2. C'est tout : l'Action repère les nouveaux fichiers et actualise les URL,
+   les tailles, les hashes et le numéro de version. La détection programmée
+   passe au plus tard dans les six heures. Pour la lancer tout de suite, ouvrir
+   **Actions → Sync game catalog → Run workflow**.
+
+Pour une fiche qui propose les deux formats, publier le `.3dsx` et le `.cia`
+avec la même version. L'Action utilise le SHA-256 calculé et fourni par l'API
+GitHub; elle ne télécharge pas les gros fichiers sur le serveur. Elle met à
+jour les paquets des jeux déjà présents au catalogue, mais ne rend pas
+automatiquement un jeu « disponible » et ne certifie pas sa compatibilité.
+Les nouvelles fiches et leur statut restent à préparer comme d'habitude.
+
+Le Hub télécharge ensuite les assets par HTTPS, reprend les fichiers partiels
+après une coupure, puis vérifie la taille et le SHA-256 avant installation.
+Une Release GitHub accepte jusqu'à 1000 assets, chacun inférieur à 2 GiB, sans
+quota annoncé de bande passante. Git LFS Free inclut 10 GiB de stockage et
+10 GiB de téléchargements par mois; pour des jeux populaires, cette limite
+peut bloquer les téléchargements jusqu'au cycle suivant.
+
+Limite actuelle : cette automatisation surveille seulement la Release `games`
+de `dodosiiii/FlashGamesHub-Data`. Les fichiers publiés dans un autre dépôt
+GitHub ne seront pas synchronisés automatiquement.
+
+La fiche Age of War reste au statut `development` pendant les essais sur
+console. Ses paquets sont ceux compilés localement dans
+`flash3ds/dist/age-of-war/3ds/`; la synchronisation automatique utilise les
+assets publiés sur la Release `games` de ce dépôt, pas une release tierce.
 Les trois captures fournies pour Age of War sont incluses; le catalogue et le
 Hub prennent désormais en charge jusqu'à cinq captures par jeu.
 La fiche Super Smash Flash propose les builds `.3dsx` et `.cia` via Git LFS.

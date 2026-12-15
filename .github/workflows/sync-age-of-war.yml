@@ -1,4 +1,4 @@
-name: Sync Age of War release
+name: Sync game catalog
 
 on:
   push:
@@ -10,9 +10,13 @@ on:
       - "data/catalog.json"
       - "data/hub.json"
       - "keys/manifest-signing-public.pem"
+      - ".github/scripts/sync_game_assets_release.py"
+      - ".github/workflows/sync-age-of-war.yml"
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
+  release:
+    types: [published, edited]
 
 permissions:
   contents: write
@@ -25,9 +29,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: Synchronize latest stable release
-        if: github.event_name != 'push'
-        run: python .github/scripts/sync_age_of_war_release.py
+      - name: Synchronize games from the permanent release
+        run: python .github/scripts/sync_game_assets_release.py
       - name: Sign manifests
         env:
           HUB_SIGNING_KEY: ${{ secrets.HUB_SIGNING_KEY }}

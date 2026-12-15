@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": 16,
-  "updated_at": "2026-12-08",
+  "catalog_version": 17,
+  "updated_at": "2026-12-15",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -832,7 +832,7 @@
       "id": "age-of-war",
       "name": "Age of War",
       "genre": "Stratégie / défense",
-      "developer": "spidychoipro",
+      "developer": null,
       "cover": null,
       "screenshots": [
         "data/screenshots/age-of-war/gameplay-1.t3x",
@@ -852,8 +852,8 @@
       "cia_url": "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/v0.3.1/aow3ds.cia",
       "cia_size_bytes": 8354240,
       "cia_sha256": "708cb0358650a112847cb3b22217f44ceb2cbf8a76af71faf66eb0cd38d453a1",
-      "description_fr": "Portage fan non officiel d’Age of War pour Nintendo 3DS, créé par spidychoipro. Jeu de stratégie et de défense jouable du début à la fin, encore en développement; les tests sur console réelle restent à faire.",
-      "description_en": "Unofficial fan-made Nintendo 3DS port of Age of War by spidychoipro. A strategy and defense game playable from start to finish, still in development; real-hardware testing remains to be done."
+      "description_fr": "Portage Nintendo 3DS d’Age of War, en cours d’essai sur console réelle.",
+      "description_en": "Nintendo 3DS port of Age of War, currently being tested on real hardware."
     },
     {
       "id": "dino-run",
