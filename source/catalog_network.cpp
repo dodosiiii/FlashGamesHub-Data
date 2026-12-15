@@ -54,7 +54,9 @@ constexpr u32 kSocBufferSize = 0x100000;
 constexpr long kPackageTimeoutMs = 1800000L;
 constexpr long kPackageLowSpeedLimit = 1024L;
 constexpr long kPackageLowSpeedTime = 120L;
-constexpr long kPackageBufferSize = 384L * 1024L;
+// Libcurl recommande d'ajuster ce tampon pour les gros transferts. 512 Kio
+// réduit le nombre d'appels réseau sans augmenter les deux tampons d'écriture SD.
+constexpr long kPackageBufferSize = 512L * 1024L;
 constexpr std::size_t kPackageFileBufferSize = 256 * 1024;
 constexpr std::size_t kPackageWriteBufferSize = 384 * 1024;
 enum class PackageBufferState : u8 { Empty, Ready, Writing };
