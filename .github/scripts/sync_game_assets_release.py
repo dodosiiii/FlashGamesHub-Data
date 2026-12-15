@@ -3,6 +3,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import urllib.error
@@ -17,7 +18,16 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VER_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
 
 def get_json(url):
-    req = urllib.request.Request(url, headers={"Accept":"application/vnd.github+json", "User-Agent":"FlashGamesHub-CatalogSync"})
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "FlashGamesHub-CatalogSync",
+    }
+    # Authenticated requests have a much higher GitHub API rate limit. The
+    # workflow supplies its short-lived token; local runs can remain anonymous.
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as res:
         return json.load(res)
 
