@@ -21,6 +21,13 @@ def get_json(url):
     with urllib.request.urlopen(req, timeout=30) as res:
         return json.load(res)
 
+def normalized_version(version):
+    """Treat versions such as 0.1 and 0.1.0 as the same release version."""
+    parts = [int(part) for part in str(version).split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
 def sync():
     try:
         release = get_json(API)
@@ -30,7 +37,7 @@ def sync():
             return
         raise
     if release.get("draft"):
-        raise ValueError("Release 'game' must be published.")
+        raise ValueError("Release 'games' must be published.")
     assets = release.get("assets", [])
     base = f"https://github.com/{REPO}/releases/download/{TAG}/"
     meta = {}
@@ -41,10 +48,13 @@ def sync():
         game_id, version = m.groups()
         if game_id in SKIP: continue
         entry = get_json(asset["browser_download_url"])
-        if entry.get("id") != game_id or entry.get("version") != version:
-            raise ValueError(f"Sidecar mismatch: {name}")
         if not ID_RE.fullmatch(game_id) or not VER_RE.fullmatch(version):
             raise ValueError(f"Invalid game id/version in {name}")
+        entry_version = entry.get("version")
+        if entry.get("id") != game_id:
+            raise ValueError(f"Sidecar ID mismatch in {name}: expected {game_id}, got {entry.get('id')!r}")
+        if not isinstance(entry_version, str) or not VER_RE.fullmatch(entry_version) or normalized_version(entry_version) != normalized_version(version):
+            raise ValueError(f"Sidecar version mismatch in {name}: filename says {version}, metadata says {entry_version!r}")
         if entry.get("status") not in {"available","development","finished","coming_soon","unavailable","discontinued"}:
             raise ValueError(f"Invalid status in {name}")
         for model in ("3ds","new_3ds"):
