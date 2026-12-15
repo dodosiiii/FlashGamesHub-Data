@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 19,
+  "catalog_version": 20,
   "updated_at": "2026-12-15",
   "games": [
     {
@@ -844,14 +844,14 @@
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.3.1",
+      "version": "0.4.0",
       "file_type": "3dsx",
-      "size_bytes": 8309928,
-      "download_url": "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/v0.3.1/aow3ds.3dsx",
-      "sha256": "843714104169f0f54cf8fff1ce10d03cf7dc7478ab977c59a8523833188836ac",
-      "cia_url": "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/v0.3.1/aow3ds.cia",
-      "cia_size_bytes": 8354240,
-      "cia_sha256": "708cb0358650a112847cb3b22217f44ceb2cbf8a76af71faf66eb0cd38d453a1",
+      "size_bytes": 24649664,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.0.3dsx",
+      "sha256": "3b566eed7fd510d4e561fc493372c5fefce8d5e44fafea0eaa8ce291859e9bb0",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.0.cia",
+      "cia_size_bytes": 26891200,
+      "cia_sha256": "87ff9ca633d73567098d8e7ce908f65226ec78b34eb241f4f13981eb9bac8e35",
       "description_fr": "Portage Nintendo 3DS d’Age of War, en cours d’essai sur console réelle.",
       "description_en": "Nintendo 3DS port of Age of War, currently being tested on real hardware."
     },
@@ -1282,14 +1282,14 @@
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.1",
+      "version": "0.1.0",
       "file_type": "3dsx",
       "size_bytes": 245564664,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/game/binding-of-isaac-0.1.3dsx",
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.1.0.3dsx",
       "sha256": "415e6c8519471b3ffa7e1648e4cd6dc71e0af64fb4f3de3751fa9c3ee255ed58",
       "description_fr": "a faire",
       "description_en": "a faire",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/game/binding-of-isaac-0.1.cia",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.1.0.cia",
       "cia_size_bytes": 280380352,
       "cia_sha256": "b853f5015239de420319477521ffaa4f03b401c068b93694daaa906d2164b0f4"
     }
