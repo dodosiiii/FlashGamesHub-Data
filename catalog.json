@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 21,
+  "catalog_version": 22,
   "updated_at": "2026-12-15",
   "games": [
     {
@@ -1282,16 +1282,16 @@
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.1.0",
+      "version": "0.2.0",
       "file_type": "3dsx",
       "size_bytes": 245564664,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.1.0.3dsx",
-      "sha256": "415e6c8519471b3ffa7e1648e4cd6dc71e0af64fb4f3de3751fa9c3ee255ed58",
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.3dsx",
+      "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
       "description_fr": "a faire",
       "description_en": "a faire",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.1.0.cia",
-      "cia_size_bytes": 280380352,
-      "cia_sha256": "b853f5015239de420319477521ffaa4f03b401c068b93694daaa906d2164b0f4"
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.cia",
+      "cia_size_bytes": 280388544,
+      "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
     },
     {
       "id": "7",
