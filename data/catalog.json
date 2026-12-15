@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 20,
+  "catalog_version": 21,
   "updated_at": "2026-12-15",
   "games": [
     {
@@ -1292,6 +1292,29 @@
       "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.1.0.cia",
       "cia_size_bytes": 280380352,
       "cia_sha256": "b853f5015239de420319477521ffaa4f03b401c068b93694daaa906d2164b0f4"
+    },
+    {
+      "id": "7",
+      "name": "binding of isaac",
+      "genre": "aventure",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "development",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.2.0",
+      "file_type": "3dsx",
+      "size_bytes": 245564664,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/7-0.2.0.3dsx",
+      "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
+      "description_fr": "The Binding of Isaac est un jeu indépendant rogue-like d'action-aventure en 2D vu du dessus, sorti le 28 septembre 2011",
+      "description_en": "The Binding of Isaac is a roguelike action-adventure game created by Edmund McMillen and Florian Himsl, released on September 28, 2011.",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/7-0.2.0.cia",
+      "cia_size_bytes": 280388544,
+      "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
     }
   ]
 }
