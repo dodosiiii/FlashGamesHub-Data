@@ -31,7 +31,7 @@ après chaque changement des manifestes.
 
 Pour publier les jeux, lance `python flash3ds/tools/publish_game_gui.py`, remplis
 la fiche et dépose les fichiers de `game-release-upload/` dans la Release
-permanente taguée `game`. L'outil met aussi à jour les catalogues locaux. Le
+permanente taguée `games`. L'outil met aussi à jour les catalogues locaux. Le
 guide est dans [data/README.md](data/README.md).
 
 ## Compilation

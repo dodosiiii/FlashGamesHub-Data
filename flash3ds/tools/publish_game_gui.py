@@ -55,7 +55,7 @@ class Publisher(tk.Tk):
         outer = ttk.Frame(self, padding=22)
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="Publier un jeu 3DS", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(outer, text="Remplis la fiche et choisis les builds. Le programme met à jour les deux catalogues et prépare les fichiers à déposer dans la Release GitHub taguée « game ».").pack(anchor="w", pady=(4, 16))
+        ttk.Label(outer, text="Remplis la fiche et choisis les builds. Le programme met à jour les deux catalogues et prépare les fichiers à déposer dans la Release GitHub taguée « games ».").pack(anchor="w", pady=(4, 16))
         self.field(outer, "ID du catalogue", "id")
         self.field(outer, "Nom affiché", "name")
         self.field(outer, "Version", "version", "1.0.0")
@@ -119,7 +119,7 @@ class Publisher(tk.Tk):
             source = Path(v[fmt])
             target = OUT / f"{game_id}-{v['version']}.{fmt}"
             shutil.copy2(source, target)
-            files[fmt] = {"url": f"https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/game/{target.name}", "size": target.stat().st_size, "sha256": sha256_file(target)}
+            files[fmt] = {"url": f"https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/{target.name}", "size": target.stat().st_size, "sha256": sha256_file(target)}
         cover_value = None
         if v["cover"]:
             cover_source = Path(v["cover"])
@@ -151,7 +151,7 @@ class Publisher(tk.Tk):
             from datetime import date
             catalog["updated_at"] = date.today().isoformat()
             path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        messagebox.showinfo("Prêt", f"Catalogue mis à jour.\n\nDépose ces fichiers dans la Release taguée game :\n" + "\n".join(str(OUT / f"{game_id}-{v['version']}.{fmt}") for fmt in files) + f"\n{sidecar}\n\nEnsuite, lance Actions → Sync game catalog → Run workflow pour recalculer la signature.")
+        messagebox.showinfo("Prêt", f"Catalogue mis à jour.\n\nDépose ces fichiers dans la Release taguée games :\n" + "\n".join(str(OUT / f"{game_id}-{v['version']}.{fmt}") for fmt in files) + f"\n{sidecar}\n\nEnsuite, lance Actions → Sync game catalog → Run workflow pour recalculer la signature.")
 
 
 if __name__ == "__main__":

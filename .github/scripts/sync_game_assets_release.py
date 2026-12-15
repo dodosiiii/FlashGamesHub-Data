@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 REPO = "dodosiiii/FlashGamesHub-Data"
-TAG = "game"
+TAG = "games"
 API = f"https://api.github.com/repos/{REPO}/releases/tags/{TAG}"
 PATHS = (Path("catalog.json"), Path("data/catalog.json"))
 SKIP = {"worlds-hardest-game-1"}
@@ -26,7 +26,7 @@ def sync():
         release = get_json(API)
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            print("Release tag 'game' not found; no changes.")
+            print("Release tag 'games' not found; no changes.")
             return
         raise
     if release.get("draft"):
