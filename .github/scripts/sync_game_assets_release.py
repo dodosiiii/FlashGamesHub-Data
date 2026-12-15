@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""Sync versioned game assets from the permanent `games` GitHub Release."""
-
+"""Import release sidecars/assets into the signed game catalog."""
 from __future__ import annotations
-
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -10,217 +8,95 @@ import re
 import urllib.error
 import urllib.request
 
+REPO = "dodosiiii/FlashGamesHub-Data"
+TAG = "game"
+API = f"https://api.github.com/repos/{REPO}/releases/tags/{TAG}"
+PATHS = (Path("catalog.json"), Path("data/catalog.json"))
+SKIP = {"worlds-hardest-game-1"}
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+VER_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
 
-REPOSITORY = "dodosiiii/FlashGamesHub-Data"
-RELEASE_TAG = "games"
-RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/tags/{RELEASE_TAG}"
-CATALOG_PATHS = (Path("catalog.json"), Path("data/catalog.json"))
-VERSION_PATTERN = re.compile(r"^v?([0-9]+(?:\.[0-9]+){0,3})$")
-SHA256_PATTERN = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
+def get_json(url):
+    req = urllib.request.Request(url, headers={"Accept":"application/vnd.github+json", "User-Agent":"FlashGamesHub-CatalogSync"})
+    with urllib.request.urlopen(req, timeout=30) as res:
+        return json.load(res)
 
-
-def fetch_release_assets() -> dict[str, dict[str, dict[str, dict]]]:
-    request = urllib.request.Request(
-        RELEASE_API,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "FlashGamesHub-GameCatalogSync",
-        },
-    )
+def sync():
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            release = json.load(response)
+        release = get_json(API)
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            print(f"Release '{RELEASE_TAG}' not created yet; game catalog unchanged.")
-            return {}
+            print("Release tag 'game' not found; no changes.")
+            return
         raise
-
     if release.get("draft"):
-        raise ValueError(f"Release '{RELEASE_TAG}' must be published (not a draft).")
-
-    assets_by_filename: dict[str, dict] = {}
-    for asset in release.get("assets", []):
-        name = asset.get("name")
-        if isinstance(name, str):
-            assets_by_filename[name] = asset
-
-    results: dict[str, dict[str, dict[str, dict]]] = {}
-    for catalog_path in CATALOG_PATHS:
-        catalog = json.loads((Path(__file__).resolve().parents[2] / catalog_path).read_text(encoding="utf-8"))
-        for game in catalog.get("games", []):
-            game_id = game.get("id")
-            if not isinstance(game_id, str) or not game_id:
-                continue
-            prefix = f"{game_id}-"
-            for name, asset in assets_by_filename.items():
-                if not name.startswith(prefix):
-                    continue
-                stem, dot, extension = name.rpartition(".")
-                if not dot or extension not in ("3dsx", "cia"):
-                    continue
-                version_text = stem[len(prefix):]
-                version_match = VERSION_PATTERN.fullmatch(version_text)
-                if not version_match:
-                    continue
-                version = version_match.group(1)
-                digest_match = SHA256_PATTERN.fullmatch(asset.get("digest") or "")
-                size = asset.get("size")
-                url = asset.get("browser_download_url")
-                expected_prefix = (
-                    f"https://github.com/{REPOSITORY}/releases/download/{RELEASE_TAG}/"
-                )
-                if (
-                    not digest_match
-                    or not isinstance(size, int)
-                    or size <= 0
-                    or size > 0xFFFFFFFF
-                    or not isinstance(url, str)
-                    or not url.startswith(expected_prefix)
-                ):
-                    raise ValueError(f"Invalid GitHub metadata for release asset {name!r}.")
-                results.setdefault(game_id, {}).setdefault(version, {})[extension] = {
-                    "url": url,
-                    "size": size,
-                    "sha256": digest_match.group(1).lower(),
-                }
-
-    return results
-
-
-def version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
-
-
-def find_object(contents: str, game_id: str) -> tuple[int, int, dict]:
-    marker = re.compile(r'(?m)^    \{\r?\n(?=      "id": "' + re.escape(game_id) + r'",)')
-    match = marker.search(contents)
-    if not match:
-        raise ValueError(f"Could not locate game {game_id!r} in the catalog.")
-    start = match.start()
-    depth = 0
-    in_string = False
-    escaped = False
-    for position in range(start, len(contents)):
-        character = contents[position]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif character == "\\":
-                escaped = True
-            elif character == '"':
-                in_string = False
-            continue
-        if character == '"':
-            in_string = True
-        elif character == "{":
-            depth += 1
-        elif character == "}":
-            depth -= 1
-            if depth == 0:
-                end = position + 1
-                entry = json.loads(contents[start:end])
-                return start, end, entry
-    raise ValueError(f"Catalog entry {game_id!r} is incomplete.")
-
-
-def synchronize_catalog(contents: str, assets: dict[str, dict[str, dict[str, dict]]]) -> tuple[str, bool]:
-    catalog = json.loads(contents)
-    games = {game.get("id"): game for game in catalog.get("games", [])}
-    replacements = []
-
-    for game_id, versions in assets.items():
-        game = games.get(game_id)
-        if game is None:
-            continue
-        primary_format = game.get("file_type")
-        if primary_format not in ("3dsx", "cia"):
-            continue
-        required_formats = {primary_format}
-        if isinstance(game.get("cia_url"), str) and game["cia_url"]:
-            required_formats.add("cia")
-
-        candidates = [
-            version for version, package_set in versions.items()
-            if required_formats.issubset(package_set.keys())
-        ]
-        if not candidates:
-            continue
-        latest_version = max(candidates, key=version_key)
-        current_version = game.get("version")
-        if (
-            isinstance(current_version, str)
-            and VERSION_PATTERN.fullmatch(current_version)
-            and version_key(latest_version) < version_key(current_version)
-        ):
-            continue
-        package_set = versions[latest_version]
-        updated = game.copy()
-        primary = package_set[primary_format]
-        updated.update({
-            "version": latest_version,
-            "size_bytes": primary["size"],
-            "download_url": primary["url"],
-            "sha256": primary["sha256"],
-        })
-        if primary_format == "cia":
-            updated["cia_url"] = primary["url"]
-            updated["cia_size_bytes"] = primary["size"]
-            updated["cia_sha256"] = primary["sha256"]
-        elif "cia" in package_set:
-            cia = package_set["cia"]
-            updated["cia_url"] = cia["url"]
-            updated["cia_size_bytes"] = cia["size"]
-            updated["cia_sha256"] = cia["sha256"]
-
-        if updated != game:
-            start, end, _ = find_object(contents, game_id)
-            formatted = json.dumps(updated, ensure_ascii=False, indent=2)
-            formatted = "\n".join("    " + line for line in formatted.splitlines())
-            replacements.append((start, end, formatted))
-
-    if not replacements:
-        return contents, False
-
-    for start, end, replacement in sorted(replacements, reverse=True):
-        contents = contents[:start] + replacement + contents[end:]
-    newline = "\r\n" if "\r\n" in contents else "\n"
-    if newline != "\n":
-        contents = contents.replace("\n", newline)
-
-    catalog_version = re.search(r'(?m)^  "catalog_version": ([0-9]+),\r?$', contents)
-    updated_at = re.search(r'(?m)^  "updated_at": "([^"]+)",\r?$', contents)
-    if not catalog_version or not updated_at:
-        raise ValueError("Could not locate catalog_version or updated_at.")
-    contents = (
-        contents[:catalog_version.start(1)]
-        + str(int(catalog_version.group(1)) + 1)
-        + contents[catalog_version.end(1):]
-    )
-    updated_at = re.search(r'(?m)^  "updated_at": "([^"]+)",\r?$', contents)
-    today = datetime.now(timezone.utc).date().isoformat()
-    contents = contents[:updated_at.start(1)] + today + contents[updated_at.end(1):]
-    return contents, True
-
-
-def main() -> None:
-    root = Path(__file__).resolve().parents[2]
-    assets = fetch_release_assets()
-    if not assets:
-        return
-    changed_paths = []
-    for relative_path in CATALOG_PATHS:
-        path = root / relative_path
-        original = path.read_text(encoding="utf-8")
-        updated, changed = synchronize_catalog(original, assets)
+        raise ValueError("Release 'game' must be published.")
+    assets = release.get("assets", [])
+    base = f"https://github.com/{REPO}/releases/download/{TAG}/"
+    meta = {}
+    for asset in assets:
+        name = asset.get("name", "")
+        m = re.fullmatch(r"([a-z0-9][a-z0-9_-]{0,62})-(\d+(?:\.\d+){0,3})\.game\.json", name)
+        if not m: continue
+        game_id, version = m.groups()
+        if game_id in SKIP: continue
+        entry = get_json(asset["browser_download_url"])
+        if entry.get("id") != game_id or entry.get("version") != version:
+            raise ValueError(f"Sidecar mismatch: {name}")
+        if not ID_RE.fullmatch(game_id) or not VER_RE.fullmatch(version):
+            raise ValueError(f"Invalid game id/version in {name}")
+        if entry.get("status") not in {"available","development","finished","coming_soon","unavailable","discontinued"}:
+            raise ValueError(f"Invalid status in {name}")
+        for model in ("3ds","new_3ds"):
+            if entry.get("compatibility",{}).get(model) not in {"supported","unsupported","unverified"}:
+                raise ValueError(f"Invalid {model} compatibility in {name}")
+        meta[game_id] = entry
+    package_info = {}
+    for asset in assets:
+        m = re.fullmatch(r"([a-z0-9][a-z0-9_-]{0,62})-(\d+(?:\.\d+){0,3})\.(3dsx|cia)", asset.get("name", ""))
+        if not m: continue
+        gid, version, fmt = m.groups()
+        if gid in SKIP: continue
+        digest = re.fullmatch(r"sha256:([a-fA-F0-9]{64})", asset.get("digest") or "")
+        size = asset.get("size")
+        url = asset.get("browser_download_url", "")
+        if not digest or not isinstance(size,int) or not 0<size<=0xFFFFFFFF or not url.startswith(base):
+            raise ValueError(f"Bad asset metadata for {asset.get('name')}; SHA-256 digest required")
+        package_info.setdefault(gid,{}).setdefault(version,{})[fmt] = {"url":url,"size":size,"sha256":digest.group(1).lower()}
+    changed_any = False
+    for path in PATHS:
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        games = {g["id"]:g for g in catalog.get("games",[])}
+        changed = False
+        for gid, entry in meta.items():
+            if gid not in games:
+                games[gid] = entry.copy()
+                changed = True
+            else:
+                for key in ("name","genre","developer","cover","screenshots","status","compatibility","description_fr","description_en","file_type"):
+                    if key in entry and games[gid].get(key) != entry[key]:
+                        games[gid][key] = entry[key]
+                        changed = True
+        for gid, versions in package_info.items():
+            game = games.get(gid)
+            if not game: continue
+            primary_format = game.get("file_type","3dsx")
+            candidates = [v for v, fmts in versions.items() if primary_format in fmts and (not game.get("cia_url") or "cia" in fmts)]
+            if not candidates: continue
+            version = max(candidates,key=lambda v:tuple(map(int,v.split("."))))
+            if game.get("version") and VER_RE.fullmatch(str(game["version"])) and tuple(map(int,version.split("."))) < tuple(map(int,str(game["version"]).split("."))): continue
+            files = versions[version]; primary = files[primary_format]
+            fields = {"version":version,"size_bytes":primary["size"],"download_url":primary["url"],"sha256":primary["sha256"]}
+            if "cia" in files: fields.update({"cia_url":files["cia"]["url"],"cia_size_bytes":files["cia"]["size"],"cia_sha256":files["cia"]["sha256"]})
+            for key,value in fields.items():
+                if game.get(key)!=value: game[key]=value; changed=True
         if changed:
-            path.write_text(updated, encoding="utf-8", newline="")
-            changed_paths.append(path)
-    if changed_paths:
-        print("Updated game package metadata in " + ", ".join(p.name for p in changed_paths) + ".")
-    else:
-        print("Game release assets already match both catalogs.")
-
+            catalog["games"] = list(games.values())
+            catalog["catalog_version"] = int(catalog.get("catalog_version",0))+1
+            catalog["updated_at"] = datetime.now(timezone.utc).date().isoformat()
+            path.write_text(json.dumps(catalog,ensure_ascii=False,indent=2)+"\n",encoding="utf-8",newline="")
+            changed_any=True
+    print("Catalogs updated." if changed_any else "Catalogs already current.")
 
 if __name__ == "__main__":
-    main()
+    sync()

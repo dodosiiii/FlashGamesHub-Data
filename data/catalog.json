@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 17,
+  "catalog_version": 19,
   "updated_at": "2026-12-15",
   "games": [
     {
@@ -1269,6 +1269,29 @@
       "sha256": null,
       "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
       "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "binding-of-isaac",
+      "name": "binding of isaac",
+      "genre": "aventure",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "development",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.1",
+      "file_type": "3dsx",
+      "size_bytes": 245564664,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/game/binding-of-isaac-0.1.3dsx",
+      "sha256": "415e6c8519471b3ffa7e1648e4cd6dc71e0af64fb4f3de3751fa9c3ee255ed58",
+      "description_fr": "a faire",
+      "description_en": "a faire",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/game/binding-of-isaac-0.1.cia",
+      "cia_size_bytes": 280380352,
+      "cia_sha256": "b853f5015239de420319477521ffaa4f03b401c068b93694daaa906d2164b0f4"
     }
   ]
 }

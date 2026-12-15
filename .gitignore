@@ -13,3 +13,4 @@ __pycache__/
 *.py[cod]
 
 /flash3ds/dist/
+/game-release-upload/

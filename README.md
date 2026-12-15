@@ -29,10 +29,10 @@ Le Hub vérifie aussi leurs signatures ECDSA P-256/SHA-256 détachées
 `keys/manifest-signing-public.pem`. Le workflow GitHub Actions les régénère
 après chaque changement des manifestes.
 
-Pour publier les jeux, une Release GitHub permanente `games` suffit : ajoute
-les nouveaux assets nommés `<id>-<version>.3dsx` ou `.cia`. Une Action met à
-jour le catalogue, les hashes et les signatures au plus tard sous six heures
-(ou manuellement dans Actions). Le guide est dans [data/README.md](data/README.md).
+Pour publier les jeux, lance `python flash3ds/tools/publish_game_gui.py`, remplis
+la fiche et dépose les fichiers de `game-release-upload/` dans la Release
+permanente taguée `game`. L'outil met aussi à jour les catalogues locaux. Le
+guide est dans [data/README.md](data/README.md).
 
 ## Compilation
 
