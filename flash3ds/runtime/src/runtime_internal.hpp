@@ -275,6 +275,7 @@ struct F3DPlatformInput {
     bool pointer_down;
     int pointer_x;
     int pointer_y;
+    int16_t wheel_delta;
     uint8_t key_down[256];
     uint8_t key_pressed[256];
     uint8_t key_released[256];
@@ -322,6 +323,7 @@ void f3d_platform_learn_key(uint8_t code);
 int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
                             bool multiline, bool password);
 void f3d_platform_set_hand_cursor(bool enabled);
+void f3d_platform_set_mouse_visible(bool visible);
 void f3d_platform_begin_frame(uint32_t background_color);
 bool f3d_platform_begin_zoom_pass(uint32_t background_color);
 void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,

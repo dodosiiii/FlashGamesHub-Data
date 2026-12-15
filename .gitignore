@@ -11,3 +11,5 @@
 *.map
 __pycache__/
 *.py[cod]
+
+/flash3ds/dist/

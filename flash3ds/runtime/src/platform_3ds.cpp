@@ -24,7 +24,7 @@ const size_t kSoundCacheEntryLimit = 256 * 1024;
 const size_t kSoundCacheLimit = 2 * 1024 * 1024;
 const size_t kAudioStreamBufferBytes = 64 * 1024;
 const size_t kAudioStreamThresholdBytes = 512 * 1024;
-const float kMinReadableTextPixels = 9.0f;
+const float kMinReadableTextPixels = 11.0f;
 const int kZoomHeaderHeight = 18;
 const float kZoomFactor = 1.6f;
 bool g_is_new_3ds = false;
@@ -150,6 +150,8 @@ int g_pass_width = 400;
 bool g_zoom_active = false;
 bool g_zoom_pass_rendered = false;
 bool g_touch_was_down = false;
+bool g_mouse_visible = true;
+bool g_apt_closing = false;
 bool g_clip_enabled = false;
 int32_t g_clip_x = 0;
 int32_t g_clip_y = 0;
@@ -332,6 +334,34 @@ void evict_oldest_parsed_text()
     }
 }
 
+bool font_supports_text(C2D_Font font, const std::string &value)
+{
+    if (!font) return false;
+    auto *info = C2D_FontGetInfo(font);
+    if (!info) return false;
+    const uint16_t alter = info->alterCharIndex;
+    const unsigned char *p = (const unsigned char *)value.data();
+    const unsigned char *end = p + value.size();
+    while (p < end) {
+        uint32_t cp = *p++;
+        if (cp >= 0x80) {
+            if ((cp & 0xE0) == 0xC0 && p < end) {
+                cp = ((cp & 0x1F) << 6) | (*p++ & 0x3F);
+            } else if ((cp & 0xF0) == 0xE0 && p + 1 < end) {
+                cp = ((cp & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F);
+                p += 2;
+            } else if ((cp & 0xF8) == 0xF0 && p + 2 < end) {
+                cp = ((cp & 0x07) << 18) | ((p[0] & 0x3F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+                p += 3;
+            }
+        }
+        if (cp <= 0x20) continue;
+        const int gi = C2D_FontGlyphIndexFromCodePoint(font, cp);
+        if (gi < 0 || (uint16_t)gi == alter) return false;
+    }
+    return true;
+}
+
 bool parse_cached_text(C2D_Font font, const std::string &value, C2D_Text *parsed,
                        C2D_Font *parsed_font)
 {
@@ -347,6 +377,8 @@ bool parse_cached_text(C2D_Font font, const std::string &value, C2D_Text *parsed
             return true;
         }
     }
+
+    if (font != g_system_font && !font_supports_text(font, value)) return false;
 
     while (g_parsed_text_cache_entries >= g_max_parsed_text_cache_entries) {
         evict_oldest_parsed_text();
@@ -1251,7 +1283,9 @@ void draw_zoom_overlay()
 
 void draw_pointer_cursor()
 {
-    if (g_config.cursor_mode == F3D_CURSOR_TOUCH) return;
+    if (!g_mouse_visible) return;
+    if (g_config.cursor_mode == F3D_CURSOR_TOUCH &&
+        (g_config.use_bottom_screen || !g_touch_was_down)) return;
     f3d_platform_set_clip_rect(false, 0, 0, 0, 0);
     const float scale = std::max(g_view_scale, 0.01f);
     const float x = (float)g_pointer_x + 0.5f;
@@ -1553,7 +1587,7 @@ void f3d_platform_set_stage_size(int width, int height)
 void f3d_platform_shutdown(void)
 {
     persist_learned_keys();
-    if (g_graphics_ready) C3D_FrameSync();
+    if (g_graphics_ready && !g_apt_closing) C3D_FrameSync();
     free_deferred_sheets();
     for (std::map<uint16_t, BitmapSheetEntry>::iterator it = g_bitmap_sheets.begin();
          it != g_bitmap_sheets.end(); ++it) {
@@ -1574,12 +1608,12 @@ void f3d_platform_shutdown(void)
             C2D_FontFree(it->second);
     }
     g_custom_fonts.clear();
+    for (int channel = 0; channel < kAudioChannelCount; ++channel) {
+        release_audio_voice(channel);
+    }
     if (g_audio_ready) {
         ndspExit();
         g_audio_ready = false;
-    }
-    for (int channel = 0; channel < kAudioChannelCount; ++channel) {
-        release_audio_voice(channel);
     }
     for (std::map<std::string, CachedSound>::iterator it =
              g_audio_sample_cache.begin();
@@ -1678,7 +1712,9 @@ void f3d_platform_poll(F3DPlatformInput *input)
     hidScanInput();
     u32 held = hidKeysHeld();
     u32 down = hidKeysDown();
-    input->quit = !aptMainLoop();
+    const bool apt_running = aptMainLoop();
+    if (!apt_running) g_apt_closing = true;
+    input->quit = !apt_running;
     const u32 previous_held = g_last_held_keys;
     const u32 previous_circle_mask = g_last_circle_mask;
     g_last_held_keys = held;
@@ -1849,6 +1885,16 @@ void f3d_platform_poll(F3DPlatformInput *input)
              (i >= F3D_KEYMAP_CIRCLE_UP && i <= F3D_KEYMAP_CIRCLE_RIGHT))) {
             continue;
         }
+        if (g_config.cursor_mode == F3D_CURSOR_STICK &&
+            (i == F3D_KEYMAP_A ||
+             (i >= F3D_KEYMAP_CIRCLE_UP && i <= F3D_KEYMAP_CIRCLE_RIGHT))) {
+            continue;
+        }
+        if (g_config.cursor_mode == F3D_CURSOR_DPAD &&
+            (i == F3D_KEYMAP_A ||
+             (i >= F3D_KEYMAP_DPAD_UP && i <= F3D_KEYMAP_DPAD_RIGHT))) {
+            continue;
+        }
         if (i == F3D_KEYMAP_SELECT &&
             (debug_chord || g_debug_select_suppressed)) continue;
         if (i == F3D_KEYMAP_B && g_zoom_close_b_suppressed) continue;
@@ -2001,6 +2047,11 @@ int f3d_platform_text_input(const char *initial, char *output, size_t capacity,
 
 void f3d_platform_set_hand_cursor(bool)
 {
+}
+
+void f3d_platform_set_mouse_visible(bool visible)
+{
+    g_mouse_visible = visible;
 }
 
 void f3d_platform_begin_frame(uint32_t background_color)
@@ -2659,7 +2710,8 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
                     std::max(1.0f, available_height - leading_room));
                 scale_y = scale_x;
             }
-            if (text->leading != 0.0f) {
+            const bool can_edit_line_feed = (font != g_system_font);
+            if (can_edit_line_feed && text->leading != 0.0f) {
                 const int line_feed = std::max(1, std::min(
                     65535, (int)lroundf((float)original_line_feed +
                                         text->leading / scale_y)));
@@ -2711,11 +2763,13 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             if (text->flags & 4) draw_flags |= C2D_WordWrap;
             const float wrap_width = available_width;
             auto draw_text = [&](float x_offset) {
+                const float draw_x = floorf(x + x_offset + 0.5f);
+                const float draw_y = floorf(y + 0.5f);
                 if (text->flags & 4) {
-                    C2D_DrawText(&parsed, draw_flags, x + x_offset, y, 0.5f,
+                    C2D_DrawText(&parsed, draw_flags, draw_x, draw_y, 0.5f,
                                  scale_x, scale_y, color, wrap_width);
                 } else {
-                    C2D_DrawText(&parsed, draw_flags, x + x_offset, y, 0.5f,
+                    C2D_DrawText(&parsed, draw_flags, draw_x, draw_y, 0.5f,
                                  scale_x, scale_y, color);
                 }
             };
@@ -2737,7 +2791,9 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
             f3d_platform_set_clip_rect(
                 previous_clip_enabled, previous_clip_x, previous_clip_y,
                 previous_clip_w, previous_clip_h);
-            font_info->lineFeed = original_line_feed;
+            if (can_edit_line_feed) {
+                font_info->lineFeed = original_line_feed;
+            }
             return;
         }
     }

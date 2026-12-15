@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)]
     [string]$Game,
     [switch]$BuildCIA
@@ -83,15 +83,22 @@ if ($fontPackAvailable) {
 
 if ($fontFiles.Count -gt 0 -or $neededFontFamilies.Count -gt 0) {
     if ($fontPackAvailable) {
+        $commonCodepoints = [System.Collections.Generic.SortedSet[int]]::new()
+        foreach ($cp in ((32..126) + (160..255) + @(0x0152, 0x0153, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC, 0x2122))) {
+            [void]$commonCodepoints.Add([int]$cp)
+        }
         $convertedWhitelist = Join-Path $romfs 'font-whitelist.txt'
         if (Test-Path -LiteralPath $convertedWhitelist -PathType Leaf) {
-            $whitelistPath = $convertedWhitelist
-        } else {
-            $commonCodepoints = @((32..126) + (160..255) + @(0x0152, 0x0153, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026, 0x20AC, 0x2122))
-            $commonWhitelist = $commonCodepoints -join ' '
-            [IO.File]::WriteAllText(
-                $whitelistPath, $commonWhitelist, [Text.Encoding]::ASCII)
+            $rawTokens = ([IO.File]::ReadAllText($convertedWhitelist, [Text.Encoding]::ASCII)) -split '\s+'
+            foreach ($tok in $rawTokens) {
+                $parsed = 0
+                if ($tok -and [int]::TryParse($tok, [ref]$parsed) -and $parsed -gt 0) {
+                    [void]$commonCodepoints.Add($parsed)
+                }
+            }
         }
+        [IO.File]::WriteAllText(
+            $whitelistPath, ($commonCodepoints -join ' '), [Text.Encoding]::ASCII)
     }
     New-Item -ItemType Directory -Force -Path $fontDir | Out-Null
     if ($fontPackAvailable) {

@@ -101,6 +101,18 @@ For a direct converter invocation, pass the font directory explicitly:
 python tools/swf2f3d.py "path/to/game.swf" games/demo/romfs --font-dir games/demo/romfs/fonts
 ```
 
+### Interface graphique de compilation hors ligne
+
+Sous Windows, lance `Lancer le compilateur.bat` ou exécute `python tools/compile_gui.py`.
+L'interface permet de choisir le dossier Flash3DS, un SWF, l'identifiant du jeu et la
+sortie voulue : données seules, build PC, 3DSX, CIA ou tout. Elle réutilise le
+convertisseur SWF, l'analyseur de commandes et le script `package_offline.ps1` déjà
+présents dans ce dépôt. Les conversions et builds restent locaux ; aucun service réseau
+n'est utilisé. Le type SWF est analysé avant conversion : AVM2/ActionScript 3 est signalé
+comme incompatible et la conversion est bloquée. Le journal affiche les comptes réels du
+rapport, dont le ratio de frames converties ; ce ratio décrit le fichier choisi et ne
+prétend pas mesurer la compatibilité globale de l'émulateur.
+
 SWF video frames, when supported by the installed FFmpeg build, are decoded
 during conversion and written as bitmap assets alongside the generated
 `timeline.bin`.

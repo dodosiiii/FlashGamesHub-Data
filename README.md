@@ -29,6 +29,11 @@ Le Hub vérifie aussi leurs signatures ECDSA P-256/SHA-256 détachées
 `keys/manifest-signing-public.pem`. Le workflow GitHub Actions les régénère
 après chaque changement des manifestes.
 
+Pour publier les jeux, une Release GitHub permanente `games` suffit : ajoute
+les nouveaux assets nommés `<id>-<version>.3dsx` ou `.cia`. Une Action met à
+jour le catalogue, les hashes et les signatures au plus tard sous six heures
+(ou manuellement dans Actions). Le guide est dans [data/README.md](data/README.md).
+
 ## Compilation
 
 devkitPro, devkitARM, libctru et citro2d doivent etre installes dans
