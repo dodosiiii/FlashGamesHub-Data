@@ -77,6 +77,7 @@ struct InstalledGameList {
 
 bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output);
 bool catalogParseWasTooLarge();
+bool catalogGamesShareRelease(const CatalogGame& left, const CatalogGame& right);
 bool parseHubManifestJson(const char* json, std::size_t length, HubManifest* output);
 bool parseInstalledGamesJson(const char* json, std::size_t length, InstalledGameList* output);
 int compareVersions(const char* left, const char* right);

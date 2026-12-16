@@ -39,6 +39,31 @@ void testFutureSchemaAndUnknownFields() {
     check(std::string(catalog.games[0].releaseNotes) == "Fixes", "game release notes parsed");
 }
 
+void testDuplicateCatalogReleaseIdentity() {
+    CatalogGame first{};
+    CatalogGame duplicate{};
+    std::strcpy(first.name, "The Binding of Isaac");
+    std::strcpy(duplicate.name, first.name);
+    std::strcpy(first.downloadUrl, "https://example.test/isaac.3dsx");
+    std::strcpy(duplicate.downloadUrl, first.downloadUrl);
+    std::strcpy(first.sha256, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    std::strcpy(duplicate.sha256, first.sha256);
+    std::strcpy(first.ciaUrl, "https://example.test/isaac.cia");
+    std::strcpy(duplicate.ciaUrl, first.ciaUrl);
+    std::strcpy(first.ciaSha256, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    std::strcpy(duplicate.ciaSha256, first.ciaSha256);
+
+    check(catalogGamesShareRelease(first, duplicate),
+          "entries with the same title and package hashes are duplicates");
+    duplicate.ciaSha256[0] = 'c';
+    check(!catalogGamesShareRelease(first, duplicate),
+          "entries with different CIA hashes remain separate");
+    CatalogGame withoutPackages{};
+    std::strcpy(withoutPackages.name, first.name);
+    check(!catalogGamesShareRelease(first, withoutPackages),
+          "entries without package identity are not deduplicated");
+}
+
 void testDownloadHostRestriction() {
     const std::string json = catalogWithSchema(
         1, "\"download_url\":\"https://attacker.example/file.3dsx\"");
@@ -248,6 +273,7 @@ void testCatalogFile(const char* path) {
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) testCatalogFile(argv[i]);
     testFutureSchemaAndUnknownFields();
+    testDuplicateCatalogReleaseIdentity();
     testDownloadHostRestriction();
     testPublishedDownloadHosts();
     testCatalogCapacityAndVersionComparison();

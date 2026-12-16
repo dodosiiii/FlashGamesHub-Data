@@ -1356,6 +1356,28 @@ bool sameSeries(const CatalogGame& a, const CatalogGame& b) {
     return std::strcmp(left, right) == 0;
 }
 
+std::size_t descriptionLength(const CatalogGame& game) {
+    return std::strlen(game.description) + std::strlen(game.descriptionEn);
+}
+
+std::size_t collectUniqueCatalogIndices(std::size_t* out, std::size_t capacity) {
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < gCatalog.count; ++i) {
+        const CatalogGame& game = gCatalog.games[i];
+        if (!matchesFilters(game)) continue;
+        std::size_t duplicate = count;
+        for (std::size_t j = 0; j < count; ++j) {
+            const CatalogGame& existing = gCatalog.games[out[j]];
+            if (!catalogGamesShareRelease(existing, game)) continue;
+            duplicate = j;
+            if (descriptionLength(game) > descriptionLength(existing)) out[j] = i;
+            break;
+        }
+        if (duplicate == count && count < capacity) out[count++] = i;
+    }
+    return count;
+}
+
 std::size_t statusSortOrder(GameStatus status) {
     switch (status) {
         case GameStatus::Available:
@@ -1407,10 +1429,8 @@ void rebuildFilter() {
     gFilteredCount = 0;
     if (gCatalogLoaded) {
         std::size_t orderedIndices[GameCatalog::kMaxGames]{};
-        std::size_t orderedCount = 0;
-        for (std::size_t i = 0; i < gCatalog.count; ++i) {
-            if (matchesFilters(gCatalog.games[i])) orderedIndices[orderedCount++] = i;
-        }
+        const std::size_t orderedCount = collectUniqueCatalogIndices(
+            orderedIndices, GameCatalog::kMaxGames);
         sortCatalogIndicesByStatus(orderedIndices, orderedCount);
         for (std::size_t item = 0; item < orderedCount; ++item) {
             const std::size_t i = orderedIndices[item];
@@ -1456,8 +1476,17 @@ std::size_t groupMembers(std::size_t position, std::size_t* out, std::size_t cap
     const CatalogGame& selected = gCatalog.games[gFiltered[position]];
     std::size_t count = 0;
     for (std::size_t i = 0; i < gCatalog.count && count < capacity; ++i) {
-        if (!matchesFilters(gCatalog.games[i])) continue;
-        if (sameSeries(selected, gCatalog.games[i])) out[count++] = i;
+        const CatalogGame& game = gCatalog.games[i];
+        if (!matchesFilters(game) || !sameSeries(selected, game)) continue;
+        bool duplicate = false;
+        for (std::size_t j = 0; j < count; ++j) {
+            const CatalogGame& existing = gCatalog.games[out[j]];
+            if (!catalogGamesShareRelease(existing, game)) continue;
+            duplicate = true;
+            if (descriptionLength(game) > descriptionLength(existing)) out[j] = i;
+            break;
+        }
+        if (!duplicate) out[count++] = i;
     }
     sortCatalogIndicesByStatus(out, count);
     return count;
