@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 22,
+  "catalog_version": 24,
   "updated_at": "2026-12-16",
   "games": [
     {
@@ -1308,13 +1308,197 @@
       "version": "0.2.0",
       "file_type": "3dsx",
       "size_bytes": 245564664,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/7-0.2.0.3dsx",
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.3dsx",
       "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
       "description_fr": "The Binding of Isaac est un jeu indépendant rogue-like d'action-aventure en 2D vu du dessus, sorti le 28 septembre 2011",
       "description_en": "The Binding of Isaac is a roguelike action-adventure game created by Edmund McMillen and Florian Himsl, released on September 28, 2011.",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/7-0.2.0.cia",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.cia",
       "cia_size_bytes": 280388544,
       "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
+    },
+    {
+      "id": "anodyne",
+      "name": "Anodyne",
+      "genre": "Aventure / action",
+      "developer": "Sean Hogan, Elizabeth Simins",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 176118736,
+      "download_url": "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.3dsx",
+      "sha256": "f52833d8ced614ae2bf65d0eb846e453b70752fffbf109965c05e3d2c98e7481",
+      "cia_url": "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.cia",
+      "cia_size_bytes": 174715840,
+      "cia_sha256": "3666c35dc76310404b361ddfb064862d2a21d43316266f6d80d61f9cdedcb63d",
+      "description_fr": "Anodyne est un jeu d’action-aventure surréaliste inspiré des classiques 16-bits, explorant des donjons et des paysages oniriques.",
+      "description_en": "Anodyne is a surreal top-down action-adventure game inspired by 16-bit classics, exploring dreamlike dungeons and surreal worlds."
+    },
+    {
+      "id": "snailiad",
+      "name": "Snailiad",
+      "genre": "Action / plateforme",
+      "developer": "Dany Asplet",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 34826936,
+      "download_url": "https://github.com/flashporter/snailiad/releases/download/latest/snailiad.3dsx",
+      "sha256": "3595fce34513aebfb2e07cdc25e72ca1ab6f84549c68adf8e86e25251830568e",
+      "cia_url": "https://github.com/flashporter/snailiad/releases/download/latest/snailiad.cia",
+      "cia_size_bytes": 29758400,
+      "cia_sha256": "a90d234c206ea4462b48910f6e0fb949c480b67533bff16d38f501ce37704dbb",
+      "description_fr": "Snailiad est un jeu de plateforme d’exploration (metroidvania) où un courageux escargot combat des créatures souterraines.",
+      "description_en": "Snailiad is an exploratory platformer (metroidvania) featuring a brave snail fighting underground creatures."
+    },
+    {
+      "id": "canabalt",
+      "name": "Canabalt",
+      "genre": "Runner / arcade",
+      "developer": "Adam Atomic",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 13059908,
+      "download_url": "https://github.com/flashporter/canabalt/releases/download/latest/canabalt.3dsx",
+      "sha256": "5f331891d9ef4a8dda8e9f9c9651b34bf4a7a93d1b985ab7a1bc124157025ac8",
+      "cia_url": "https://github.com/flashporter/canabalt/releases/download/latest/canabalt.cia",
+      "cia_size_bytes": 12379072,
+      "cia_sha256": "5f33b05985b268274ae8d3b91daa4a697a905b2d3434af7141c279a4426db91f",
+      "description_fr": "Canabalt est le pionnier du genre endless runner, où le joueur doit fuir à travers les toits d’une ville en ruine.",
+      "description_en": "Canabalt is the pioneering endless runner game where the player flees across the rooftops of a crumbling city."
+    },
+    {
+      "id": "robot-wants-kitty",
+      "name": "Robot Wants Kitty",
+      "genre": "Plateforme / action",
+      "developer": "Hamumu Games",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 7030080,
+      "download_url": "https://github.com/flashporter/robotwantskitty/releases/download/latest/robotwantskitty.3dsx",
+      "sha256": "4d48ee4181000ea85b5633774faed48d1f79749c96e2a9c8198e44d41ab9edf4",
+      "cia_url": "https://github.com/flashporter/robotwantskitty/releases/download/latest/robotwantskitty.cia",
+      "cia_size_bytes": 6341568,
+      "cia_sha256": "701f67bdcec575f64c40d79a1596658e6f4dcaa98b49703eaf826c7f86edf776",
+      "description_fr": "Robot Wants Kitty est un jeu de plateforme metroidvania où un petit robot cherche à retrouver son chat dans une station spatiale.",
+      "description_en": "Robot Wants Kitty is a platform metroidvania game where a little robot aims to find its kitty in a space station."
+    },
+    {
+      "id": "kingdom",
+      "name": "Kingdom",
+      "genre": "Stratégie / gestion",
+      "developer": "Noio, Licorice",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 44388816,
+      "download_url": "https://github.com/flashporter/kingdom/releases/download/latest/kingdom.3dsx",
+      "sha256": "bcbafd26d54dd6849e5c1bc034c4cb80ae0f591cff8699b52e7e0567b11a7f1e",
+      "cia_url": "https://github.com/flashporter/kingdom/releases/download/latest/kingdom.cia",
+      "cia_size_bytes": 43676608,
+      "cia_sha256": "682c1e65a533cea86eb784e42cad6fe54a77dbecc18fed5bd1daf8b404db4c49",
+      "description_fr": "Kingdom est un jeu minimaliste de gestion et de stratégie où le monarque doit construire, défendre et étendre son royaume.",
+      "description_en": "Kingdom is a minimalist strategy and management game where the monarch must build, defend and expand their realm."
+    },
+    {
+      "id": "fear-less",
+      "name": "Fear Less!",
+      "genre": "Action / arcade",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 21689752,
+      "download_url": "https://github.com/flashporter/fearless/releases/download/latest/fearless.3dsx",
+      "sha256": "8842c701757e4ceb41eb467141a51e8390e9a8578be22a9da45607c0c9121410",
+      "cia_url": "https://github.com/flashporter/fearless/releases/download/latest/fearless.cia",
+      "cia_size_bytes": 20263872,
+      "cia_sha256": "7aa5876f3d198e69a2648a098c89acc6d8b810dba3f8723770c2302835a56e41",
+      "description_fr": "Fear Less! est un jeu d’action intense et rythmé centré sur la bravoure face aux dangers.",
+      "description_en": "Fear Less! is an intense and fast-paced action game centered on facing fears and obstacles."
+    },
+    {
+      "id": "level-up",
+      "name": "Level Up!",
+      "genre": "Plateforme / arcade",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 30602688,
+      "download_url": "https://github.com/flashporter/levelup/releases/download/latest/levelup.3dsx",
+      "sha256": "20bcc81dd0ad5773b850d61d047afeaf66057a90c8dd172616de747942262fb1",
+      "cia_url": "https://github.com/flashporter/levelup/releases/download/latest/levelup.cia",
+      "cia_size_bytes": 29311936,
+      "cia_sha256": "0b895a486d10e6344a1c03d6cb8e10f7b0e28065ed53f2faa3b80802b198cc28",
+      "description_fr": "Level Up! est un jeu de plateforme captivant où chaque niveau apporte de nouvelles mécaniques et défis.",
+      "description_en": "Level Up! is an engaging platform game where each level introduces fresh mechanics and challenges."
+    },
+    {
+      "id": "the-blocks-cometh",
+      "name": "The Blocks Cometh",
+      "genre": "Action / arcade",
+      "developer": "Halfbrick Studios / Michael Todd",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 15423024,
+      "download_url": "https://github.com/flashporter/blockscometh/releases/download/latest/blockscometh.3dsx",
+      "sha256": "db142be224d0d3554ec2d922a7aa83b0ee380fa72f37bc0d9ad771f2326a1d85",
+      "cia_url": "https://github.com/flashporter/blockscometh/releases/download/latest/blockscometh.cia",
+      "cia_size_bytes": 14365632,
+      "cia_sha256": "c97a794f2a2e08def9b6dd42dddb8e3854b5ded71287d8c5e56a954d5e40ad0d",
+      "description_fr": "The Blocks Cometh est un jeu d’arcade d’action vertical où des blocs géants tombent du ciel et qu’il faut esquiver ou escalader.",
+      "description_en": "The Blocks Cometh is a vertical action arcade game where giant blocks rain down and you must climb and survive."
     }
   ]
 }
