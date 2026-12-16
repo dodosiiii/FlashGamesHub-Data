@@ -35,7 +35,7 @@ try {
     $CompileExitCode = $LASTEXITCODE
     if ($CompileOutput) { $CompileOutput | Write-Output }
     if ($CompileExitCode -ne 0) { throw 'Compilation of catalog tests failed.' }
-    & $Output
+    & $Output (Join-Path $Root 'catalog.json') (Join-Path $Root 'romfs\catalog.json')
     if ($LASTEXITCODE -ne 0) { throw 'Catalog tests failed.' }
     $CompileOutput = & $Compiler -std=c++17 -DFLASHGAMESHUB_TEST_PATHS `
         "-I$Root\include" "$Root\source\save_manager.cpp" `

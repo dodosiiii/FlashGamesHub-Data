@@ -56,6 +56,7 @@ void testPublishedDownloadHosts() {
     const char* urls[] = {
         "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.3dsx",
         "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/v0.3.1/aow3ds.3dsx",
+        "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.3dsx",
     };
     for (const char* url : urls) {
         const std::string extra = std::string("\"download_url\":\"") + url + "\"";
@@ -64,6 +65,13 @@ void testPublishedDownloadHosts() {
         check(parseCatalogJson(json.c_str(), json.size(), &catalog),
               "approved published package host accepted");
     }
+
+    const std::string unlistedFlashporter =
+        "\"download_url\":\"https://github.com/flashporter/unlisted-game/releases/download/latest/game.3dsx\"";
+    const std::string json = catalogWithSchema(1, unlistedFlashporter.c_str());
+    GameCatalog catalog{};
+    check(!parseCatalogJson(json.c_str(), json.size(), &catalog),
+          "unlisted Flashporter release repository rejected");
 }
 
 void testCatalogCapacityAndVersionComparison() {
@@ -222,9 +230,23 @@ void testMalformedInputFuzzSmoke() {
     }
 }
 
+void testCatalogFile(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    check(file.good(), "project catalog file can be read");
+    if (!file) return;
+
+    const std::string json((std::istreambuf_iterator<char>(file)),
+                           std::istreambuf_iterator<char>());
+    GameCatalog catalog{};
+    check(parseCatalogJson(json.c_str(), json.size(), &catalog),
+          "project catalog parses with the runtime parser");
+    check(catalog.count > 0, "project catalog contains games");
 }
 
-int main() {
+}
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) testCatalogFile(argv[i]);
     testFutureSchemaAndUnknownFields();
     testDownloadHostRestriction();
     testPublishedDownloadHosts();

@@ -14,6 +14,16 @@ constexpr const char* kAgeOfWarReleaseBaseUrl =
     "https://github.com/spidychoipro/Age-of-War-3DS/releases/download/";
 constexpr const char* kHubReleaseBaseUrl =
     "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/";
+constexpr const char* kFlashporterReleaseBaseUrls[] = {
+    "https://github.com/flashporter/anodyne/releases/download/",
+    "https://github.com/flashporter/snailiad/releases/download/",
+    "https://github.com/flashporter/canabalt/releases/download/",
+    "https://github.com/flashporter/robotwantskitty/releases/download/",
+    "https://github.com/flashporter/kingdom/releases/download/",
+    "https://github.com/flashporter/fearless/releases/download/",
+    "https://github.com/flashporter/levelup/releases/download/",
+    "https://github.com/flashporter/blockscometh/releases/download/",
+};
 
 bool isAllowedDownloadUrl(const char* url) {
     if (!url) return false;
@@ -21,6 +31,10 @@ bool isAllowedDownloadUrl(const char* url) {
         kGamesBaseUrl, kLfsGamesBaseUrl, kAgeOfWarReleaseBaseUrl, kHubReleaseBaseUrl,
     };
     for (const char* base : allowedBases) {
+        const std::size_t baseLength = std::strlen(base);
+        if (std::strncmp(url, base, baseLength) == 0 && url[baseLength] != '\0') return true;
+    }
+    for (const char* base : kFlashporterReleaseBaseUrls) {
         const std::size_t baseLength = std::strlen(base);
         if (std::strncmp(url, base, baseLength) == 0 && url[baseLength] != '\0') return true;
     }
