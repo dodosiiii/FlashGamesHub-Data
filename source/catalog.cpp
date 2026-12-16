@@ -781,6 +781,21 @@ private:
 
 } // namespace
 
+bool catalogGamesShareRelease(const CatalogGame& left, const CatalogGame& right) {
+    if (!left.name[0] || std::strcmp(left.name, right.name) != 0) return false;
+    const bool hasDownload = left.downloadUrl[0] || right.downloadUrl[0] ||
+        left.sha256[0] || right.sha256[0];
+    const bool hasCia = left.ciaUrl[0] || right.ciaUrl[0] ||
+        left.ciaSha256[0] || right.ciaSha256[0];
+    if (!hasDownload && !hasCia) return false;
+    return (!hasDownload ||
+            (std::strcmp(left.downloadUrl, right.downloadUrl) == 0 &&
+             std::strcmp(left.sha256, right.sha256) == 0)) &&
+           (!hasCia ||
+            (std::strcmp(left.ciaUrl, right.ciaUrl) == 0 &&
+             std::strcmp(left.ciaSha256, right.ciaSha256) == 0));
+}
+
 bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output) {
     if (!json || !output || length == 0) return false;
     *output = GameCatalog{};

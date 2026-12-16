@@ -1284,9 +1284,9 @@ void draw_zoom_overlay()
 void draw_pointer_cursor()
 {
     if (!g_mouse_visible) return;
-    if (g_config.cursor_mode == F3D_CURSOR_TOUCH &&
-        (g_config.use_bottom_screen || !g_touch_was_down)) return;
     f3d_platform_set_clip_rect(false, 0, 0, 0, 0);
+    C2D_Flush();
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     const float scale = std::max(g_view_scale, 0.01f);
     const float x = (float)g_pointer_x + 0.5f;
     const float y = (float)g_pointer_y + 0.5f;
@@ -2875,11 +2875,12 @@ void f3d_platform_end_frame(void)
             g_fps_frame_count = 0;
             g_fps_window_start_ms = now;
         }
-        draw_pointer_cursor();
         if (g_zoom_pass_rendered) {
             f3d_platform_set_clip_rect(false, 0, 0, 0, 0);
             draw_zoom_overlay();
+            draw_pointer_cursor();
         } else {
+            draw_pointer_cursor();
             draw_hud_screen();
         }
         C3D_FrameEnd(0);
