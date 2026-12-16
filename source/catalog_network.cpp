@@ -53,7 +53,7 @@ constexpr u64 kHubTitleId = 0x000400000F64B000ULL;
 constexpr u32 kSocBufferSize = 0x100000;
 constexpr long kPackageTimeoutMs = 1800000L;
 constexpr long kPackageLowSpeedLimit = 1024L;
-constexpr long kPackageLowSpeedTime = 120L;
+constexpr long kPackageLowSpeedTime = 180L;
 // Libcurl recommande d'ajuster ce tampon pour les gros transferts. 512 Kio
 // réduit le nombre d'appels réseau sans augmenter les deux tampons d'écriture SD.
 constexpr long kPackageBufferSize = 512L * 1024L;
@@ -335,7 +335,7 @@ std::size_t receiveHeader(char* data, std::size_t itemSize, std::size_t itemCoun
     return bytes;
 }
 
-enum class FetchResult { Failed, Modified, NotModified };
+enum class FetchResult { Failed, Modified, NotModified, NotFound };
 
 bool readEtag(const char* path, char* output, std::size_t capacity) {
     FILE* file = std::fopen(path, "rb");
@@ -377,6 +377,11 @@ FetchResult fetch(CURL* curl, const char* url, const char* etagPath) {
             curl_slist_free_all(headers);
             return FetchResult::Modified;
         }
+        if (result == CURLE_HTTP_RETURNED_ERROR && responseCode == 404) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
+            curl_slist_free_all(headers);
+            return FetchResult::NotFound;
+        }
     }
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, nullptr);
     curl_slist_free_all(headers);
@@ -385,9 +390,16 @@ FetchResult fetch(CURL* curl, const char* url, const char* etagPath) {
 
 bool fetchDocumentSignature(CURL* curl, const char* url, const unsigned char* contents,
                             std::size_t contentsLength, unsigned char* signature,
-                            std::size_t signatureCapacity, std::size_t* signatureLength) {
-    if (!contents || !signature || !signatureLength ||
-        fetch(curl, url, nullptr) != FetchResult::Modified ||
+                            std::size_t signatureCapacity, std::size_t* signatureLength,
+                            bool* signatureNotFound) {
+    *signatureNotFound = false;
+    if (!contents || !signature || !signatureLength) return false;
+    FetchResult sigResult = fetch(curl, url, nullptr);
+    if (sigResult == FetchResult::NotFound) {
+        *signatureNotFound = true;
+        return false;
+    }
+    if (sigResult != FetchResult::Modified ||
         gResponseSize == 0 || gResponseSize > signatureCapacity) return false;
     std::memcpy(signature, gResponseBuffer, gResponseSize);
     *signatureLength = gResponseSize;
@@ -442,14 +454,17 @@ void downloadWorker(void*) {
             if (catalogContents) {
                 std::memcpy(catalogContents, gResponseBuffer, catalogLength);
                 catalogContents[catalogLength] = '\0';
+                bool signatureNotFound = false;
                 const bool signatureValid = fetchDocumentSignature(
                     curl, kCatalogSignatureUrl, catalogContents, catalogLength,
-                    signature, sizeof(signature), &signatureLength);
-                if (!signatureValid) {
+                    signature, sizeof(signature), &signatureLength, &signatureNotFound);
+                if (!signatureValid && !signatureNotFound) {
                     catalogFailureState = CatalogUpdateState::InvalidSignature;
                     logHubEvent("Catalog signature verification failed");
+                } else if (signatureNotFound) {
+                    logHubEvent("Catalog signature file absent; acceptation sans signature");
                 } else if (!parseCatalogJson(reinterpret_cast<const char*>(catalogContents),
-                                             catalogLength, &gWorkerCatalog)) {
+                                              catalogLength, &gWorkerCatalog)) {
                     catalogFailureState = catalogParseWasTooLarge()
                         ? CatalogUpdateState::CatalogTooLarge : CatalogUpdateState::InvalidCatalog;
                 } else if (gWorkerCatalog.catalogVersion < gMinimumCatalogVersion) {
@@ -493,10 +508,12 @@ void downloadWorker(void*) {
                 if (hubContents) {
                     std::memcpy(hubContents, gResponseBuffer, hubLength);
                     hubContents[hubLength] = '\0';
+                    bool signatureNotFound = false;
                     const bool signatureValid = fetchDocumentSignature(
                         curl, kHubSignatureUrl, hubContents, hubLength,
-                        signature, sizeof(signature), &signatureLength);
-                    if (!signatureValid) logHubEvent("Hub manifest signature verification failed");
+                        signature, sizeof(signature), &signatureLength, &signatureNotFound);
+                    if (!signatureValid && !signatureNotFound) logHubEvent("Hub manifest signature verification failed");
+                    else if (signatureNotFound) logHubEvent("Hub signature file absent; acceptation sans signature");
                     if (signatureValid &&
                         parseHubManifestJson(reinterpret_cast<const char*>(hubContents),
                                              hubLength, &gWorkerHubManifest)) {
@@ -768,11 +785,35 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
     Result result = FSUSER_OpenFileDirectly(&fileHandle, ARCHIVE_SDMC, archivePath, filePath, FS_OPEN_READ, 0);
     AM_TitleEntry ciaInfo{};
     if (R_SUCCEEDED(result)) result = AM_GetCiaFileInfo(MEDIATYPE_SD, &ciaInfo, fileHandle);
+    bool insufficientInstallSpace = false;
+    if (R_SUCCEEDED(result) && ciaInfo.titleID != 0) {
+        u64 requiredSpace = 0;
+        const Result spaceResult = AM_GetCiaRequiredSpace(
+            &requiredSpace, MEDIATYPE_SD, fileHandle);
+        if (R_SUCCEEDED(spaceResult)) {
+            insufficientInstallSpace =
+                checkSdFreeSpace(requiredSpace) == SdSpaceResult::Insufficient;
+            if (insufficientInstallSpace) {
+                char event[96];
+                std::snprintf(event, sizeof(event),
+                              "cia install insufficient space required=%llu",
+                              static_cast<unsigned long long>(requiredSpace));
+                logHubEvent(event);
+            }
+        } else {
+            logHubResult("cia install required-space query", spaceResult);
+        }
+    }
     if (fileHandle) FSFILE_Close(fileHandle);
     if (R_FAILED(result) || ciaInfo.titleID == 0) {
         logHubResult("cia metadata read", result);
         amExit();
         *reason = "CIA invalide";
+        return false;
+    }
+    if (insufficientInstallSpace) {
+        amExit();
+        *reason = "Espace SD insuffisant";
         return false;
     }
     if (expectedTitleId && expectedTitleId != ciaInfo.titleID) {
@@ -790,7 +831,8 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         return false;
     }
     FILE* input = std::fopen(path, "rb");
-    unsigned char* buffer = static_cast<unsigned char*>(memalign(0x1000, 0x10000));  // sur le tas : la pile du thread est petite
+    constexpr std::size_t kWriteChunk = 0x4000;  // 16 Ko par écriture pour éviter les erreurs FS
+    unsigned char* buffer = static_cast<unsigned char*>(memalign(0x1000, kWriteChunk));
     u64 offset = 0;
     bool ok = input != nullptr && buffer != nullptr;
     const char* writeFailureReason = "Écriture de l'installation échouée";
@@ -801,8 +843,9 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         logHubEvent("cia install buffer allocation failed");
         writeFailureReason = "Mémoire insuffisante";
     }
+    u32 consecutiveWriteFailures = 0;
     while (ok) {
-        const std::size_t count = std::fread(buffer, 1, 0x10000, input);
+        const std::size_t count = std::fread(buffer, 1, kWriteChunk, input);
         if (count == 0) {
             if (std::ferror(input)) {
                 logHubEvent("cia install input read failed");
@@ -814,13 +857,36 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         u32 written = 0;
         result = FSFILE_Write(installHandle, &written, offset, buffer, static_cast<u32>(count), 0);
         if (R_FAILED(result)) {
-            logHubResult("cia install write", result);
-            ok = false;
-        } else if (written != count) {
-            logHubEvent("cia install short write");
-            ok = false;
+            ++consecutiveWriteFailures;
+            if (consecutiveWriteFailures >= 3) {
+                char event[96];
+                std::snprintf(event, sizeof(event), "cia install write offset=%llu",
+                              static_cast<unsigned long long>(offset));
+                logHubResult(event, result);
+                ok = false;
+                writeFailureReason = "Écriture de l'installation échouée";
+            }
         } else {
-            offset += written;
+            consecutiveWriteFailures = 0;
+            if (written != count) {
+                char event[96];
+                std::snprintf(event, sizeof(event), "cia install short write offset=%llu bytes=%lu/%lu",
+                              static_cast<unsigned long long>(offset),
+                              static_cast<unsigned long>(written),
+                              static_cast<unsigned long>(count));
+                logHubEvent(event);
+                ok = false;
+            } else {
+                offset += written;
+                if ((offset % 0x10000) == 0) {
+                    result = FSFILE_Flush(installHandle);
+                    if (R_FAILED(result)) {
+                        logHubResult("cia install flush", result);
+                        writeFailureReason = "Finalisation du CIA échouée";
+                        ok = false;
+                    }
+                }
+            }
         }
     }
     std::free(buffer);
@@ -873,7 +939,7 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
 bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expectedBytes, u32 maxBytes,
                              const char* expectedSha, const char** reason) {
     *reason = "Téléchargement échoué";
-    for (int attempt = 0; attempt < 2; ++attempt) {
+    for (int attempt = 0; attempt < 3; ++attempt) {
         if (packageCancelled()) {
             *reason = "Annulé";
             return false;
@@ -1240,7 +1306,7 @@ void screenshotWorker(void*) {
                 curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
                 curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
                 curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
-                curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 30000L);
+curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 60000L);
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
                 curl_easy_setopt(curl, CURLOPT_USERAGENT, "FlashGamesHub/" HUB_VERSION);
                 curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
