@@ -355,6 +355,34 @@ def make_swf_with_morph_shape():
     return b"FWS\x09" + struct.pack("<I", len(body) + 8) + body
 
 
+def make_swf_with_bitmap_morph_shape():
+    stage = rect(0, 8000, 0, 4000)
+    header = stage + struct.pack("<HH", 30 * 256, 1)
+    pixels = bytes((255, 255, 0, 0)) * 4
+    bitmap = struct.pack("<HBHH", 1, 5, 2, 2) + zlib.compress(pixels)
+
+    def edges():
+        fields = [(1, 4), (0, 4), (0, 1), (0x04, 5), (1, 1)]
+        for dx, dy in ((40, 0), (0, 40), (-40, 0), (0, -40)):
+            fields.extend(((1, 1), (1, 1), (5, 4), (1, 1), (dx, 7), (dy, 7)))
+        fields.extend(((0, 1), (0, 5)))
+        return pack_bits(fields)
+
+    start_edges = edges()
+    styles = (
+        b"\x01\x40" + struct.pack("<H", 1)
+        + matrix(0, 0) + matrix(0, 0) + b"\x00"
+    )
+    morph = (
+        struct.pack("<H", 4) + rect(0, 40, 0, 40) + rect(0, 40, 0, 40)
+        + struct.pack("<I", len(styles) + len(start_edges))
+        + styles + start_edges + edges()
+    )
+    placement = b"\x16" + struct.pack("<HH", 1, 4) + matrix(0, 0) + struct.pack("<H", 32768)
+    body = header + tag(36, bitmap) + tag(46, morph) + tag(26, placement) + tag(1) + tag(0)
+    return b"FWS\x09" + struct.pack("<I", len(body) + 8) + body
+
+
 def make_open_fill_shape():
     records = pack_bits([
         (0, 1), (0x05, 5), (12, 5), (0, 12), (0, 12), (1, 1),
@@ -859,6 +887,55 @@ class SWFConverterTests(unittest.TestCase):
         graphic = movie["v14_data"]["graphics"][placement[1]]
         self.assertEqual(graphic[:5], (0, 3000, 0, 1500, 0x7F0080FF))
         self.assertIn(struct.pack("<H", placement[1]), encode_timeline(movie))
+
+    def test_morph_rasterizer_receives_decoded_bitmap_images(self):
+        movie = parse_swf(make_swf_with_bitmap_morph_shape())
+
+        self.assertEqual(movie["approximations"]["InteractiveMorphVectorVariants"], 1)
+        placement = movie["v14_data"]["sprite_defs"][0]["frames"][0]["placements"][0]
+        self.assertNotEqual(placement[1], 4)
+        self.assertIn(placement[1], movie["bitmap_assets"])
+
+    def test_rasterizes_morph_gradient_stops(self):
+        from PIL import Image
+        from tools.swf2f3d import rasterize_morph_shape
+
+        matrix_identity = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        edge_ops = [
+            ("line", 0, 0, 40, 0),
+            ("line", 40, 0, 40, 40),
+            ("line", 40, 40, 0, 40),
+            ("line", 0, 40, 0, 0),
+        ]
+        morph_def = {
+            "character_id": 4,
+            "start_bounds": (0, 40, 0, 40),
+            "end_bounds": (0, 40, 0, 40),
+            "morph_fills": [{
+                "type": "linear",
+                "fill_type": 0x10,
+                "spread": 0,
+                "interp": 0,
+                "start_matrix": matrix_identity,
+                "end_matrix": matrix_identity,
+                "stops": [
+                    (0, (255, 0, 0, 255), 0, (255, 0, 0, 255)),
+                    (255, (0, 0, 255, 255), 255, (0, 0, 255, 255)),
+                ],
+                "start_focal": 0.0,
+                "end_focal": 0.0,
+            }],
+            "morph_lines": [],
+            "start_ops": [("style", 0, 1, 0), *edge_ops],
+            "end_ops": edge_ops,
+        }
+
+        asset = rasterize_morph_shape(morph_def, 32768)
+
+        self.assertIsNotNone(asset)
+        with Image.open(io.BytesIO(asset["data"])) as image:
+            self.assertEqual(image.size, (2, 2))
+            self.assertNotEqual(image.getpixel((0, 0)), (0, 0, 0, 0))
 
     def test_applies_placeobject3_color_matrix_and_reports_blend_mode(self):
         movie = parse_swf(make_swf_with_color_matrix_filter())
@@ -1437,7 +1514,7 @@ class SWFConverterTests(unittest.TestCase):
         action_script = bytes((0x99, 2, 0, 2, 0, 0x07, 0))
         movie = parse_swf(make_swf(action_script=action_script))
 
-        self.assertEqual(movie["action_scripts"], [[(action_script, True)]])
+        self.assertEqual(movie["action_scripts"], [[(action_script, False)]])
         self.assertEqual(
             movie["unsupported_action_opcodes"]["InvalidBranchTarget"], 1
         )

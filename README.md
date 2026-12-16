@@ -26,8 +26,11 @@ les fichiers `.3dsx` et `.cia` téléchargeables sont aussi joints à la GitHub
 Release correspondante.
 Le Hub vérifie aussi leurs signatures ECDSA P-256/SHA-256 détachées
 (`catalog.json.sig` et `hub.json.sig`) avec la clé publique embarquée depuis
-`keys/manifest-signing-public.pem`. Le workflow GitHub Actions les régénère
-après chaque changement des manifestes.
+`keys/manifest-signing-public.pem`. Le catalogue de la racine est la source
+canonique : le workflow le réplique dans `data/` et `romfs/`, régénère les six
+signatures correspondantes et réessaie la publication si `main` avance pendant
+la synchronisation. Il met aussi à jour le manifeste du Hub depuis la dernière
+release stable et y inscrit l'URL et le SHA-256 du CIA publié.
 
 Pour publier les jeux, lance `python flash3ds/tools/publish_game_gui.py`, remplis
 la fiche et dépose les fichiers de `game-release-upload/` dans la Release

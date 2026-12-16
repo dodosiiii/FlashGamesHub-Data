@@ -12,6 +12,7 @@ on:
       - "keys/manifest-signing-public.pem"
       - ".github/scripts/sync_game_assets_release.py"
       - ".github/workflows/sync-age-of-war.yml"
+      - "tests/test_sync_game_assets_release.py"
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
@@ -37,10 +38,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: Test catalog release synchronization
+        run: python tests/test_sync_game_assets_release.py
       - name: Synchronize games from the permanent release
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python .github/scripts/sync_game_assets_release.py
+      - name: Synchronize catalog copies for builds
+        run: |
+          cp catalog.json data/catalog.json
+          cp hub.json data/hub.json
+          cp data/catalog.json romfs/catalog.json
+          cp data/hub.json romfs/hub.json
+          cp keys/manifest-signing-public.pem romfs/catalog-signing-public.pem
       - name: Sign manifests
         env:
           HUB_SIGNING_KEY: ${{ secrets.HUB_SIGNING_KEY }}
@@ -63,7 +73,10 @@ jobs:
             echo "::error::HUB_SIGNING_KEY does not match keys/manifest-signing-public.pem."
             exit 1
           fi
-          for manifest in catalog.json hub.json data/catalog.json data/hub.json; do
+          for manifest in \
+            catalog.json hub.json \
+            data/catalog.json data/hub.json \
+            romfs/catalog.json romfs/hub.json; do
             if [ -f "$manifest.sig" ] &&
                openssl base64 -d -A -in "$manifest.sig" -out "$signature_file" 2>/dev/null &&
                openssl dgst -sha256 -verify keys/manifest-signing-public.pem \
@@ -79,7 +92,8 @@ jobs:
       - name: Commit signed manifests
         run: |
           git add catalog.json hub.json data/catalog.json data/hub.json \
-            catalog.json.sig hub.json.sig data/catalog.json.sig data/hub.json.sig
+            catalog.json.sig hub.json.sig data/catalog.json.sig data/hub.json.sig \
+            romfs/catalog-signing-public.pem
           if git diff --cached --quiet; then
             echo "Manifests and signatures are already current."
             exit 0
@@ -87,6 +101,20 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Sign manifest updates"
-          # Release and schedule events may check out a tag (detached HEAD).
-          # Publish the generated commit to the catalog's canonical branch.
-          git push origin HEAD:refs/heads/main
+          for attempt in 1 2 3; do
+            if git push origin HEAD:refs/heads/main; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              break
+            fi
+            git fetch --deepen="$((attempt * 16))" origin main
+            if ! git rebase FETCH_HEAD; then
+              git rebase --abort || true
+              echo "::error::Could not rebase signed manifests onto main."
+              exit 1
+            fi
+            sleep "$attempt"
+          done
+          echo "::error::Could not publish signed manifests after three attempts."
+          exit 1
