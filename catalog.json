@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "catalog_version": 22,
-  "updated_at": "2026-12-15",
+  "updated_at": "2026-12-16",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -716,12 +716,12 @@
       },
       "version": "0.2.0",
       "file_type": "3dsx",
-      "size_bytes": 156064636,
+      "size_bytes": 138351736,
       "download_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.3dsx",
-      "sha256": "e238f4a8ac2cc43d11ab407a1f5d106b7fe29b5b2f3016d8f8c2b038f8ec173c",
+      "sha256": "e9bc54c947c92ba43eca9f5d4b2cdeba45c8ae6e464fb2d9d2abd5241a1342c3",
       "cia_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.cia",
-      "cia_size_bytes": 157107136,
-      "cia_sha256": "ad35b67a8dbd681c538dd753393526b3f41bf608d10e0c0f6881caa6a2f409a6",
+      "cia_size_bytes": 155489216,
+      "cia_sha256": "02d8aebf51042c9d6b4f39c87c9c2ec05031088a855832004f49efc620e1bc70",
       "description_fr": "Jeu de combat de plateforme créé par des fans et inspiré de Super Smash Bros. Choisissez un combattant, enchaînez les attaques et tentez d'éjecter vos adversaires de l'arène. Cette version Flash est compilée pour Nintendo 3DS en .3dsx et .cia.",
       "description_en": "Fan-made platform fighter inspired by Super Smash Bros. Choose a fighter, chain attacks, and try to knock opponents out of the arena. This Flash build is packaged for Nintendo 3DS as .3dsx and .cia."
     },
