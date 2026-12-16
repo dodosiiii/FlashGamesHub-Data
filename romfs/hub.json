@@ -2,7 +2,7 @@
   "schema_version": 1,
   "published": true,
   "latest_version": "0.4.4",
-  "minimum_supported_version": "0.4.0",
+  "minimum_supported_version": "0.4.4",
   "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.4.4/FlashGamesHub.cia",
   "sha256": "CC550D8A52D4DA8E02EEE9212394BA5B39420749DB97E3769A9A3D8F6AA01E2B",
   "release_notes": "Flash Games Hub v0.4.4. Improves 3DS pointer visibility and foreground rendering, and prevents duplicate catalog records for the same game release."
