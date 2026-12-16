@@ -26,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Release events can point at a tag and otherwise leave HEAD detached.
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
@@ -81,4 +84,4 @@ jobs:
           git commit -m "Sign manifest updates"
           # Release and schedule events may check out a tag (detached HEAD).
           # Publish the generated commit to the catalog's canonical branch.
-          git push origin HEAD:main
+          git push origin HEAD:refs/heads/main
