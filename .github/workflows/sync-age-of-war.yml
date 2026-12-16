@@ -21,6 +21,11 @@ on:
 permissions:
   contents: write
 
+# These runs all update main, even when triggered by a release tag.
+concurrency:
+  group: flashgameshub-catalog-sync
+  cancel-in-progress: false
+
 jobs:
   update-catalog:
     runs-on: ubuntu-latest
