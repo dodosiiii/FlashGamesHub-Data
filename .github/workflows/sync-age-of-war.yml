@@ -91,8 +91,8 @@ jobs:
           done
       - name: Commit signed manifests
         run: |
+          git add -f romfs/catalog.json romfs/hub.json
           git add catalog.json hub.json data/catalog.json data/hub.json \
-            romfs/catalog.json romfs/hub.json \
             catalog.json.sig hub.json.sig data/catalog.json.sig data/hub.json.sig \
             romfs/catalog.json.sig romfs/hub.json.sig \
             romfs/catalog-signing-public.pem
