@@ -1641,6 +1641,7 @@ def parse_morph_shape_def(payload: bytes, tag_code: int) -> dict | None:
                     offset += 4
                 return {
                     "type": "radial" if ft in (0x12, 0x13) else "linear",
+                    "fill_type": ft,
                     "spread": (flags >> 6) & 0x03,
                     "interp": (flags >> 4) & 0x03,
                     "start_matrix": sm,
@@ -1658,6 +1659,7 @@ def parse_morph_shape_def(payload: bytes, tag_code: int) -> dict | None:
                 em, offset = read_full_matrix_at(payload, offset)
                 return {
                     "type": "bitmap",
+                    "fill_type": ft,
                     "bitmap_id": bmp_id,
                     "repeat": ft in (0x40, 0x42),
                     "smoothed": ft in (0x40, 0x41),
@@ -1750,18 +1752,20 @@ def rasterize_morph_shape(
             return {"type": "solid", "color": _lerp_color(mf["start"], mf["end"], t)}
         if ft in ("linear", "radial"):
             return {
-                "type": ft,
+                "type": "gradient",
+                "fill_type": mf["fill_type"],
                 "spread": mf["spread"],
                 "interp": mf["interp"],
                 "matrix": _lerp_matrix(mf["start_matrix"], mf["end_matrix"], t),
                 "stops": [
-                    (round(sr + (er - sr) * t), _lerp_color(sc, ec, t))
+                    (round(sr + (er - sr) * t), *_lerp_color(sc, ec, t))
                     for sr, sc, er, ec in mf["stops"]
                 ],
-                "focal_point": mf["start_focal"] + (mf["end_focal"] - mf["start_focal"]) * t,
+                "focal": mf["start_focal"] + (mf["end_focal"] - mf["start_focal"]) * t,
             }
         return {
             "type": "bitmap",
+            "fill_type": mf["fill_type"],
             "bitmap_id": mf["bitmap_id"],
             "repeat": mf["repeat"],
             "smoothed": mf["smoothed"],
@@ -4875,7 +4879,7 @@ def parse_swf(
             unsupported["Scale9GridNonSpriteCharacter"] += 1
             del scale9_grids[scale9_character]
     bitmap_pil_images = {}
-    if deferred_shapes:
+    if deferred_shapes or morph_defs:
         try:
             from PIL import Image
             for bmp_id, bmp_asset in bitmap_assets.items():
@@ -6816,7 +6820,7 @@ def parse_swf(
         next_clipped_bitmap_id += 1
         mdef = morph_defs.get(character_id)
         if mdef is not None:
-            rasterized = rasterize_morph_shape(mdef, ratio, bitmap_assets)
+            rasterized = rasterize_morph_shape(mdef, ratio, bitmap_pil_images)
             if rasterized is not None:
                 rasterized["character_id"] = variant_id
                 bitmap_assets[variant_id] = rasterized

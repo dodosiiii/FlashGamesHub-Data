@@ -15,6 +15,16 @@ $DecodedSignature = Join-Path $TemporaryDirectory 'signature.bin'
 $TamperedManifest = Join-Path $TemporaryDirectory 'tampered.json'
 
 try {
+    foreach ($Manifest in @('catalog.json', 'hub.json')) {
+        $ReferenceHash = (Get-FileHash -LiteralPath (Join-Path $Root $Manifest) -Algorithm SHA256).Hash
+        foreach ($Copy in @("data\$Manifest", "romfs\$Manifest")) {
+            $CopyHash = (Get-FileHash -LiteralPath (Join-Path $Root $Copy) -Algorithm SHA256).Hash
+            if ($CopyHash -ne $ReferenceHash) {
+                throw "$Copy is out of sync with $Manifest."
+            }
+        }
+    }
+
     foreach ($Manifest in @(
         'catalog.json', 'hub.json',
         'data\catalog.json', 'data\hub.json',
