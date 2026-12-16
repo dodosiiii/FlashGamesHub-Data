@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "published": true,
+  "latest_version": "0.4.3",
+  "minimum_supported_version": "0.4.0",
+  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.4.3/FlashGamesHub.cia",
+  "sha256": "2C588145AFE637308FA50DC6A3EFDA32F29E1139C9105C91868AF929B8403C22",
+  "release_notes": "Update to Hub v0.4.3."
+}

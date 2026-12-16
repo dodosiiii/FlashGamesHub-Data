@@ -1,0 +1,1504 @@
+{
+  "schema_version": 1,
+  "catalog_version": 24,
+  "updated_at": "2026-12-16",
+  "games": [
+    {
+      "id": "worlds-hardest-game-1",
+      "name": "The World's Hardest Game (1–4)",
+      "genre": "Arcade / labyrinthe",
+      "developer": null,
+      "cover": "data/covers/worlds-hardest-game-logo.t3x",
+      "screenshots": [
+        "data/screenshots/worlds-hardest-game/gameplay-1.t3x",
+        "data/screenshots/worlds-hardest-game/gameplay-2.t3x"
+      ],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "size_bytes": 47192056,
+      "download_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/whg-v1.0.0-test/whg-hub-3ds.3dsx",
+      "sha256": "1f6697dbf90a17c0e2282eb7b46ea8e47d57b150342ee3a9f854646cd714b72a",
+      "cia_url": "https://raw.githubusercontent.com/dodosiiii/FlashGamesHub-Data/main/github-upload/whg-v1.0.0-test/whg-hub-3ds.cia",
+      "cia_size_bytes": 47756224,
+      "cia_sha256": "a390785c6b493a0dfc79f45e0b685e660640d58ebd371b0302bf855dabb267a0",
+      "file_type": "3dsx",
+      "description_fr": "Version validée réunissant les quatre jeux The World's Hardest Game. Les paquets CIA et 3DSX sont vérifiés et installables sur 3DS et New 3DS.",
+      "description_en": "Verified build featuring all four The World's Hardest Game titles. The CIA and 3DSX packages are checksum-verified and installable on 3DS and New 3DS.",
+      "cia_title_id": 1125900160607488
+    },
+    {
+      "id": "fancy-pants-adventures",
+      "name": "Fancy Pants Adventures",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "fancy-pants-adventures",
+        "name": "Fancy Pants Adventures"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "bloxorz",
+      "name": "Bloxorz",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "riddle-school",
+      "name": "Riddle School",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "riddle-school",
+        "name": "Riddle School"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "super-mario-starcatcher",
+      "name": "Super Mario Starcatcher",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "super-mario-starcatcher",
+        "name": "Super Mario Starcatcher"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "super-mario-63",
+      "name": "Super Mario 63",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "chaos-faction-2",
+      "name": "Chaos Faction 2",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "chaos-faction",
+        "name": "Chaos Faction"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "swords-and-sandals-3",
+      "name": "Swords and Sandals 3",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "swords-and-sandals",
+        "name": "Swords and Sandals"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "swords-and-sandals-4",
+      "name": "Swords and Sandals 4",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "swords-and-sandals",
+        "name": "Swords and Sandals"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "sonny",
+      "name": "Sonny",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "sonny",
+        "name": "Sonny"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "earn-to-die",
+      "name": "Earn to Die",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "earn-to-die",
+        "name": "Earn to Die"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "papas-pizzeria",
+      "name": "Papa's Pizzeria",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "papas-games",
+        "name": "Papa's Games"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "papas-burgeria",
+      "name": "Papa's Burgeria",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "papas-games",
+        "name": "Papa's Games"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "papas-freezeria",
+      "name": "Papa's Freezeria",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "papas-games",
+        "name": "Papa's Games"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "papas-cheeseria",
+      "name": "Papa's Cheeseria",
+      "genre": "A classer",
+      "developer": null,
+      "cover": "data/covers/papas-cheeseria-logo.t3x",
+      "screenshots": [
+        "data/screenshots/papas-cheeseria/gameplay-1.t3x",
+        "data/screenshots/papas-cheeseria/gameplay-2.t3x"
+      ],
+      "status": "development",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Portage Nintendo 3DS de Papa's Cheeseria encore en développement. Le jeu n'est pas terminé et des fonctionnalités restent à créer.",
+      "description_en": "Nintendo 3DS port of Papa's Cheeseria, still in development. The game is not finished yet and some features still need to be implemented."
+    },
+    {
+      "id": "car-eats-car",
+      "name": "Car Eats Car",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "car-eats-car",
+        "name": "Car Eats Car"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "snail-bob",
+      "name": "Snail Bob",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "snail-bob",
+        "name": "Snail Bob"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "wheely",
+      "name": "Wheely",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "wheely",
+        "name": "Wheely"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "fireboy-and-watergirl",
+      "name": "Fireboy and Watergirl",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "fireboy-and-watergirl",
+        "name": "Fireboy and Watergirl"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "truck-loader",
+      "name": "Truck Loader",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "truck-loader",
+        "name": "Truck Loader"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "drag-racer-v3",
+      "name": "Drag Racer V3",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "boxhead",
+      "name": "Boxhead",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "boxhead",
+        "name": "Boxhead"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "run-3",
+      "name": "Run 3",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "the-run",
+        "name": "The Run"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "ninja-kitchen",
+      "name": "Ninja Kitchen",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "moto-x3m",
+      "name": "Moto X3M",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "moto-x3m",
+        "name": "Moto X3M"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "plazma-burst-1",
+      "name": "Plazma Burst 1",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "plazma-burst",
+        "name": "Plazma Burst"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "plazma-burst-2",
+      "name": "Plazma Burst 2",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "plazma-burst",
+        "name": "Plazma Burst"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "raze-1",
+      "name": "Raze 1",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "raze",
+        "name": "Raze"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "raze-2",
+      "name": "Raze 2",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "raze",
+        "name": "Raze"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "raze-3",
+      "name": "Raze 3",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "raze",
+        "name": "Raze"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "world-of-goo",
+      "name": "World of Goo",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "coming_soon",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "super-smash-flash",
+      "name": "Super Smash Flash",
+      "genre": "Combat",
+      "developer": null,
+      "cover": "data/covers/super-smash-flash.t3x",
+      "screenshots": [
+        "data/screenshots/super-smash-flash/gameplay-1.t3x",
+        "data/screenshots/super-smash-flash/gameplay-2.t3x"
+      ],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.2.0",
+      "file_type": "3dsx",
+      "size_bytes": 138351736,
+      "download_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.3dsx",
+      "sha256": "e9bc54c947c92ba43eca9f5d4b2cdeba45c8ae6e464fb2d9d2abd5241a1342c3",
+      "cia_url": "https://media.githubusercontent.com/media/dodosiiii/FlashGamesHub-Data/main/game%20final/smash/10.cia",
+      "cia_size_bytes": 155489216,
+      "cia_sha256": "02d8aebf51042c9d6b4f39c87c9c2ec05031088a855832004f49efc620e1bc70",
+      "description_fr": "Jeu de combat de plateforme créé par des fans et inspiré de Super Smash Bros. Choisissez un combattant, enchaînez les attaques et tentez d'éjecter vos adversaires de l'arène. Cette version Flash est compilée pour Nintendo 3DS en .3dsx et .cia.",
+      "description_en": "Fan-made platform fighter inspired by Super Smash Bros. Choose a fighter, chain attacks, and try to knock opponents out of the arena. This Flash build is packaged for Nintendo 3DS as .3dsx and .cia."
+    },
+    {
+      "id": "super-mario-crossover",
+      "name": "Super Mario Crossover",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "ultimate-flash-sonic",
+      "name": "Ultimate Flash Sonic",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "duck-life",
+      "name": "Duck Life",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "duck-life",
+        "name": "Duck Life"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "red-ball",
+      "name": "Red Ball",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "red-ball",
+        "name": "Red Ball"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "the-impossible-quiz",
+      "name": "The Impossible Quiz",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "age-of-war",
+      "name": "Age of War",
+      "genre": "Stratégie / défense",
+      "developer": null,
+      "cover": null,
+      "screenshots": [
+        "data/screenshots/age-of-war/gameplay-1.t3x",
+        "data/screenshots/age-of-war/gameplay-2.t3x",
+        "data/screenshots/age-of-war/gameplay-3.t3x"
+      ],
+      "status": "development",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.4.0",
+      "file_type": "3dsx",
+      "size_bytes": 24649664,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.0.3dsx",
+      "sha256": "3b566eed7fd510d4e561fc493372c5fefce8d5e44fafea0eaa8ce291859e9bb0",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.0.cia",
+      "cia_size_bytes": 26891200,
+      "cia_sha256": "87ff9ca633d73567098d8e7ce908f65226ec78b34eb241f4f13981eb9bac8e35",
+      "description_fr": "Portage Nintendo 3DS d’Age of War, en cours d’essai sur console réelle.",
+      "description_en": "Nintendo 3DS port of Age of War, currently being tested on real hardware."
+    },
+    {
+      "id": "dino-run",
+      "name": "Dino Run",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "bad-ice-cream",
+      "name": "Bad Ice Cream",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "bad-ice-cream",
+        "name": "Bad Ice Cream"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "bloons-td",
+      "name": "Bloons TD",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "bloons-td",
+        "name": "Bloons TD"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "raft-wars",
+      "name": "Raft Wars",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "strike-force-heroes",
+      "name": "Strike Force Heroes",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "henry-stickmin",
+      "name": "Henry Stickmin",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "henry-stickmin",
+        "name": "Henry Stickmin"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "sonic-rpg",
+      "name": "Sonic RPG",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "mario-combat",
+      "name": "Mario Combat",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "pokemon-tower-defense",
+      "name": "Pokemon Tower Defense",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "gravitee-wars",
+      "name": "Gravitee Wars",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "submachine",
+      "name": "Submachine",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "series": {
+        "id": "submachine",
+        "name": "Submachine"
+      },
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "zombotron",
+      "name": "Zombotron",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "armor-mayhem",
+      "name": "Armor Mayhem",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "electricman",
+      "name": "Electricman",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "castle-clasher",
+      "name": "Castle Clasher",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "power-pamplona",
+      "name": "Power Pamplona",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "epic-battle-fantasy-3",
+      "name": "Epic Battle Fantasy 3",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "neopets",
+      "name": "Neopets",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "bfdia-5b",
+      "name": "BFDIA 5B",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "the-pirates-nitrome",
+      "name": "The Pirates Nitrome",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "zelda-and-the-lampshade-of-no-real-significance",
+      "name": "Zelda and the Lampshade of No Real Significance",
+      "genre": "A classer",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "unavailable",
+      "compatibility": {
+        "3ds": "unverified",
+        "new_3ds": "unverified"
+      },
+      "version": null,
+      "size_bytes": null,
+      "download_url": null,
+      "sha256": null,
+      "description_fr": "Entrée du catalogue en préparation ; fiche du jeu et portage Nintendo 3DS à confirmer.",
+      "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
+    },
+    {
+      "id": "binding-of-isaac",
+      "name": "binding of isaac",
+      "genre": "aventure",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "development",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.2.0",
+      "file_type": "3dsx",
+      "size_bytes": 245564664,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.3dsx",
+      "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
+      "description_fr": "a faire",
+      "description_en": "a faire",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.cia",
+      "cia_size_bytes": 280388544,
+      "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
+    },
+    {
+      "id": "7",
+      "name": "binding of isaac",
+      "genre": "aventure",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "development",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.2.0",
+      "file_type": "3dsx",
+      "size_bytes": 245564664,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.3dsx",
+      "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
+      "description_fr": "The Binding of Isaac est un jeu indépendant rogue-like d'action-aventure en 2D vu du dessus, sorti le 28 septembre 2011",
+      "description_en": "The Binding of Isaac is a roguelike action-adventure game created by Edmund McMillen and Florian Himsl, released on September 28, 2011.",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.cia",
+      "cia_size_bytes": 280388544,
+      "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
+    },
+    {
+      "id": "anodyne",
+      "name": "Anodyne",
+      "genre": "Aventure / action",
+      "developer": "Sean Hogan, Elizabeth Simins",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 176118736,
+      "download_url": "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.3dsx",
+      "sha256": "f52833d8ced614ae2bf65d0eb846e453b70752fffbf109965c05e3d2c98e7481",
+      "cia_url": "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.cia",
+      "cia_size_bytes": 174715840,
+      "cia_sha256": "3666c35dc76310404b361ddfb064862d2a21d43316266f6d80d61f9cdedcb63d",
+      "description_fr": "Anodyne est un jeu d’action-aventure surréaliste inspiré des classiques 16-bits, explorant des donjons et des paysages oniriques.",
+      "description_en": "Anodyne is a surreal top-down action-adventure game inspired by 16-bit classics, exploring dreamlike dungeons and surreal worlds."
+    },
+    {
+      "id": "snailiad",
+      "name": "Snailiad",
+      "genre": "Action / plateforme",
+      "developer": "Dany Asplet",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 34826936,
+      "download_url": "https://github.com/flashporter/snailiad/releases/download/latest/snailiad.3dsx",
+      "sha256": "3595fce34513aebfb2e07cdc25e72ca1ab6f84549c68adf8e86e25251830568e",
+      "cia_url": "https://github.com/flashporter/snailiad/releases/download/latest/snailiad.cia",
+      "cia_size_bytes": 29758400,
+      "cia_sha256": "a90d234c206ea4462b48910f6e0fb949c480b67533bff16d38f501ce37704dbb",
+      "description_fr": "Snailiad est un jeu de plateforme d’exploration (metroidvania) où un courageux escargot combat des créatures souterraines.",
+      "description_en": "Snailiad is an exploratory platformer (metroidvania) featuring a brave snail fighting underground creatures."
+    },
+    {
+      "id": "canabalt",
+      "name": "Canabalt",
+      "genre": "Runner / arcade",
+      "developer": "Adam Atomic",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 13059908,
+      "download_url": "https://github.com/flashporter/canabalt/releases/download/latest/canabalt.3dsx",
+      "sha256": "5f331891d9ef4a8dda8e9f9c9651b34bf4a7a93d1b985ab7a1bc124157025ac8",
+      "cia_url": "https://github.com/flashporter/canabalt/releases/download/latest/canabalt.cia",
+      "cia_size_bytes": 12379072,
+      "cia_sha256": "5f33b05985b268274ae8d3b91daa4a697a905b2d3434af7141c279a4426db91f",
+      "description_fr": "Canabalt est le pionnier du genre endless runner, où le joueur doit fuir à travers les toits d’une ville en ruine.",
+      "description_en": "Canabalt is the pioneering endless runner game where the player flees across the rooftops of a crumbling city."
+    },
+    {
+      "id": "robot-wants-kitty",
+      "name": "Robot Wants Kitty",
+      "genre": "Plateforme / action",
+      "developer": "Hamumu Games",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 7030080,
+      "download_url": "https://github.com/flashporter/robotwantskitty/releases/download/latest/robotwantskitty.3dsx",
+      "sha256": "4d48ee4181000ea85b5633774faed48d1f79749c96e2a9c8198e44d41ab9edf4",
+      "cia_url": "https://github.com/flashporter/robotwantskitty/releases/download/latest/robotwantskitty.cia",
+      "cia_size_bytes": 6341568,
+      "cia_sha256": "701f67bdcec575f64c40d79a1596658e6f4dcaa98b49703eaf826c7f86edf776",
+      "description_fr": "Robot Wants Kitty est un jeu de plateforme metroidvania où un petit robot cherche à retrouver son chat dans une station spatiale.",
+      "description_en": "Robot Wants Kitty is a platform metroidvania game where a little robot aims to find its kitty in a space station."
+    },
+    {
+      "id": "kingdom",
+      "name": "Kingdom",
+      "genre": "Stratégie / gestion",
+      "developer": "Noio, Licorice",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 44388816,
+      "download_url": "https://github.com/flashporter/kingdom/releases/download/latest/kingdom.3dsx",
+      "sha256": "bcbafd26d54dd6849e5c1bc034c4cb80ae0f591cff8699b52e7e0567b11a7f1e",
+      "cia_url": "https://github.com/flashporter/kingdom/releases/download/latest/kingdom.cia",
+      "cia_size_bytes": 43676608,
+      "cia_sha256": "682c1e65a533cea86eb784e42cad6fe54a77dbecc18fed5bd1daf8b404db4c49",
+      "description_fr": "Kingdom est un jeu minimaliste de gestion et de stratégie où le monarque doit construire, défendre et étendre son royaume.",
+      "description_en": "Kingdom is a minimalist strategy and management game where the monarch must build, defend and expand their realm."
+    },
+    {
+      "id": "fear-less",
+      "name": "Fear Less!",
+      "genre": "Action / arcade",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 21689752,
+      "download_url": "https://github.com/flashporter/fearless/releases/download/latest/fearless.3dsx",
+      "sha256": "8842c701757e4ceb41eb467141a51e8390e9a8578be22a9da45607c0c9121410",
+      "cia_url": "https://github.com/flashporter/fearless/releases/download/latest/fearless.cia",
+      "cia_size_bytes": 20263872,
+      "cia_sha256": "7aa5876f3d198e69a2648a098c89acc6d8b810dba3f8723770c2302835a56e41",
+      "description_fr": "Fear Less! est un jeu d’action intense et rythmé centré sur la bravoure face aux dangers.",
+      "description_en": "Fear Less! is an intense and fast-paced action game centered on facing fears and obstacles."
+    },
+    {
+      "id": "level-up",
+      "name": "Level Up!",
+      "genre": "Plateforme / arcade",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 30602688,
+      "download_url": "https://github.com/flashporter/levelup/releases/download/latest/levelup.3dsx",
+      "sha256": "20bcc81dd0ad5773b850d61d047afeaf66057a90c8dd172616de747942262fb1",
+      "cia_url": "https://github.com/flashporter/levelup/releases/download/latest/levelup.cia",
+      "cia_size_bytes": 29311936,
+      "cia_sha256": "0b895a486d10e6344a1c03d6cb8e10f7b0e28065ed53f2faa3b80802b198cc28",
+      "description_fr": "Level Up! est un jeu de plateforme captivant où chaque niveau apporte de nouvelles mécaniques et défis.",
+      "description_en": "Level Up! is an engaging platform game where each level introduces fresh mechanics and challenges."
+    },
+    {
+      "id": "the-blocks-cometh",
+      "name": "The Blocks Cometh",
+      "genre": "Action / arcade",
+      "developer": "Halfbrick Studios / Michael Todd",
+      "cover": null,
+      "screenshots": [],
+      "status": "available",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "1.0.0",
+      "file_type": "3dsx",
+      "size_bytes": 15423024,
+      "download_url": "https://github.com/flashporter/blockscometh/releases/download/latest/blockscometh.3dsx",
+      "sha256": "db142be224d0d3554ec2d922a7aa83b0ee380fa72f37bc0d9ad771f2326a1d85",
+      "cia_url": "https://github.com/flashporter/blockscometh/releases/download/latest/blockscometh.cia",
+      "cia_size_bytes": 14365632,
+      "cia_sha256": "c97a794f2a2e08def9b6dd42dddb8e3854b5ded71287d8c5e56a954d5e40ad0d",
+      "description_fr": "The Blocks Cometh est un jeu d’arcade d’action vertical où des blocs géants tombent du ciel et qu’il faut esquiver ou escalader.",
+      "description_en": "The Blocks Cometh is a vertical action arcade game where giant blocks rain down and you must climb and survive."
+    }
+  ]
+}
