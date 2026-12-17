@@ -15,7 +15,7 @@ int g_init_calls = 0;
 int g_frame_calls = 0;
 int g_click_calls = 0;
 int g_draw_calls = 0;
-std::vector<uint16_t> g_drawn_bitmap_ids;
+std::vector<uint8_t> g_drawn_bitmap_ids(1u << 16);
 int g_clip_apply_calls = 0;
 bool g_clip_was_enabled = false;
 int32_t g_clip_x = 0, g_clip_y = 0, g_clip_w = 0, g_clip_h = 0;
@@ -548,7 +548,7 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t, const F3DRect *rect, 
                               uint16_t)
 {
     ++g_draw_calls;
-    g_drawn_bitmap_ids.push_back(bitmap_id);
+    g_drawn_bitmap_ids[bitmap_id] = 1;
     g_last_rect = *rect;
 }
 
@@ -557,13 +557,17 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     ++g_text_draw_calls;
     if (text && text->text) {
         if (strcmp(text->text, "PlayerOne") == 0) {
-            g_name_draw_positions.emplace_back(text->x, text->y);
+            if (g_name_draw_positions.size() < 1024) {
+                g_name_draw_positions.emplace_back(text->x, text->y);
+            }
         }
         g_last_text_draw = *text;
         g_last_text = text->text;
         g_last_text_font = text->font_face ? text->font_face : "";
         g_last_text_leading = text->leading;
-        g_drawn_texts.push_back(text->text);
+        if (g_drawn_texts.size() < 1024) {
+            g_drawn_texts.push_back(text->text);
+        }
     }
 }
 
@@ -594,7 +598,7 @@ int run_headless_game_playback(const char *games_root)
     compat_summary << "game\tcount\tapi\n";
 
     for (const GameProfile &profile : profiles) {
-        g_drawn_bitmap_ids.clear();
+        std::fill(g_drawn_bitmap_ids.begin(), g_drawn_bitmap_ids.end(), uint8_t{0});
         char ini_path[1024];
         char movie_path[1024];
         int ini_length = snprintf(ini_path, sizeof(ini_path),
@@ -638,8 +642,7 @@ int run_headless_game_playback(const char *games_root)
             return 63;
         }
         if (strcmp(profile.name, "10") == 0 &&
-            std::find(g_drawn_bitmap_ids.begin(), g_drawn_bitmap_ids.end(), 289) ==
-                g_drawn_bitmap_ids.end()) {
+            !g_drawn_bitmap_ids[289]) {
             fprintf(stderr, "SWF10 startup did not draw the SMASH logo bitmap.\n");
             return 70;
         }

@@ -73,6 +73,20 @@ bool ensureSaveDirectories(bool archive) {
     return ensureDirectory(kLiveParentDirectory);
 }
 
+bool directoryHasEntries(const char* path) {
+    DIR* directory = opendir(path);
+    if (!directory) return errno != ENOENT;  // dans le doute, on considere qu'il y a des donnees
+    bool found = false;
+    while (dirent* entry = readdir(directory)) {
+        if (std::strcmp(entry->d_name, ".") != 0 && std::strcmp(entry->d_name, "..") != 0) {
+            found = true;
+            break;
+        }
+    }
+    closedir(directory);
+    return found;
+}
+
 bool removeDirectoryContents(const char* path) {
     DIR* directory = opendir(path);
     if (!directory) return errno == ENOENT;
@@ -161,6 +175,10 @@ bool restoreGameSaves(const char* gameId) {
     if (!S_ISDIR(archiveInfo.st_mode)) return false;
 
     if (!ensureSaveDirectories(false)) return false;
+    // Des sauvegardes existent deja : elles sont plus recentes que l'archive,
+    // ne jamais les ecraser (l'archive est conservee).
+    struct stat liveInfo{};
+    if (stat(livePath, &liveInfo) == 0 && S_ISDIR(liveInfo.st_mode) && directoryHasEntries(livePath)) return true;
     return replaceDirectory(archivePath, livePath);
 }
 

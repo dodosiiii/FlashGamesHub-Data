@@ -1977,29 +1977,27 @@ void f3d_platform_poll(F3DPlatformInput *input)
     if (virtual_touch || ui_touch) {
         input->pointer_down = false;
         input->pointer_pressed = false;
-    } else if (g_config.cursor_mode == F3D_CURSOR_TOUCH) {
-        if (touching) {
-            if (g_zoom_active) {
-                const float scale = zoom_view_scale();
-                g_pointer_x = f3d_map_touch_coordinate(
-                    touch.px, 320, 320, -g_zoom_camera_x * scale,
-                    scale, g_stage_width);
-                g_pointer_y = f3d_map_touch_coordinate(
-                    touch.py, 240, 240,
-                    (float)kZoomHeaderHeight - g_zoom_camera_y * scale,
-                    scale, g_stage_height);
-            } else {
-                const int target_width = g_config.use_bottom_screen ? 320 : 400;
-                g_pointer_x = f3d_map_touch_coordinate(
-                    touch.px, 320, target_width, g_view_offset_x,
-                    g_view_scale, g_stage_width);
-                g_pointer_y = f3d_map_touch_coordinate(
-                    touch.py, 240, 240, g_view_offset_y,
-                    g_view_scale, g_stage_height);
-            }
+    } else if (touching) {
+        if (g_zoom_active) {
+            const float scale = zoom_view_scale();
+            g_pointer_x = f3d_map_touch_coordinate(
+                touch.px, 320, 320, -g_zoom_camera_x * scale,
+                scale, g_stage_width);
+            g_pointer_y = f3d_map_touch_coordinate(
+                touch.py, 240, 240,
+                (float)kZoomHeaderHeight - g_zoom_camera_y * scale,
+                scale, g_stage_height);
+        } else {
+            const int target_width = g_config.use_bottom_screen ? 320 : 400;
+            g_pointer_x = f3d_map_touch_coordinate(
+                touch.px, 320, target_width, g_view_offset_x,
+                g_view_scale, g_stage_width);
+            g_pointer_y = f3d_map_touch_coordinate(
+                touch.py, 240, 240, g_view_offset_y,
+                g_view_scale, g_stage_height);
         }
-        input->pointer_pressed = touching && !g_touch_was_down;
-        input->pointer_down = touching;
+        input->pointer_pressed = touch_started;
+        input->pointer_down = true;
     } else if (g_config.cursor_mode == F3D_CURSOR_STICK) {
         if (!zoom_pan) {
             g_pointer_x += circle.dx / 32;

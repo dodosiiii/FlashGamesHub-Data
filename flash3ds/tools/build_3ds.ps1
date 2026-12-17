@@ -364,7 +364,8 @@ if ($BuildCIA) {
     $rsfText = $rsfText.Replace('0xf64b0', $uniqueIdText)
     [IO.File]::WriteAllText($rsfOutput, $rsfText, [Text.Encoding]::UTF8)
 
-    Push-Location $gameDir
+    # RootPath: romfs doit pointer vers les ressources 3DS deja preparees.
+    Push-Location $buildDir
     try {
         & $makerom -f cia -o $ciaOutput -target t `
             -elf (Join-Path $buildDir "$Game.elf") `

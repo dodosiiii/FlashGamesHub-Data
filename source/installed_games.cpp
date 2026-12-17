@@ -52,7 +52,7 @@ bool validVersion(const char* version) {
         else if (*c == '.' && hasDigit) {
             ++dots;
             hasDigit = false;
-        } else if ((*c == '-' || *c == '+') && dots == 2 && hasDigit) {
+        } else if ((*c == '-' || *c == '+') && (dots == 1 || dots == 2) && hasDigit) {
             for (++c; *c; ++c) {
                 if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
                       (*c >= '0' && *c <= '9') || *c == '.' || *c == '-')) return false;
@@ -62,7 +62,7 @@ bool validVersion(const char* version) {
             return false;
         }
     }
-    return dots == 2 && hasDigit;
+    return (dots == 1 || dots == 2) && hasDigit;
 }
 
 } // namespace
@@ -185,7 +185,19 @@ bool loadInstalledGamesFromSd(InstalledGameList* output) {
     // Ce n'est pas une erreur, la liste est simplement vide.
     if (primary == ReadListResult::Missing && backupResult == ReadListResult::Missing) return true;
     if (primary == ReadListResult::Invalid && backupResult == ReadListResult::Missing) {
-        if (std::remove(kInstalledPath) != 0) return false;
+        char aside[256];
+        std::snprintf(aside, sizeof(aside), "%s.corrupt", kInstalledPath);
+        std::remove(aside);
+        if (std::rename(kInstalledPath, aside) != 0) return false;
+        return writeList(InstalledGameList{});
+    }
+    if (backupResult == ReadListResult::Invalid) {
+        // Liste et sauvegarde corrompues : on les met de cote et on repart d'une liste vide.
+        char aside[256];
+        std::snprintf(aside, sizeof(aside), "%s.corrupt", kInstalledPath);
+        std::remove(aside);
+        if (primary == ReadListResult::Invalid && std::rename(kInstalledPath, aside) != 0) return false;
+        std::remove(kBackupPath);
         return writeList(InstalledGameList{});
     }
     if (backupResult != ReadListResult::Valid) return false;
