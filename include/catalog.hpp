@@ -57,6 +57,8 @@ struct HubManifest {
     char minimumSupportedVersion[32];
     char ciaUrl[256];
     char sha256[65];
+    char threeDsxUrl[256];
+    char threeDsxSha256[65];
     char releaseNotes[256];
 };
 

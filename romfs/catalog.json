@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": 24,
-  "updated_at": "2026-12-16",
+  "catalog_version": 27,
+  "updated_at": "2026-12-17",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -830,30 +830,26 @@
     },
     {
       "id": "age-of-war",
-      "name": "Age of War",
-      "genre": "Stratégie / défense",
+      "name": "age of war",
+      "genre": "aventure",
       "developer": null,
       "cover": null,
-      "screenshots": [
-        "data/screenshots/age-of-war/gameplay-1.t3x",
-        "data/screenshots/age-of-war/gameplay-2.t3x",
-        "data/screenshots/age-of-war/gameplay-3.t3x"
-      ],
+      "screenshots": [],
       "status": "development",
       "compatibility": {
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.4.0",
+      "version": "0.4.1",
       "file_type": "3dsx",
-      "size_bytes": 24649664,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.0.3dsx",
-      "sha256": "3b566eed7fd510d4e561fc493372c5fefce8d5e44fafea0eaa8ce291859e9bb0",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.0.cia",
-      "cia_size_bytes": 26891200,
-      "cia_sha256": "87ff9ca633d73567098d8e7ce908f65226ec78b34eb241f4f13981eb9bac8e35",
-      "description_fr": "Portage Nintendo 3DS d’Age of War, en cours d’essai sur console réelle.",
-      "description_en": "Nintendo 3DS port of Age of War, currently being tested on real hardware."
+      "size_bytes": 24680120,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.1.3dsx",
+      "sha256": "f0c413fb6ce94425c1beb9a5c31f7804e3979d4e0e2f50768a902512180584d0",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.1.cia",
+      "cia_size_bytes": 24605632,
+      "cia_sha256": "9729e18293594a54c097513af5e5a6653facaca2686ff6697173a54bcc23a467",
+      "description_fr": "Age of War est un jeu de stratégie et de défense de base créé initialement en Flash par Louissi / Max Games Studios en octobre 2007",
+      "description_en": "Age of War is a base-building strategy game originally created in Flash by Louissi in 2007, later remastered by Max Games Studios"
     },
     {
       "id": "dino-run",
@@ -1295,7 +1291,7 @@
     },
     {
       "id": "7",
-      "name": "binding of isaac",
+      "name": "binding-of-isaac",
       "genre": "aventure",
       "developer": null,
       "cover": null,
@@ -1305,16 +1301,16 @@
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.2.0",
+      "version": "0.3.0",
       "file_type": "3dsx",
-      "size_bytes": 245564664,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.3dsx",
-      "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
+      "size_bytes": 245565004,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/7-0.3.0.3dsx",
+      "sha256": "08cf0e03423af42077f6fbe8c840877f5b3693728bf197408089b463985c6ede",
       "description_fr": "The Binding of Isaac est un jeu indépendant rogue-like d'action-aventure en 2D vu du dessus, sorti le 28 septembre 2011",
       "description_en": "The Binding of Isaac is a roguelike action-adventure game created by Edmund McMillen and Florian Himsl, released on September 28, 2011.",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.cia",
-      "cia_size_bytes": 280388544,
-      "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/7-0.3.0.cia",
+      "cia_size_bytes": 247260096,
+      "cia_sha256": "81e00e626382a8d870ef4133a3fca7b826452f7b5d78d6b670a570ef88243f1f"
     },
     {
       "id": "anodyne",

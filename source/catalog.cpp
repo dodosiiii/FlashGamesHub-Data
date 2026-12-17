@@ -134,6 +134,10 @@ public:
                 if (!parseStringOrNull(output->ciaUrl, sizeof(output->ciaUrl))) return false;
             } else if (std::strcmp(key, "sha256") == 0) {
                 if (!parseStringOrNull(output->sha256, sizeof(output->sha256))) return false;
+            } else if (std::strcmp(key, "3dsx_url") == 0) {
+                if (!parseStringOrNull(output->threeDsxUrl, sizeof(output->threeDsxUrl))) return false;
+            } else if (std::strcmp(key, "3dsx_sha256") == 0) {
+                if (!parseStringOrNull(output->threeDsxSha256, sizeof(output->threeDsxSha256))) return false;
             } else if (std::strcmp(key, "release_notes") == 0) {
                 if (!parseStringOrNull(output->releaseNotes, sizeof(output->releaseNotes), true)) return false;
                 sawReleaseNotes = true;
@@ -149,6 +153,13 @@ public:
             !isAllowedDownloadUrl(output->ciaUrl) || std::strlen(output->sha256) != 64) return false;
         for (const char* hash = output->sha256; *hash; ++hash) {
             if (!((*hash >= '0' && *hash <= '9') || (*hash >= 'a' && *hash <= 'f') || (*hash >= 'A' && *hash <= 'F'))) return false;
+        }
+        if (output->threeDsxUrl[0] && !isAllowedDownloadUrl(output->threeDsxUrl)) return false;
+        if (output->threeDsxSha256[0]) {
+            if (std::strlen(output->threeDsxSha256) != 64) return false;
+            for (const char* hash = output->threeDsxSha256; *hash; ++hash) {
+                if (!((*hash >= '0' && *hash <= '9') || (*hash >= 'a' && *hash <= 'f') || (*hash >= 'A' && *hash <= 'F'))) return false;
+            }
         }
         return true;
     }
@@ -798,7 +809,7 @@ bool catalogGamesShareRelease(const CatalogGame& left, const CatalogGame& right)
 
 bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output) {
     if (!json || !output || length == 0) return false;
-    *output = GameCatalog{};
+    std::memset(output, 0, sizeof(*output));
     gCatalogParseTooLarge = false;
     gParseError[0] = '\0';
     gCurrentKey[0] = '\0';
@@ -814,7 +825,7 @@ bool parseCatalogJson(const char* json, std::size_t length, GameCatalog* output)
         }
     }
     if (ok) return true;
-    *output = GameCatalog{};  // ne jamais laisser un catalogue a moitie rempli
+    std::memset(output, 0, sizeof(*output));  // ne jamais laisser un catalogue a moitie rempli
     return false;
 }
 
@@ -832,9 +843,9 @@ bool parseHubManifestJson(const char* json, std::size_t length, HubManifest* out
 
 bool parseInstalledGamesJson(const char* json, std::size_t length, InstalledGameList* output) {
     if (!json || !output || length == 0) return false;
-    *output = InstalledGameList{};
+    std::memset(output, 0, sizeof(*output));
     if (JsonReader(json, length).parseInstalledGames(output)) return true;
-    *output = InstalledGameList{};
+    std::memset(output, 0, sizeof(*output));
     return false;
 }
 

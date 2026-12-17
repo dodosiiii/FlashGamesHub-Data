@@ -85,6 +85,7 @@ constexpr u32 kOk = C2D_Color32(96, 198, 132, 255);
 constexpr u32 kWarn = C2D_Color32(240, 186, 78, 255);
 constexpr u32 kInfo = C2D_Color32(116, 156, 240, 255);
 constexpr u32 kBad = C2D_Color32(228, 100, 100, 255);
+constexpr u32 kOther = C2D_Color32(92, 100, 128, 255);
 
 constexpr u32 kTilePalette[6] = {
     C2D_Color32(206, 108, 84, 255), C2D_Color32(86, 142, 206, 255), C2D_Color32(92, 166, 126, 255),
@@ -220,6 +221,7 @@ u64 gStorageTotalBytes = 0;
 u64 gCachedInstalledBytes = 0;
 u64 gCachedCatalogDataBytes = 0;
 bool gQuit = false;
+bool gPowerReady = false;
 u64 gRelaunchTitleId = 0;
 bool gDownloading = false;
 bool gConfirmUninstall = false;
@@ -564,6 +566,13 @@ constexpr Translation kTranslations[] = {
     {"Mode sans échec", "Safe mode"},
     {"Téléchargement %u %% · %s/s · reste %s", "Downloading %u %% · %s/s · %s left"},
     {"Catalogue plus ancien", "Older catalog"},
+    {"Installé", "Installed"},
+    {"Autre", "Other"},
+    {"Téléchargement annulé", "Download cancelled"},
+    {"Annulé — reprise possible", "Cancelled — can resume"},
+    {"Tampon de téléchargement indisponible", "Download buffer unavailable"},
+    {"Buffer SD indisponible", "SD buffer unavailable"},
+    {"Vérification SHA indisponible", "SHA verification unavailable"},
 };
 
 constexpr std::size_t kTranslationIndexCapacity = 512;
@@ -636,7 +645,11 @@ struct WrapCache {
     WrappedText text;
 };
 
+// Un cache par emplacement : partagés, ils se vidaient mutuellement à chaque image
+// (haut et bas redécoupaient le texte en boucle).
 WrapCache gDescriptionWrap{};
+WrapCache gTopDescriptionWrap{};
+WrapCache gModalWrap{};
 WrapCache gNotesWrap{};
 
 // Les petites tailles et les positions fractionnaires rendent le texte flou
@@ -686,6 +699,14 @@ void drawPill(float x, float y, float width, float height, u32 color) {
     drawRect(x + radius, y, width - height, height, color);
     C2D_DrawCircleSolid(x + radius, y + radius, kDepth + gDepthOffset, radius, color);
     C2D_DrawCircleSolid(x + width - radius, y + radius, kDepth + gDepthOffset, radius, color);
+}
+
+// Applique un facteur d'opacité (0..1) à une couleur C2D_Color32.
+u32 withAlpha(u32 color, float factor) {
+    if (factor < 0.0f) factor = 0.0f;
+    if (factor > 1.0f) factor = 1.0f;
+    const u32 alpha = static_cast<u32>(static_cast<float>(color >> 24) * factor);
+    return (color & 0x00FFFFFFu) | (alpha << 24);
 }
 
 void copyBoundedText(char* output, std::size_t capacity, const char* input) {
@@ -2373,6 +2394,8 @@ void applyDownloadedCatalog() {
                 if (!detailStillExists) gStoreDetailOpen = false;
             }
             gDescriptionWrap.valid = false;
+            gTopDescriptionWrap.valid = false;
+            gModalWrap.valid = false;
             syncInstalledCiaGames();
             if (gInstalledGamesLoaded && gLibrarySel >= gInstalledGames.count) {
                 gLibrarySel = gInstalledGames.count ? gInstalledGames.count - 1 : 0;
@@ -2565,8 +2588,11 @@ void drawTopHeader() {
     static u8 charging = 0;
     static unsigned nextRead = 0;
     if (gFrame >= nextRead) {
-        PTMU_GetBatteryLevel(&battery);
-        PTMU_GetBatteryChargeState(&charging);
+        // Sans service PTM initialisé, l'appel ne doit jamais être tenté.
+        if (gPowerReady) {
+            PTMU_GetBatteryLevel(&battery);
+            PTMU_GetBatteryChargeState(&charging);
+        }
         nextRead = gFrame + 120;
     }
     drawRect(362, 11, 20, 11, kFaint);
@@ -2633,6 +2659,12 @@ void drawTopFooter(const Hint* hints, int count) {
 }
 
 void drawTopMessage(const char* title, const char* message) {
+    // Pastille d'état au-dessus du message (état vide / erreur).
+    C2D_DrawCircleSolid(kTopWidth / 2.0f, 64, kDepth, 20, kSurface2);
+    C2D_DrawCircleSolid(kTopWidth / 2.0f, 64, kDepth, 17, kSurface);
+    C2D_DrawCircleSolid(kTopWidth / 2.0f - 9.0f, 64, kDepth, 2.6f, kFaint);
+    C2D_DrawCircleSolid(kTopWidth / 2.0f, 64, kDepth, 2.6f, kAccent);
+    C2D_DrawCircleSolid(kTopWidth / 2.0f + 9.0f, 64, kDepth, 2.6f, kFaint);
     drawCentered(title, kTopWidth / 2.0f, 98, 0.6f, kText);
     drawCentered(message, kTopWidth / 2.0f, 128, 0.38f, kMuted);
 }
@@ -2670,7 +2702,7 @@ void drawGameDetail(const CatalogGame& game) {
 
     const char* localizedDescription = gLang == 1 && game.descriptionEn[0] ? game.descriptionEn : game.description;
     if (localizedDescription[0]) {
-        drawWrapped(cachedWrap(gDescriptionWrap, localizedDescription, columnWidth, 0.37f, 4), columnX, 97, 15.0f, 0.37f, kMuted);
+        drawWrapped(cachedWrap(gTopDescriptionWrap, localizedDescription, columnWidth, 0.37f, 4), columnX, 97, 15.0f, 0.37f, kMuted);
     } else {
         drawText(L("Aucune description."), columnX, 97, 0.37f, kFaint);
     }
@@ -2736,7 +2768,10 @@ void drawGroupDetail(std::size_t position) {
 
 void drawTopStore() {
     if (!gCatalogLoaded || gCatalog.count == 0) {
-        if (gDownloading) drawTopMessage(L("Chargement du catalogue"), L("Connexion en cours..."));
+        if (gDownloading) {
+            drawTopMessage(L("Chargement du catalogue"), L("Connexion en cours..."));
+            drawSpinner(191, 152);
+        }
         else if (getCatalogUpdateState() == CatalogUpdateState::CatalogTooLarge)
             drawTopMessage(L("Catalogue indisponible"), L("Le catalogue dépasse la limite de taille."));
         else if (getCatalogUpdateState() == CatalogUpdateState::InvalidCatalog)
@@ -2894,7 +2929,19 @@ void drawTopStorage() {
     if (ratio > 0.0f) {
         float fill = 328.0f * ratio;
         if (fill < 6.0f) fill = 6.0f;
-        drawCard(36, 124, fill, 12, percent >= 90 ? kBad : (percent >= 75 ? kWarn : kAccent));
+        // Barre segmentée : jeux (accent), cache (bleu), reste de la carte (gris).
+        drawCard(36, 124, fill, 12, kOther);
+        if (gStorageTotalBytes) {
+            auto segment = [&](u64 bytes) {
+                float w = 328.0f * static_cast<float>(bytes) / static_cast<float>(gStorageTotalBytes);
+                if (bytes > 0 && w < 6.0f) w = 6.0f;
+                return w > fill ? fill : w;
+            };
+            const float cacheEnd = segment(gCachedInstalledBytes + gCachedCatalogDataBytes);
+            const float gamesEnd = segment(gCachedInstalledBytes);
+            if (cacheEnd > 0.0f) drawCard(36, 124, cacheEnd, 12, kInfo);
+            if (gamesEnd > 0.0f) drawCard(36, 124, gamesEnd, 12, kAccent);
+        }
     }
 
     char usedText[32];
@@ -2903,16 +2950,25 @@ void drawTopStorage() {
     formatSize(used, usedText, sizeof(usedText));
     formatSize(gStorageTotalBytes, totalText, sizeof(totalText));
     std::snprintf(line, sizeof(line), L("%s utilisés (%u %%)"), usedText, percent);
-    drawText(line, 36, 144, 0.34f, kMuted);
+    drawText(line, 36, 144, 0.34f, percent >= 90 ? kBad : (percent >= 75 ? kWarn : kMuted));
     std::snprintf(line, sizeof(line), L("Total %s"), totalText);
     drawRight(line, 364, 144, 0.34f, kMuted);
 
-    formatSize(gCachedInstalledBytes, value, sizeof(value));
-    std::snprintf(line, sizeof(line), L("Jeux installés  %s"), value);
-    drawText(line, 36, 178, 0.38f, kText);
-    formatSize(gCachedCatalogDataBytes, value, sizeof(value));
-    std::snprintf(line, sizeof(line), L("Cache catalogue  %s"), value);
-    drawText(line, 36, 192, 0.32f, kMuted);
+    {
+        const u64 known = gCachedInstalledBytes + gCachedCatalogDataBytes;
+        const u64 otherBytes = used > known ? used - known : 0;
+        const char* names[3] = {L("Jeux"), L("Cache"), L("Autre")};
+        const u64 sizes[3] = {gCachedInstalledBytes, gCachedCatalogDataBytes, otherBytes};
+        const u32 colors[3] = {kAccent, kInfo, kOther};
+        for (int i = 0; i < 3; ++i) {
+            const float lx = 36.0f + static_cast<float>(i) * 112.0f;
+            char sizeText[24];
+            formatSize(sizes[i], sizeText, sizeof(sizeText));
+            C2D_DrawCircleSolid(lx + 3.5f, 177.0f, kDepth, 3.4f, colors[i]);
+            drawText(names[i], lx + 12.0f, 171.0f, 0.32f, kMuted);
+            drawText(sizeText, lx + 12.0f, 186.0f, 0.38f, kText);
+        }
+    }
 }
 
 void drawTopSettings() {
@@ -3010,8 +3066,11 @@ void drawBottomFooter(const char* idleText) {
         char fitted[128];
         fitText(gToast, 224.0f, 0.33f, fitted, sizeof(fitted));
         const float pillW = textWidth(fitted, 0.33f) + 18.0f;
-        drawPill(10, 213, pillW, 20, kAccentDim);
-        drawText(fitted, 19, 217, 0.33f, kAccent);
+        // Apparition en glissant, disparition en fondu.
+        const float fade = gToastFrames < 24 ? static_cast<float>(gToastFrames) / 24.0f : 1.0f;
+        const float rise = gToastFrames > 138 ? static_cast<float>(gToastFrames - 138) : 0.0f;
+        drawPill(10, 213 + rise, pillW, 20, withAlpha(kAccentDim, fade));
+        drawText(fitted, 19, 217 + rise, 0.33f, withAlpha(kAccent, fade));
     } else if (gDownloading || packageDownloading || packageState == GamePackageState::Verifying ||
                packageState == GamePackageState::Installing) {
         drawSpinner(16, 223);
@@ -3067,8 +3126,11 @@ void drawBottomFooter(const char* idleText) {
             if (gCurrentPage == kPageUpdates) {
                 std::snprintf(progress, sizeof(progress), "%u %% · %s", percent, L("B : annuler"));
             }
-            fitText(progress, 274.0f, 0.29f, fitted, sizeof(fitted));
+            fitText(progress, 222.0f, 0.29f, fitted, sizeof(fitted));
             drawText(fitted, 34, 216, 0.29f, kMuted);
+            // Bouton d'annulation toujours accessible au toucher (le .part est conservé).
+            drawPill(262, 212, 48, 18, kSurface2);
+            drawCentered(L("Annuler"), 286, 212 + (18 - lineHeight(0.28f)) / 2.0f, 0.28f, kText);
             drawCard(12, 234, 296, 4, kSurface2);
             if (gProgressAnim > 0.005f) {
                 float fill = 296.0f * gProgressAnim;
@@ -3284,10 +3346,15 @@ void drawBottomStore() {
         drawText(fitted, 38, y + 13, 0.30f, kFaint);
 
         const bool mixed = members > 1 && gGroupMixed[position];
-        const char* status = mixed ? L("Divers") : statusText(game.status);
+        const bool isInstalled = members <= 1 && findInstalledGame(game.id) != nullptr;
+        const bool hasUpdate = isInstalled && storeGameHasUpdate(&game);
+        const char* status = mixed ? L("Divers") :
+                             hasUpdate ? L("Mise à jour") :
+                             isInstalled ? L("Installé") : statusText(game.status);
+        const u32 statusDot = mixed ? kInfo : hasUpdate ? kAccent : isInstalled ? kOk : statusColor(game.status);
         const float statusWidth = textWidth(status, 0.31f);
         drawRight(status, 266, y + 7, 0.31f, kMuted);
-        C2D_DrawCircleSolid(266.0f - statusWidth - 8.0f, y + 12.5f, kDepth, 3.0f, mixed ? kInfo : statusColor(game.status));
+        C2D_DrawCircleSolid(266.0f - statusWidth - 8.0f, y + 12.5f, kDepth, 3.0f, statusDot);
         drawFavoriteMarker(287, y + 12, groupIsFavorite(position), rowColor);
         drawText("›", 297, y + 4, 0.42f, selected ? kAccent : kFaint);
     }
@@ -3472,25 +3539,43 @@ void drawBottomStorage() {
     drawBottomFooter(nullptr);
 }
 
+void drawSwitch(float x, float y, bool on) {
+    constexpr float w = 38.0f;
+    constexpr float h = 18.0f;
+    drawPill(x, y, w, h, on ? kAccent : kBorder);
+    if (!on) drawPill(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, kSurface2);
+    C2D_DrawCircleSolid(on ? x + w - h / 2.0f : x + h / 2.0f, y + h / 2.0f, kDepth, 6.5f, on ? kWhite : kFaint);
+}
+
+void drawSegmented(float x, float y, float width, float height, const char* left, const char* right,
+                   bool rightActive) {
+    drawPill(x, y, width, height, kSurface2);
+    const float half = width / 2.0f;
+    drawPill(x + 2.0f + (rightActive ? half - 2.0f : 0.0f), y + 2.0f, half - 2.0f, height - 4.0f, kAccent);
+    const float textY = y + (height - lineHeight(0.31f)) / 2.0f;
+    drawCentered(left, x + half / 2.0f, textY, 0.31f, rightActive ? kMuted : kOnAccent);
+    drawCentered(right, x + half + half / 2.0f, textY, 0.31f, rightActive ? kOnAccent : kMuted);
+}
+
 void drawBottomSettings() {
     drawCardOutlined(10, 42, 300, 166, kSurface, kBorder);
     drawText(L("LANGUE"), 22, 47, 0.30f, kFaint);
     drawButton(kLangFrX, kLangY, kLangW, kLangH, "Français", gLang == 0);
     drawButton(kLangEnX, kLangY, kLangW, kLangH, "English", gLang == 1);
-    const char* format = gDefaultCiaFormat ? ".cia" : ".3dsx";
     const char* sort = gStoreSortMode == 1 ? L("Nom") :
                        gStoreSortMode == 2 ? L("Taille") :
                        gStoreSortMode == 3 ? L("Date") : L("Statut");
     drawText(L("Vérification auto"), 22, 84, 0.31f, kMuted);
-    drawButton(190, 81, 108, 21, L(gAutoCheckUpdates ? "Activée" : "Désactivée"), gAutoCheckUpdates);
+    for (int divider = 0; divider < 4; ++divider) drawRect(22, 102.0f + 22.0f * divider, 276, 1, kBorder);
+    drawSwitch(260, 82.5f, gAutoCheckUpdates);
     drawText(L("Format par défaut"), 22, 106, 0.31f, kMuted);
-    drawButton(190, 103, 108, 21, format, gDefaultCiaFormat);
+    drawSegmented(190, 104, 108, 19, ".3dsx", ".cia", gDefaultCiaFormat);
     drawText(L("Tri boutique"), 22, 128, 0.31f, kMuted);
-    drawButton(190, 125, 108, 21, sort, gStoreSortMode != 0);
+    drawChip(190, 125, 108, sort, gStoreSortMode != 0, false);
     drawText(L("Contraste élevé"), 22, 150, 0.31f, kMuted);
-    drawButton(190, 147, 108, 21, L(gHighContrast ? "Activée" : "Désactivée"), gHighContrast);
+    drawSwitch(260, 148.5f, gHighContrast);
     drawText(L("Texte agrandi"), 22, 172, 0.31f, kMuted);
-    drawButton(190, 169, 108, 21, L(gLargeText ? "Activée" : "Désactivée"), gLargeText);
+    drawSwitch(260, 170.5f, gLargeText);
     drawBottomFooter(nullptr);
 }
 
@@ -3498,7 +3583,7 @@ void drawModal(const char* title, const char* message, const char* cancelLabel, 
     drawRect(0, 34, kBottomWidth, 174, C2D_Color32(0, 0, 0, 190));
     drawCardOutlined(10, 50, 300, 150, kSurface, kBorder);
     drawCentered(title, 160, 62, 0.43f, kText);
-    drawWrapped(cachedWrap(gDescriptionWrap, message, 272, 0.32f, 3), 24, 84, 11.0f, 0.32f, kMuted);
+    drawWrapped(cachedWrap(gModalWrap, message, 272, 0.32f, 4), 24, 84, 12.0f, 0.32f, kMuted);
     drawButton(20, 156, 126, 28, cancelLabel, false);
     drawButton(174, 156, 126, 28, confirmLabel, true);
 }
@@ -3636,6 +3721,17 @@ void acceptConfirmation() {
     requestSelectedStoreDownload(true);
 }
 
+// Annule le téléchargement en cours (le .part reste pour une reprise) et vide la file,
+// sinon le paquet suivant démarrerait aussitôt.
+void cancelCurrentDownload() {
+    if (!cancelGamePackageDownload()) return;
+    std::memset(gDownloadQueue, 0, sizeof(gDownloadQueue));
+    gDownloadQueueCount = 0;
+    gQueuedPackageActive = false;
+    gQueueIsUpdateAll = false;
+    showToast(L("Téléchargement annulé"));
+}
+
 void handleStoreTouch(const touchPosition& touch) {
     if (!gCatalogLoaded || gCatalog.count == 0) {
         if (!gDownloading && inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) refreshCatalog();
@@ -3726,6 +3822,11 @@ void handleLibraryTouch(const touchPosition& touch) {
 }
 
 void handleTouch(const touchPosition& touch) {
+    if (gToastFrames == 0 && getGamePackageState() == GamePackageState::Downloading &&
+        inside(touch, 262, 212, 48, 18)) {
+        cancelCurrentDownload();
+        return;
+    }
     if (touch.py < kTabBarHeight) {
         goToPage(static_cast<int>(touch.px / kTabWidth));
         return;
@@ -3745,23 +3846,23 @@ void handleTouch(const touchPosition& touch) {
     } else if (gCurrentPage == kPageSettings) {
         if (inside(touch, kLangFrX, kLangY, kLangW, kLangH)) setLanguage(0);
         else if (inside(touch, kLangEnX, kLangY, kLangW, kLangH)) setLanguage(1);
-        else if (inside(touch, 190, 81, 108, 21)) {
+        else if (inside(touch, 14, 81, 292, 21)) {
             gAutoCheckUpdates = !gAutoCheckUpdates;
             showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 190, 103, 108, 21)) {
+        } else if (inside(touch, 14, 103, 292, 21)) {
             gDefaultCiaFormat = !gDefaultCiaFormat;
             gStoreCiaFormat = gDefaultCiaFormat;
             showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 190, 125, 108, 21)) {
+        } else if (inside(touch, 14, 125, 292, 21)) {
             gStoreSortMode = (gStoreSortMode + 1) % 4;
             rebuildFilter();
             showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 190, 147, 108, 21)) {
+        } else if (inside(touch, 14, 147, 292, 21)) {
             gHighContrast = !gHighContrast;
             kMuted = gHighContrast ? kText : kMutedDefault;
             kFaint = gHighContrast ? kText : kFaintDefault;
             showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 190, 169, 108, 21)) {
+        } else if (inside(touch, 14, 169, 292, 21)) {
             gLargeText = !gLargeText;
             showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
         }
@@ -3876,12 +3977,8 @@ void handleInput() {
             else gConfirmUninstall = true;
         }
     } else if (gCurrentPage == kPageUpdates) {
-        if ((down & KEY_B) && cancelGamePackageDownload()) {
-            // Annuler vide aussi la file, sinon le paquet suivant demarrerait aussitot.
-            std::memset(gDownloadQueue, 0, sizeof(gDownloadQueue));
-            gDownloadQueueCount = 0;
-            gQueuedPackageActive = false;
-            gQueueIsUpdateAll = false;
+        if ((down & KEY_B) && getGamePackageState() == GamePackageState::Downloading) {
+            cancelCurrentDownload();
             return;
         }
         if (down & KEY_A) {
@@ -4149,6 +4246,7 @@ int main() {
     const bool safeMode = (hidKeysHeld() & KEY_L) != 0;
     osSetSpeedupEnable(true);  // New 3DS : verifications et affichage plus rapides
     const bool powerReady = R_SUCCEEDED(ptmuInit());
+    gPowerReady = powerReady;
     gConsoleModelKnown = R_SUCCEEDED(APT_CheckNew3DS(&gIsNew3DS));
     drawStartupStatus("Ouverture des donnees...");
     gRomfsReady = R_SUCCEEDED(romfsInit());

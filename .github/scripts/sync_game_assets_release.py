@@ -76,6 +76,21 @@ def sync_hub_manifest():
         "sha256": digest.group(1).upper(),
         "release_notes": release_notes or f"Update to Hub v{version}.",
     }
+    three_dsx_asset = next(
+        (item for item in release.get("assets", []) if item.get("name") == "FlashGamesHub.3dsx"),
+        None,
+    )
+    if three_dsx_asset:
+        three_dsx_digest = re.fullmatch(
+            r"sha256:([a-fA-F0-9]{64})",
+            three_dsx_asset.get("digest") or "",
+        )
+        three_dsx_url = three_dsx_asset.get("browser_download_url", "")
+        if (three_dsx_digest and isinstance(three_dsx_asset.get("size"), int) and
+                three_dsx_asset.get("size", 0) > 0 and
+                three_dsx_url.startswith(f"https://github.com/{REPO}/releases/download/")):
+            fields["3dsx_url"] = three_dsx_url
+            fields["3dsx_sha256"] = three_dsx_digest.group(1).upper()
     for key, value in fields.items():
         if manifest.get(key) != value:
             manifest[key] = value
