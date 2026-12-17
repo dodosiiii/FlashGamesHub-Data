@@ -7,5 +7,5 @@
   "sha256": "E613D9B5A7AA5DA76F956C183CAE68F6842F332617A6692C13003F5FDBB01D5F",
   "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.0/FlashGamesHub.3dsx",
   "3dsx_sha256": "48DD1502F58326E90B46B8BB3A10FFC654B348AA5800BEF4B19047DF329D1C98",
-  "release_notes": "Flash Games Hub v0.5.0. Startup SD-card logging disabled and startup diagnostics improved."
+  "release_notes": "bug fix"
 }
