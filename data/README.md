@@ -115,7 +115,8 @@ la passer à `unverified` jusqu'à correction et validation sur console réelle.
   les `.3dsx` sont rangés dans le dossier du Hub et démarrés via Rosalina.
 
 `hub.json` reste avec `published: false` tant qu'une version CIA n'est pas
-publiee avec son empreinte SHA-256.
+publiee avec son empreinte SHA-256. Les champs optionnels `3dsx_url` et
+`3dsx_sha256` documentent le paquet 3DSX correspondant lorsqu'il est publié.
 
 Le catalogue de travail reference aussi les titres de la liste de priorites
 et les suggestions du plan. Les entrees sans paquet verifie restent

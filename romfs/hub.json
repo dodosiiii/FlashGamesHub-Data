@@ -1,17 +1,11 @@
 {
   "schema_version": 1,
   "published": true,
-<<<<<<< HEAD
-  "latest_version": "0.4.4",
-  "minimum_supported_version": "0.4.4",
-  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.4.4/FlashGamesHub.cia",
-  "sha256": "BFB9C4E42510E85C500191E4EF4A1F5E653610BD1068D6EF9F912AAD020C5DD4",
-  "release_notes": "Flash Games Hub v0.4.4. Improves 3DS pointer visibility and foreground rendering, and prevents duplicate catalog records for the same game release.\r\n\r\nredownload the hub"
-=======
   "latest_version": "0.5.0",
   "minimum_supported_version": "0.5.0",
   "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.0/FlashGamesHub.cia",
-  "sha256": "0740DC5055C7F63EF6751E7319FFFD76D7D6D18E24FCC5F57C7C04F70E1822F3",
+  "sha256": "E613D9B5A7AA5DA76F956C183CAE68F6842F332617A6692C13003F5FDBB01D5F",
+  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.0/FlashGamesHub.3dsx",
+  "3dsx_sha256": "48DD1502F58326E90B46B8BB3A10FFC654B348AA5800BEF4B19047DF329D1C98",
   "release_notes": "Flash Games Hub v0.5.0. Startup SD-card logging disabled and startup diagnostics improved."
->>>>>>> 4d929655 (V0.5.0)
 }

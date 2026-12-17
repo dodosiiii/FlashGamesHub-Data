@@ -888,7 +888,7 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
 bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expectedBytes, u32 maxBytes,
                              const char* expectedSha, const char** reason) {
     *reason = "Téléchargement échoué";
-    for (int attempt = 0; attempt < 2; ++attempt) {
+    for (int attempt = 0; attempt < 3; ++attempt) {
         if (packageCancelled()) {
             *reason = "Annulé";
             return false;
@@ -1073,6 +1073,8 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
                                request == CURLE_GOT_NOTHING || request == CURLE_SSL_CONNECT_ERROR;
         *reason = request == CURLE_OPERATION_TIMEDOUT ? "Connexion trop lente" : "Connexion impossible";
         if (!retryable) return false;
+        // Coupure Wi-Fi passagère : courte pause, puis reprise du .part via Range.
+        svcSleepThread(700000000LL);
     }
     return false;
 }
@@ -1402,7 +1404,7 @@ bool startGamePackageDownload(const CatalogGame* game, const char* format, bool 
     s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
     if (priority < 0x3F) ++priority;
-    gGamePackageThread = threadCreate(gamePackageWorker, &gGamePackageRequest, 0x20000, priority, -2, false);
+    gGamePackageThread = threadCreate(gamePackageWorker, &gGamePackageRequest, 0x40000, priority, -2, false);
     if (!gGamePackageThread) {
         LightLock_Lock(&gStateLock);
         gGamePackageState = GamePackageState::Idle;
@@ -1434,7 +1436,7 @@ bool startHubUpdateDownload(const HubManifest* manifest) {
     s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
     if (priority < 0x3F) ++priority;
-    gGamePackageThread = threadCreate(hubUpdateWorker, &gHubUpdateRequest, 0x20000, priority, -2, false);
+    gGamePackageThread = threadCreate(hubUpdateWorker, &gHubUpdateRequest, 0x40000, priority, -2, false);
     if (!gGamePackageThread) {
         LightLock_Lock(&gStateLock);
         gGamePackageState = GamePackageState::Idle;
