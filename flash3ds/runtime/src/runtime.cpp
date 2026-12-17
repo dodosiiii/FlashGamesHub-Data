@@ -1574,11 +1574,11 @@ void v14_sync_clip_frame(uint32_t clip_id, uint32_t frame_index, bool queue_acti
                         child.placement_cxform = pl.cxform;
                     }
                 }
-                if (!pl.name.empty() && pl.name != child.last_timeline_name) {
-                    child.last_timeline_name = pl.name;
-                    if (!child.name_override && child.name != pl.name) {
+                if (!pl.name().empty() && pl.name() != child.last_timeline_name) {
+                    child.last_timeline_name = pl.name();
+                    if (!child.name_override && child.name != pl.name()) {
                         avm1_unindex_dynamic_clip(child_id);
-                        child.name = pl.name;
+                        child.name = pl.name();
                         avm1_index_dynamic_clip(child_id);
                     }
                 }
@@ -1591,8 +1591,8 @@ void v14_sync_clip_frame(uint32_t clip_id, uint32_t frame_index, bool queue_acti
         child.character_id = pl.character_id;
         child.clip_depth = pl.clip_depth;
         child.depth = pl.depth;
-        child.name = pl.name;
-        child.last_timeline_name = pl.name;
+        child.name = pl.name();
+        child.last_timeline_name = pl.name();
         child.kind = pl.kind;
         child.is_v14_node = true;
         child.dynamic = true;
@@ -1605,7 +1605,7 @@ void v14_sync_clip_frame(uint32_t clip_id, uint32_t frame_index, bool queue_acti
             const F3DSpriteDef *cdef = v14_find_sprite(pl.character_id);
             child.total_frames = cdef && !cdef->frames.empty() ? (uint32_t)cdef->frames.size() : 1;
             if (cdef) child.labels = cdef->labels;
-            child.dynamic_events = pl.clip_actions;
+            child.dynamic_events = pl.clip_actions();
             child.frame_action_pending = true;
         } else if (pl.kind == 2) {
             const F3DButtonDef *bdef = v14_find_button(pl.character_id);
@@ -13386,11 +13386,14 @@ static int load_movie_impl(const char *path)
                         set_error("Placement SpriteFrame v14 invalide");
                         return -1;
                     }
-                    pl.name.resize(nm_len);
-                    if (nm_len && !read_exact(file, pl.name.data(), nm_len)) {
-                        fclose(file);
-                        set_error("Nom Placement v14 tronqué");
-                        return -1;
+                    if (nm_len) {
+                        pl.extras = std::make_shared<F3DPlacementExtras>();
+                        pl.extras->name.resize(nm_len);
+                        if (!read_exact(file, pl.extras->name.data(), nm_len)) {
+                            fclose(file);
+                            set_error("Nom Placement v14 tronqué");
+                            return -1;
+                        }
                     }
                     if (version >= 16 && !read_u16(file, &pl.clip_depth)) {
                         fclose(file);
@@ -13402,9 +13405,14 @@ static int load_movie_impl(const char *path)
                         set_error("ClipActions Placement v14 invalides");
                         return -1;
                     }
-                    pl.clip_actions.resize(cas_count);
+                    if (cas_count) {
+                        if (!pl.extras) {
+                            pl.extras = std::make_shared<F3DPlacementExtras>();
+                        }
+                        pl.extras->clip_actions.resize(cas_count);
+                    }
                     for (uint16_t c = 0; c < cas_count; ++c) {
-                        F3DClipContext::EventScript &ev = pl.clip_actions[c];
+                        F3DClipContext::EventScript &ev = pl.extras->clip_actions[c];
                         uint32_t bc_len = 0;
                         if (!read_exact(file, &ev.executable, 1) ||
                             !read_u32(file, &ev.event_flags) ||

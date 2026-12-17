@@ -346,6 +346,15 @@ bool readEtag(const char* path, char* output, std::size_t capacity) {
     return ok;
 }
 
+// raw.githubusercontent.com met chaque fichier en cache ~5 min de facon independante :
+// juste apres un push, catalog.json et catalog.json.sig peuvent venir de versions
+// differentes et la signature echoue. Une cle de cache par minute force les deux
+// fichiers a etre recuperes ensemble depuis l'origine.
+void buildFreshUrl(char* output, std::size_t capacity, const char* url) {
+    const unsigned long bucket = static_cast<unsigned long>(osGetTime() / 60000ULL);
+    std::snprintf(output, capacity, "%s?cb=%lu", url, bucket);
+}
+
 FetchResult fetch(CURL* curl, const char* url, const char* etagPath) {
     char previousEtag[256]{};
     struct curl_slist* headers = nullptr;
@@ -386,8 +395,10 @@ FetchResult fetch(CURL* curl, const char* url, const char* etagPath) {
 bool fetchDocumentSignature(CURL* curl, const char* url, const unsigned char* contents,
                             std::size_t contentsLength, unsigned char* signature,
                             std::size_t signatureCapacity, std::size_t* signatureLength) {
+    char freshUrl[320];
+    buildFreshUrl(freshUrl, sizeof(freshUrl), url);
     if (!contents || !signature || !signatureLength ||
-        fetch(curl, url, nullptr) != FetchResult::Modified ||
+        fetch(curl, freshUrl, nullptr) != FetchResult::Modified ||
         gResponseSize == 0 || gResponseSize > signatureCapacity) return false;
     std::memcpy(signature, gResponseBuffer, gResponseSize);
     *signatureLength = gResponseSize;
@@ -420,11 +431,13 @@ void downloadWorker(void*) {
 
         // Le catalogue et le manifeste du Hub sont independants : l'echec de l'un
         // ne doit pas empecher de recuperer l'autre.
-        FetchResult catalogResult = fetch(curl, kCatalogUrl, kCatalogEtagPath);
+        char catalogFreshUrl[320];
+        buildFreshUrl(catalogFreshUrl, sizeof(catalogFreshUrl), kCatalogUrl);
+        FetchResult catalogResult = fetch(curl, catalogFreshUrl, kCatalogEtagPath);
         if (catalogResult == FetchResult::NotModified &&
             !readCatalogFile(kCachePath, kCacheSignaturePath, &gWorkerCatalog)) {
             std::remove(kCatalogEtagPath);
-            catalogResult = fetch(curl, kCatalogUrl, kCatalogEtagPath);
+            catalogResult = fetch(curl, catalogFreshUrl, kCatalogEtagPath);
         }
         if (catalogResult == FetchResult::NotModified) {
             validCatalog = readCatalogFile(kCachePath, kCacheSignaturePath, &gWorkerCatalog);
@@ -464,7 +477,7 @@ void downloadWorker(void*) {
                         reinterpret_cast<const char*>(catalogContents), catalogLength);
                     if (!signatureCached || !catalogCached)
                         logHubEvent("Catalog cache update failed");
-                    if (catalogEtag[0] &&
+                    if (signatureCached && catalogCached && catalogEtag[0] &&
                         !saveFileReplacing(kCatalogEtagTempPath, kCatalogEtagPath,
                                            catalogEtag, std::strlen(catalogEtag)))
                         logHubEvent("Catalog ETag cache update failed");
@@ -475,11 +488,13 @@ void downloadWorker(void*) {
             catalogFailureState = CatalogUpdateState::CatalogTooLarge;
         }
         if (!gCancel.load()) {
-            FetchResult hubResult = fetch(curl, kHubManifestUrl, kHubEtagPath);
+            char hubFreshUrl[320];
+            buildFreshUrl(hubFreshUrl, sizeof(hubFreshUrl), kHubManifestUrl);
+            FetchResult hubResult = fetch(curl, hubFreshUrl, kHubEtagPath);
             if (hubResult == FetchResult::NotModified &&
                 !readHubManifestFile(kHubCachePath, kHubSignaturePath, &gWorkerHubManifest)) {
                 std::remove(kHubEtagPath);
-                hubResult = fetch(curl, kHubManifestUrl, kHubEtagPath);
+                hubResult = fetch(curl, hubFreshUrl, kHubEtagPath);
             }
             if (hubResult == FetchResult::NotModified) {
                 validHubManifest = readHubManifestFile(kHubCachePath, kHubSignaturePath, &gWorkerHubManifest);
@@ -508,7 +523,7 @@ void downloadWorker(void*) {
                             kHubCacheTempPath, kHubCachePath, reinterpret_cast<const char*>(hubContents), hubLength);
                         if (!signatureCached || !manifestCached)
                             logHubEvent("Hub manifest cache update failed");
-                        if (hubEtag[0] &&
+                        if (signatureCached && manifestCached && hubEtag[0] &&
                             !saveFileReplacing(kHubEtagTempPath, kHubEtagPath,
                                                hubEtag, std::strlen(hubEtag)))
                             logHubEvent("Hub ETag cache update failed");
@@ -950,7 +965,8 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             mbedtls_sha256_free(&sink.hash);
             const bool closed = std::fclose(output) == 0;
             if (writerFinished && hashFinished && closed && digestMatches(digest, expectedSha)) return true;
-            std::remove(tempPath);
+            // .part complet mais d'une autre version : on recommence de zero une fois.
+            if (std::remove(tempPath) == 0 && attempt == 0) continue;
             *reason = "Fichier corrompu (SHA-256)";
             return false;
         }
@@ -1013,7 +1029,9 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
                 return false;
             }
             if (!digestMatches(digest, expectedSha)) {
-                std::remove(tempPath);
+                // Apres une reprise, le debut du fichier peut venir d'une ancienne version :
+                // on retente une fois avec un telechargement complet.
+                if (std::remove(tempPath) == 0 && resumeOffset > 0 && attempt == 0) continue;
                 *reason = "Fichier corrompu (SHA-256)";
                 return false;
             }
@@ -1038,8 +1056,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             *reason = "Fichier introuvable sur le serveur";
             return false;
         }
-        if (request == CURLE_PEER_FAILED_VERIFICATION || request == CURLE_SSL_CACERT_BADFILE ||
-            request == CURLE_SSL_CONNECT_ERROR) {
+        if (request == CURLE_PEER_FAILED_VERIFICATION || request == CURLE_SSL_CACERT_BADFILE) {
             *reason = "Erreur de certificat HTTPS";
             return false;
         }
@@ -1053,7 +1070,7 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
         const bool retryable = request == CURLE_OPERATION_TIMEDOUT || request == CURLE_COULDNT_CONNECT ||
                                request == CURLE_COULDNT_RESOLVE_HOST || request == CURLE_RECV_ERROR ||
                                request == CURLE_SEND_ERROR || request == CURLE_PARTIAL_FILE ||
-                               request == CURLE_GOT_NOTHING;
+                               request == CURLE_GOT_NOTHING || request == CURLE_SSL_CONNECT_ERROR;
         *reason = request == CURLE_OPERATION_TIMEDOUT ? "Connexion trop lente" : "Connexion impossible";
         if (!retryable) return false;
     }
@@ -1501,7 +1518,7 @@ bool startScreenshotCache(const char* sourcePath, const char* localPath) {
     s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
     if (priority < 0x3F) ++priority;
-    gScreenshotThread = threadCreate(screenshotWorker, nullptr, 0x10000, priority, -2, false);
+    gScreenshotThread = threadCreate(screenshotWorker, nullptr, 0x20000, priority, -2, false);
     if (!gScreenshotThread) {
         LightLock_Lock(&gStateLock);
         gScreenshotState = ScreenshotCacheState::Idle;
@@ -1527,6 +1544,14 @@ bool takeScreenshotCacheResult(ScreenshotCacheResult* output) {
         gScreenshotThread = nullptr;
     }
     return available;
+}
+
+// Demande l'arret sans attendre le thread. Renvoie true s'il faut encore attendre
+// son resultat (recupere plus tard par takeScreenshotCacheResult).
+bool cancelScreenshotCacheAsync() {
+    if (!gScreenshotThread) return false;
+    gScreenshotCancel.store(true);
+    return true;
 }
 
 void stopScreenshotCache() {

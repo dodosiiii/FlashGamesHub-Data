@@ -136,11 +136,13 @@ To scan a directory of source movies in one pass, use
 per SWF and an `index.json` summary in `controls-reports/`; duplicate-numbered
 files such as `3 (1).swf` are named `3-1.json`.
 On 3DS, the lower screen shows the active mapping and touch buttons for
-unmapped controls; tap its header to edit mappings. Press L+R+SELECT for the
-debug panel, or L+R+START to pause and adjust volume, zoom, cursor mode, and
-controls. Runtime-observed key codes are learned in `learned_keys.json` under
-`sdmc:/3ds/flash3ds/<game>/`, and any manual mapping is saved in that same
-directory's `game.ini`, which overrides the read-only ROMFS configuration.
+unmapped controls; tap its header to edit mappings. Touch input continues to
+move and click the pointer in touch, stick, and D-pad modes. Press L+R+SELECT
+for the debug panel, or L+R+START to pause and adjust volume, zoom, cursor
+mode, and controls. Runtime-observed key codes are learned in
+`learned_keys.json` under `sdmc:/3ds/flash3ds/<game>/`; manual mappings are
+saved in that same directory's `game.ini`, which overrides the read-only ROMFS
+configuration.
 ZL/ZR and C-stick mappings use physical inputs only on New 3DS; other models
 expose those keys as touch buttons.
 When the game is on the upper screen, tap ZOOM at the right of the lower-screen

@@ -245,6 +245,11 @@ struct F3DButtonDef {
     std::vector<F3DClipContext::EventScript> actions;
 };
 
+struct F3DPlacementExtras {
+    std::string name;
+    std::vector<F3DClipContext::EventScript> clip_actions;
+};
+
 struct F3DPlacementDef {
     uint16_t depth;
     uint16_t clip_depth;
@@ -252,8 +257,19 @@ struct F3DPlacementDef {
     uint8_t kind;
     F3DMatrix2D matrix;
     F3DColorTransform cxform;
-    std::string name;
-    std::vector<F3DClipContext::EventScript> clip_actions;
+    std::shared_ptr<F3DPlacementExtras> extras;
+
+    const std::string &name() const
+    {
+        static const std::string empty;
+        return extras ? extras->name : empty;
+    }
+
+    const std::vector<F3DClipContext::EventScript> &clip_actions() const
+    {
+        static const std::vector<F3DClipContext::EventScript> empty;
+        return extras ? extras->clip_actions : empty;
+    }
 };
 
 struct F3DSpriteFrameDef {

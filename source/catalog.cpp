@@ -622,7 +622,7 @@ private:
                 else if (std::strcmp(status, "development") == 0) game.status = GameStatus::Development;
                 else if (std::strcmp(status, "discontinued") == 0) game.status = GameStatus::Discontinued;
                 else if (std::strcmp(status, "finished") == 0) game.status = GameStatus::Finished;
-                else return false;
+                else game.status = GameStatus::Unavailable;  // statut futur : le reste du catalogue reste lisible
                 sawStatus = true;
             } else if (!skipValue(0)) return false;
 
@@ -745,7 +745,7 @@ private:
         if (mPosition >= mLength) return false;
         if (mInput[mPosition] == '"') {
             char ignored[512]{};
-            return parseString(ignored, sizeof(ignored));
+            return parseString(ignored, sizeof(ignored), true);  // champ inconnu : longueur libre
         }
         if (mInput[mPosition] == '{' || mInput[mPosition] == '[') {
             const char closing = mInput[mPosition++] == '{' ? '}' : ']';

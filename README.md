@@ -66,11 +66,11 @@ certificats sont déjà inclus dans le fichier.
 Le script copie le catalogue et le manifeste depuis le depot `data/` et prepare
 les certificats racinaires de Windows pour verifier les connexions HTTPS. La
 page Mises à jour compare la version du Hub avec le manifeste publié. La
-version est définie par `HUB_VERSION` dans le Makefile (0.4.4 par défaut) et
+version est définie par `HUB_VERSION` dans le Makefile (0.5.0 par défaut) et
 peut être remplacée à la compilation, par exemple
-`.\build.ps1 HUB_VERSION=0.4.4`. Le manifeste publié annonce encore la version
-0.4.4, exige au minimum la version 0.4.4 et pointe vers le CIA de la release
-`V0.4.4`; le workflow signe les manifestes après leur mise à jour.
+`.\build.ps1 HUB_VERSION=0.5.0`. Le manifeste publié annonce la version
+0.5.0, exige au minimum la version 0.5.0 et pointe vers le CIA de la release
+`V0.5.0`; le workflow signe les manifestes après leur mise à jour.
 Le catalogue
 peut fournir `added_at` (horodatage Unix) et `release_notes` pour chaque jeu;
 ces propriétés restent facultatives pour les catalogues existants.
