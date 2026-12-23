@@ -255,6 +255,7 @@ struct F3DPlacementDef {
     uint16_t clip_depth;
     uint16_t character_id;
     uint8_t kind;
+    uint8_t blend_mode = 0;
     F3DMatrix2D matrix;
     F3DColorTransform cxform;
     std::shared_ptr<F3DPlacementExtras> extras;
@@ -342,8 +343,26 @@ void f3d_platform_set_hand_cursor(bool enabled);
 void f3d_platform_set_mouse_visible(bool visible);
 void f3d_platform_begin_frame(uint32_t background_color);
 bool f3d_platform_begin_zoom_pass(uint32_t background_color);
+enum F3DBlendMode : uint8_t {
+    F3D_BLEND_NORMAL = 0,
+    F3D_BLEND_LAYER = 1,
+    F3D_BLEND_MULTIPLY = 2,
+    F3D_BLEND_SCREEN = 3,
+    F3D_BLEND_LIGHTEN = 4,
+    F3D_BLEND_DARKEN = 5,
+    F3D_BLEND_DIFFERENCE = 6,
+    F3D_BLEND_ADD = 7,
+    F3D_BLEND_SUBTRACT = 8,
+    F3D_BLEND_INVERT = 9,
+    F3D_BLEND_ALPHA = 10,
+    F3D_BLEND_ERASE = 11,
+    F3D_BLEND_OVERLAY = 12,
+    F3D_BLEND_HARDLIGHT = 13,
+};
+
 void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
                                 int32_t width, int32_t height);
+void f3d_platform_set_blend_mode(uint8_t mode);
 // loops : 1 = une lecture, 2..65534 = répétitions, 65535 = en boucle infinie.
 // flags : F3D_SOUND_EVENT_NO_MULTIPLE accepté ; volume : 0..100.
 // Retourne 0 si le son joue ; un échec (fichier absent, plus de voix libre) n'est pas fatal.

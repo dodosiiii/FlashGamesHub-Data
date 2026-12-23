@@ -812,12 +812,12 @@ class SWFConverterTests(unittest.TestCase):
         encoded = encode_timeline(movie)
         self.assertEqual(struct.unpack_from("<H", encoded, 4)[0], FORMAT_VERSION)
         mask = next(placement for placement in root_placements if placement[0] == 1)
-        depth, character_id, kind, matrix, (cx_mul, cx_add), name, _actions, clip_depth = mask
+        depth, character_id, kind, matrix, (cx_mul, cx_add), name, _actions, clip_depth, blend_mode = mask
         name_bytes = name.encode("utf-8")[:4096]
         placement_bytes = struct.pack(
             "<HHB6f8hH", depth, character_id, kind, *matrix,
             *cx_mul, *cx_add, len(name_bytes),
-        ) + name_bytes + struct.pack("<H", clip_depth)
+        ) + name_bytes + struct.pack("<HB", clip_depth, blend_mode)
         self.assertIn(placement_bytes, encoded)
 
     def test_applies_rasterized_clipdepth_silhouette_to_flattened_item(self):
@@ -2004,7 +2004,7 @@ class SWFConverterTests(unittest.TestCase):
                             (
                                 1, 5, 3, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
                                 ((256, 256, 256, 256), (0, 0, 0, 0)),
-                                "", [], 0,
+                                "", [], 0, 0,
                             ),
                         ],
                     }],
@@ -2017,7 +2017,7 @@ class SWFConverterTests(unittest.TestCase):
         for depth, character_id in ((2, 42), (3, 43)):
             root_frame["placements"].append((
                 depth, character_id, 3, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-                identity_transform, "", [], 0,
+                identity_transform, "", [], 0, 0,
             ))
 
         with tempfile.TemporaryDirectory() as temp:

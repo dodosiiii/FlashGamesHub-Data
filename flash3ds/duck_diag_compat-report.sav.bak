@@ -1,0 +1,6 @@
+397	membre écrit sur undefined/null : .text
+75	membre lu sur undefined/null : ._currentframe
+75	membre lu sur undefined/null : ._x
+6	membre lu sur undefined/null : ._name
+6	membre lu sur undefined/null : ._parent
+1	loadMovie: invalid target or non-local F3DT path

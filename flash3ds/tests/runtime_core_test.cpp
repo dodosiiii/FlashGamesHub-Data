@@ -571,6 +571,11 @@ void f3d_platform_draw_text(const F3DTextDraw *text)
     }
 }
 
+void f3d_platform_set_blend_mode(uint8_t mode)
+{
+    (void)mode;
+}
+
 void f3d_platform_end_frame(void)
 {
 }
@@ -583,7 +588,7 @@ int run_headless_game_playback(const char *games_root)
         uint8_t action_key;
     };
     const GameProfile profiles[] = {
-        {"age-of-war", F3D_CURSOR_DPAD, 32},
+        {"age-of-war", F3D_CURSOR_TOUCH, 32},
         {"corpus-game1", F3D_CURSOR_TOUCH, 13},
         {"corpus-game10", F3D_CURSOR_TOUCH, 13},
         {"engine-smoke", F3D_CURSOR_TOUCH, 13},
@@ -1991,9 +1996,14 @@ int main(int argc, char **argv)
             std::filesystem::temp_directory_path() /
             ("flash3ds-dynamic-movie-" + unique);
         const std::filesystem::path movie_dir = romfs_root / "movies" / "clip";
-        const std::filesystem::path source_timeline =
+        std::filesystem::path source_timeline =
             std::filesystem::current_path() / ".." / ".." / ".." / "games" /
             "test-rectangle" / "romfs" / "timeline.bin";
+        if (!std::filesystem::exists(source_timeline, fs_error)) {
+            source_timeline =
+                std::filesystem::current_path() / ".." / ".." / ".." / "dist" /
+                "test-rectangle" / "pc" / "romfs" / "timeline.bin";
+        }
         std::filesystem::create_directories(movie_dir, fs_error);
         if (fs_error) return 52;
         std::filesystem::copy_file(
@@ -2453,6 +2463,205 @@ int main(int argc, char **argv)
             fprintf(stderr, "MovieClip APIs test failed: bg=%08X err=%s\n",
                     g_last_background, f3d_last_error());
             return 38;
+        }
+    }
+
+    // Test AS1/AS2 completeness: typeof(null), Date setters/UTC, flash.* packages,
+    // ContextMenuItem/Transform constructors, AS1 global functions, and constructor return values.
+    {
+        BcAsm a;
+        // typeof(null) == "null"
+        a.b.push_back(0x96); a.b.push_back(1); a.b.push_back(0); a.b.push_back(2); // null
+        a.op(0x44);
+        a.assert_eq_str("null");
+
+        // chr(65) == "A", ord("A") == 65, length("hello") == 5, substring("HelloWorld", 6, 5) == "World"
+        a.push_i32(65); a.push_i32(1); a.push_str("chr"); a.op(0x3D); a.assert_eq_str("A");
+        a.push_str("A"); a.push_i32(1); a.push_str("ord"); a.op(0x3D); a.assert_eq_i32(65);
+        a.push_str("hello"); a.push_i32(1); a.push_str("length"); a.op(0x3D); a.assert_eq_i32(5);
+        a.push_i32(5); a.push_i32(6); a.push_str("HelloWorld"); a.push_i32(3); a.push_str("substring"); a.op(0x3D); a.assert_eq_str("World");
+
+        // targetPath(_root) == "_level0"
+        a.get_var("_root"); a.push_i32(1); a.push_str("targetPath"); a.op(0x3D); a.assert_eq_str("_level0");
+
+        // Date.UTC(2020, 0, 1, 0, 0, 0, 0) == 1577836800000
+        a.push_i32(0); a.push_i32(0); a.push_i32(0); a.push_i32(0); a.push_i32(1); a.push_i32(0); a.push_i32(2020);
+        a.push_i32(7); a.get_var("Date"); a.push_str("UTC"); a.op(0x52);
+        a.push_str("d"); a.push_i32(0); a.push_i32(1); a.push_str("Date"); a.op(0x40); a.op(0x1D);
+        // d.setTime(0); d.setUTCFullYear(2020, 0, 1); d.setUTCHours(12, 30, 45, 500);
+        a.push_i32(0); a.push_i32(1); a.get_var("d"); a.push_str("setTime"); a.op(0x52); a.op(0x17);
+        a.push_i32(1); a.push_i32(0); a.push_i32(2020); a.push_i32(3); a.get_var("d"); a.push_str("setUTCFullYear"); a.op(0x52); a.op(0x17);
+        a.push_i32(500); a.push_i32(45); a.push_i32(30); a.push_i32(12); a.push_i32(4); a.get_var("d"); a.push_str("setUTCHours"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCFullYear"); a.op(0x52); a.assert_eq_i32(2020);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCMonth"); a.op(0x52); a.assert_eq_i32(0);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCDate"); a.op(0x52); a.assert_eq_i32(1);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCHours"); a.op(0x52); a.assert_eq_i32(12);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCMinutes"); a.op(0x52); a.assert_eq_i32(30);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCSeconds"); a.op(0x52); a.assert_eq_i32(45);
+        a.push_i32(0); a.get_var("d"); a.push_str("getUTCMilliseconds"); a.op(0x52); a.assert_eq_i32(500);
+        // d.getYear() == 120; d.toUTCString() returns non-empty string
+        a.push_i32(0); a.get_var("d"); a.push_str("getYear"); a.op(0x52); a.assert_eq_i32(120);
+        a.push_i32(0); a.get_var("d"); a.push_str("toUTCString"); a.op(0x52); a.op(0x44); a.assert_eq_str("string");
+        // Verify Date.UTC result matches d.setUTCHours(0,0,0,0)
+        a.push_i32(0); a.push_i32(0); a.push_i32(0); a.push_i32(0); a.push_i32(4); a.get_var("d"); a.push_str("setUTCHours"); a.op(0x52);
+        a.op(0x49); a.assert_eq_i32(1);
+
+        // flash.filters.BlurFilter, flash.external.ExternalInterface, flash.geom.Transform exist
+        a.get_var("flash"); a.push_str("filters"); a.op(0x4E); a.push_str("BlurFilter"); a.op(0x4E); a.op(0x44); a.assert_eq_str("object");
+        a.get_var("flash"); a.push_str("external"); a.op(0x4E); a.push_str("ExternalInterface"); a.op(0x4E); a.push_str("available"); a.op(0x4E); a.assert_eq_i32(0);
+        a.get_var("flash"); a.push_str("geom"); a.op(0x4E); a.push_str("Transform"); a.op(0x4E); a.op(0x44); a.assert_eq_str("object");
+
+        // ContextMenuItem constructor & copy()
+        a.push_str("cmi"); a.push_i32(1); a.push_str("Play"); a.push_i32(2); a.push_str("ContextMenuItem"); a.op(0x40); a.op(0x1D);
+        a.get_var("cmi"); a.push_str("caption"); a.op(0x4E); a.assert_eq_str("Play");
+        a.push_i32(0); a.get_var("cmi"); a.push_str("copy"); a.op(0x52); a.push_str("caption"); a.op(0x4E); a.assert_eq_str("Play");
+
+        // Transform constructor with MovieClip
+        a.push_str("tr"); a.get_var("_root"); a.push_i32(1); a.push_str("Transform"); a.op(0x40); a.op(0x1D);
+        a.get_var("tr"); a.push_str("matrix"); a.op(0x4E); a.op(0x44); a.assert_eq_str("object");
+
+        // print/printAsBitmap/showRedrawRegions no-ops
+        a.push_i32(0); a.push_str("showRedrawRegions"); a.op(0x3D); a.op(0x17);
+        a.push_i32(0); a.push_str("print"); a.op(0x3D); a.op(0x17);
+
+        // User constructor returning explicit object
+        {
+            std::vector<uint8_t> body;
+            // return {tag: 42};
+            auto push_s = [&](const char *s) {
+                size_t len = strlen(s) + 1;
+                body.push_back(0x96);
+                body.push_back((uint8_t)(len + 1));
+                body.push_back(0);
+                body.push_back(0);
+                body.insert(body.end(), s, s + len);
+            };
+            auto push_i = [&](int32_t v) {
+                body.push_back(0x96);
+                body.push_back(5);
+                body.push_back(0);
+                body.push_back(7);
+                for (int i = 0; i < 4; ++i) body.push_back((uint8_t)((v >> (8 * i)) & 0xFF));
+            };
+            push_s("tag");
+            push_i(42);
+            push_i(1);
+            body.push_back(0x43); // InitObject
+            body.push_back(0x3E); // Return
+            const char *fn = "ReturningCtor";
+            size_t fn_len = strlen(fn) + 1;
+            uint16_t hdr_len = (uint16_t)(fn_len + 2 + 2);
+            a.b.push_back(0x9B);
+            a.b.push_back((uint8_t)(hdr_len & 0xFF));
+            a.b.push_back((uint8_t)(hdr_len >> 8));
+            a.b.insert(a.b.end(), fn, fn + fn_len);
+            a.b.push_back(0); a.b.push_back(0); // 0 params
+            a.b.push_back((uint8_t)(body.size() & 0xFF));
+            a.b.push_back((uint8_t)(body.size() >> 8));
+            a.b.insert(a.b.end(), body.begin(), body.end());
+        }
+        a.push_i32(0); a.push_str("ReturningCtor"); a.op(0x40);
+        a.push_str("tag"); a.op(0x4E); a.assert_eq_i32(42);
+
+        // Regression: matrix decomposition via clip.transform.matrix for 180-deg rotation
+        // must keep positive scale (det > 0) and avoid double-flipping.
+        a.push_i32(50); a.push_str("rot180"); a.push_i32(2); a.get_var("_root"); a.push_str("createEmptyMovieClip"); a.op(0x52); a.op(0x17);
+        a.get_var("rot180"); a.push_str("_rotation"); a.push_i32(180); a.op(0x4F);
+        a.push_i32(0); a.push_i32(1); a.get_var("rot180"); a.push_str("beginFill"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.push_i32(0); a.push_i32(2); a.get_var("rot180"); a.push_str("moveTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.push_i32(40); a.push_i32(2); a.get_var("rot180"); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(40); a.push_i32(40); a.push_i32(2); a.get_var("rot180"); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(40); a.push_i32(0); a.push_i32(2); a.get_var("rot180"); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.get_var("rot180"); a.push_str("endFill"); a.op(0x52); a.op(0x17);
+        a.get_var("rot180"); a.push_str("_xscale"); a.op(0x4E); a.push_i32(1); a.get_var("Math"); a.push_str("round"); a.op(0x52); a.assert_eq_i32(100);
+        a.get_var("rot180"); a.push_str("_yscale"); a.op(0x4E); a.push_i32(1); a.get_var("Math"); a.push_str("round"); a.op(0x52); a.assert_eq_i32(100);
+
+        // Regression: hitTest(x, y, true) respects setMask() and parent _visible=false
+        a.push_i32(51); a.push_str("host"); a.push_i32(2); a.get_var("_root"); a.push_str("createEmptyMovieClip"); a.op(0x52); a.op(0x17);
+        a.push_i32(1); a.push_str("target"); a.push_i32(2); a.get_var("host"); a.push_str("createEmptyMovieClip"); a.op(0x52); a.op(0x17);
+        a.push_i32(2); a.push_str("maskClip"); a.push_i32(2); a.get_var("host"); a.push_str("createEmptyMovieClip"); a.op(0x52); a.op(0x17);
+        // target covers (0,0)-(100,100)
+        a.push_i32(0xFF0000); a.push_i32(1); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("beginFill"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.push_i32(0); a.push_i32(2); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("moveTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.push_i32(100); a.push_i32(2); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(100); a.push_i32(100); a.push_i32(2); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(100); a.push_i32(0); a.push_i32(2); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("endFill"); a.op(0x52); a.op(0x17);
+        // mask covers (0,0)-(50,50)
+        a.push_i32(0x00FF00); a.push_i32(1); a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_str("beginFill"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.push_i32(0); a.push_i32(2); a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_str("moveTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.push_i32(50); a.push_i32(2); a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(50); a.push_i32(50); a.push_i32(2); a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(50); a.push_i32(0); a.push_i32(2); a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_str("lineTo"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_str("endFill"); a.op(0x52); a.op(0x17);
+        // host.target.setMask(host.maskClip)
+        a.get_var("host"); a.push_str("maskClip"); a.op(0x4E); a.push_i32(1); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("setMask"); a.op(0x52); a.op(0x17);
+        // Point (25, 25) is inside mask -> hitTest true; (75, 75) is outside mask -> hitTest false
+        a.push_i32(1); a.push_i32(25); a.push_i32(25); a.push_i32(3); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("hitTest"); a.op(0x52); a.assert_eq_i32(1);
+        a.push_i32(1); a.push_i32(75); a.push_i32(75); a.push_i32(3); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("hitTest"); a.op(0x52); a.assert_eq_i32(0);
+        // With host._visible = false, even (25, 25) is rejected when calling shape hitTest
+        a.get_var("host"); a.push_str("_visible"); a.push_bool(false); a.op(0x4F);
+        a.push_i32(1); a.push_i32(25); a.push_i32(25); a.push_i32(3); a.get_var("host"); a.push_str("target"); a.op(0x4E); a.push_str("hitTest"); a.op(0x52); a.assert_eq_i32(0);
+
+        a.pass_and_stop();
+
+        FILE *file = fopen("test-timeline-v4-as2-complete.bin", "wb");
+        if (!file) return 39;
+        const uint8_t magic[] = {'F', '3', 'D', 'T'};
+        const uint8_t exec = 1;
+        bool ok = fwrite(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                  write_u16(file, 4) && write_u16(file, 640) && write_u16(file, 480) &&
+                  write_u16(file, 30) && write_u16(file, 1) && write_u32(file, 1) &&
+                  write_u32(file, 0x444444FF) && write_u16(file, 0) && write_u16(file, 1) &&
+                  fwrite(&exec, 1, 1, file) == 1 && write_u32(file, (uint32_t)a.b.size()) &&
+                  fwrite(a.b.data(), 1, a.b.size(), file) == a.b.size() && write_u16(file, 0);
+        if (fclose(file) != 0) ok = false;
+        if (!ok || f3d_init(&config) != 0 ||
+            f3d_load_movie("test-timeline-v4-as2-complete.bin") != 0) return 40;
+        f3d_set_hooks(&hooks);
+        if (f3d_run() != 0 || g_last_background != 0x444444FF) {
+            fprintf(stderr, "AS2 completeness test failed: bg=%08X err=%s\n",
+                    g_last_background, f3d_last_error());
+            return 41;
+        }
+    }
+
+    // Regression: ActionGotoFrame (0x81) must stop playback (playing=false)
+    // per the SWF specification, preventing multi-frame sprites from looping/strobing.
+    {
+        FILE *file = fopen("test-timeline-v4-goto-stop.bin", "wb");
+        if (!file) return 42;
+        const uint8_t magic[] = {'F', '3', 'D', 'T'};
+        const uint8_t exec = 1;
+        // Frame 0: GotoFrame(1) (0x81 02 00 01 00 00)
+        const uint8_t f0[] = {0x81, 0x02, 0x00, 0x01, 0x00, 0x00};
+        // Frame 1: no script (if GotoFrame didn't stop, frame would advance to frame 2)
+        // Frame 2: Stop + bg stays bad (fail sentinel)
+        const uint8_t f2[] = {0x07, 0x00};
+        bool ok = fwrite(magic, 1, sizeof(magic), file) == sizeof(magic) &&
+                  write_u16(file, 4) && write_u16(file, 640) && write_u16(file, 480) &&
+                  write_u16(file, 30) && write_u16(file, 3) && write_u32(file, 3) &&
+                  // frame 0
+                  write_u32(file, 0x111111FF) &&
+                  write_u16(file, 0) && write_u16(file, 1) &&
+                  fwrite(&exec, 1, 1, file) == 1 && write_u32(file, sizeof(f0)) &&
+                  fwrite(f0, 1, sizeof(f0), file) == sizeof(f0) && write_u16(file, 0) &&
+                  // frame 1 (expected resting frame)
+                  write_u32(file, 0x22AA44FF) &&
+                  write_u16(file, 0) && write_u16(file, 0) && write_u16(file, 0) &&
+                  // frame 2 (must NOT be reached)
+                  write_u32(file, 0xFF0000FF) &&
+                  write_u16(file, 0) && write_u16(file, 1) &&
+                  fwrite(&exec, 1, 1, file) == 1 && write_u32(file, sizeof(f2)) &&
+                  fwrite(f2, 1, sizeof(f2), file) == sizeof(f2) && write_u16(file, 0);
+        if (fclose(file) != 0) ok = false;
+        if (!ok || f3d_init(&config) != 0 ||
+            f3d_load_movie("test-timeline-v4-goto-stop.bin") != 0) return 43;
+        f3d_set_hooks(&hooks);
+        if (f3d_run() != 0 || g_last_background != 0x22AA44FF) {
+            fprintf(stderr, "ActionGotoFrame stop test failed: bg=%08X err=%s\n",
+                    g_last_background, f3d_last_error());
+            return 44;
         }
     }
 

@@ -1142,6 +1142,11 @@ void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
     g_clip_x = x; g_clip_y = y; g_clip_w = width; g_clip_h = height;
 }
 
+void f3d_platform_set_blend_mode(uint8_t mode)
+{
+    (void)mode;
+}
+
 int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
                             uint8_t volume, uint32_t instance_id,
                             const char *asset_directory, uint16_t asset_file_id)
