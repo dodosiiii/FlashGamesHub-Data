@@ -30,7 +30,7 @@ else:
 
 
 MAGIC = b"F3DT"
-FORMAT_VERSION = 18
+FORMAT_VERSION = 19
 MAX_OBJECTS_PER_FRAME = 4096
 MAX_ACTION_SCRIPTS_PER_FRAME = 4096
 MAX_ACTION_SCRIPT_BYTES = 16 * 1024 * 1024
@@ -4239,7 +4239,7 @@ def _resolve_import_assets(
                     placements.append((
                         depth, graphic_id, 3,
                         (1.0, 0.0, 0.0, 1.0, float(x), float(y)),
-                        IDENTITY_COLOR_TRANSFORM, "", [], 0,
+                        IDENTITY_COLOR_TRANSFORM, "", [], 0, 0,
                     ))
                 local_frames.append({
                     "rectangles": local_rectangles,
@@ -4297,7 +4297,7 @@ def parse_avm1_action_block(
     skipped = False
     terminated = False
     action_offsets = set()
-    branch_targets = []
+    cfg_edges: dict[int, tuple[int | None, int | None]] = {}
     while offset < len(payload):
         action_offset = offset
         opcode = payload[offset]
@@ -4308,7 +4308,9 @@ def parse_avm1_action_block(
                 # Recover concatenated SWF action segments separated by an
                 # intermediate ActionEnd; the runtime treats that marker as
                 # a no-op when executable records follow it.
+                cfg_edges[action_offset] = (None, offset)
                 continue
+            cfg_edges[action_offset] = (None, None)
             terminated = True
             break
         if opcode >= 0x80:
@@ -4334,10 +4336,9 @@ def parse_avm1_action_block(
                     if opcode == 0x81
                     else 0
                 )
+                branch_target = None
                 if opcode in (0x99, 0x9D):
-                    branch_targets.append(
-                        (offset, struct.unpack("<h", action_data)[0])
-                    )
+                    branch_target = offset + struct.unpack("<h", action_data)[0]
             elif opcode in (0x8B, 0x8C):
                 if not action_data.endswith(b"\0") or action_data.count(b"\0") != 1:
                     raise SWFError("taille invalide pour une action AVM1 à chaîne")
@@ -4473,6 +4474,14 @@ def parse_avm1_action_block(
                 operand = 0
             actions.append((opcode, operand))
             action_offsets.add(action_offset)
+            if opcode == 0x99:
+                cfg_edges[action_offset] = (branch_target, None)
+            elif opcode == 0x9D:
+                cfg_edges[action_offset] = (branch_target, offset)
+            elif opcode in (0x3E, 0x2A):
+                cfg_edges[action_offset] = (None, None)
+            else:
+                cfg_edges[action_offset] = (None, offset)
         else:
             unsupported_opcodes[
                 AVM1_ACTION_NAMES.get(opcode, f"0x{opcode:02X}")
@@ -4484,13 +4493,37 @@ def parse_avm1_action_block(
     if terminated and any(payload[offset:]):
         unsupported_opcodes["TrailingDataAfterActionEnd"] += 1
         skipped = True
-    if any(
-        base + relative not in action_offsets and
-        not (not require_action_end and base + relative == len(payload))
-        for base, relative in branch_targets
-    ):
+    # Only skip blocks when an unconditional path from entry hits an invalid branch;
+    # obfuscated SWFs place dead-code jumps behind conditional If (0x9D) guards,
+    # and the runtime safely stops if a taken branch ever lands on an invalid offset.
+    def _has_invalid_branch(follow_if: bool) -> bool:
+        reachable_offsets = set()
+        pending_offsets = [0] if 0 in cfg_edges else []
+        while pending_offsets:
+            cur = pending_offsets.pop()
+            if cur in reachable_offsets or cur not in cfg_edges:
+                continue
+            reachable_offsets.add(cur)
+            target_offset, next_offset = cfg_edges[cur]
+            is_if = target_offset is not None and next_offset is not None
+            if is_if and not follow_if:
+                continue
+            if target_offset is not None:
+                if (
+                    target_offset not in action_offsets
+                    and not (not require_action_end and target_offset == len(payload))
+                ):
+                    return True
+                pending_offsets.append(target_offset)
+            if next_offset is not None and next_offset in cfg_edges:
+                pending_offsets.append(next_offset)
+        return False
+
+    if _has_invalid_branch(follow_if=False):
         unsupported_opcodes["InvalidBranchTarget"] += 1
         skipped = True
+    elif _has_invalid_branch(follow_if=True):
+        unsupported_opcodes["InvalidBranchTarget"] += 1
     return actions, skipped
 
 
@@ -6230,7 +6263,7 @@ def parse_swf(
                 if asset:
                     with Image.open(io.BytesIO(asset["data"])) as source:
                         layer = source.convert("RGBA").resize((item_w, item_h), Image.Resampling.BILINEAR)
-                    rgba = color.to_bytes(4, "big")
+                    rgba = tuple(color.to_bytes(4, "big"))
                     modulation = Image.new("RGBA", layer.size, rgba)
                     layer = ImageChops.multiply(layer, modulation)
                 else:
@@ -6353,7 +6386,7 @@ def parse_swf(
                 if asset:
                     with Image.open(io.BytesIO(asset["data"])) as source:
                         layer = source.convert("RGBA").resize((item_w, item_h), Image.Resampling.BILINEAR)
-                    modulation = Image.new("RGBA", layer.size, color.to_bytes(4, "big"))
+                    modulation = Image.new("RGBA", layer.size, tuple(color.to_bytes(4, "big")))
                     layer = ImageChops.multiply(layer, modulation)
                 else:
                     layer = Image.new("RGBA", (item_w, item_h), tuple(color.to_bytes(4, "big")))
@@ -6668,6 +6701,10 @@ def parse_swf(
                             unsupported["Scale9GridUnsupportedTransform"] += 1
                     else:
                         unsupported["Scale9GridComplexGroup"] += 1
+            elif character_id in edit_text_fields:
+                # Dynamic/empty DefineEditText fields have no static bitmap in
+                # the flattened preview, but are still defined characters.
+                pass
             else:
                 unsupported["UndefinedCharacter"] += 1
             placement_filters = placement.get("filters", [])
@@ -6848,11 +6885,13 @@ def parse_swf(
                 ch_id = _morph_graphic_id(ch_id, pl.get("morph_ratio", 0))
                 fm = pl.get("full_matrix", full_identity)
                 cx = pl.get("color_transform", IDENTITY_COLOR_TRANSFORM)
+                raw_bm = int(pl.get("blend_mode", 0) or 0)
+                f3d_bm = (raw_bm - 1) if 2 <= raw_bm <= 14 else 0
                 pls.append((
                     depth, ch_id, kind,
                     (fm[0], fm[1], fm[2], fm[3], fm[4] / 20.0, fm[5] / 20.0),
                     cx, pl.get("name", ""), pl.get("clip_actions", []),
-                    pl.get("clip_depth") or 0,
+                    pl.get("clip_depth") or 0, f3d_bm,
                 ))
             v14_frames.append({
                 "sounds": fr.get("sounds", []),
@@ -6874,7 +6913,7 @@ def parse_swf(
         source_timeline = root_timeline if sprite_def["character_id"] == 0 else sprite_timelines[sprite_def["character_id"]]
         for frame_index, sprite_frame in enumerate(sprite_def["frames"]):
             for placement in sprite_frame["placements"]:
-                depth, character_id, kind, matrix, cx, name, clip_actions, clip_depth = placement
+                depth, character_id, kind, matrix, cx, name, clip_actions, clip_depth, blend_mode_val = placement
                 original_placement = source_timeline[frame_index].get("placements", {}).get(depth, {})
                 filters = original_placement.get("filters", [])
                 # Sprite-level and button-level filters need group compositing;
@@ -6929,7 +6968,7 @@ def parse_swf(
                     v14_filter_cache[cache_key] = filtered_character_id
                 if filtered_character_id != character_id:
                     sprite_frame["placements"][sprite_frame["placements"].index(placement)] = (
-                        depth, filtered_character_id, kind, matrix, cx, name, clip_actions, clip_depth
+                        depth, filtered_character_id, kind, matrix, cx, name, clip_actions, clip_depth, blend_mode_val
                     )
                     approximations["InteractivePlacementFiltersBaked"] += len(supported)
 
@@ -7557,7 +7596,7 @@ def encode_timeline(movie: dict) -> bytes:
                 output.extend(struct.pack("<BI", int(exe), len(bc)))
                 output.extend(bc)
             output.extend(struct.pack("<H", len(spls)))
-            for depth, ch_id, kind, fm, (cx_m, cx_a), nm, cas, clip_depth in spls:
+            for depth, ch_id, kind, fm, (cx_m, cx_a), nm, cas, clip_depth, blend_mode_val in spls:
                 nmb = nm.encode("utf-8")[:4096]
                 output.extend(struct.pack(
                     "<HHB6f8hH",
@@ -7567,7 +7606,7 @@ def encode_timeline(movie: dict) -> bytes:
                     len(nmb),
                 ))
                 output.extend(nmb)
-                output.extend(struct.pack("<H", clip_depth))
+                output.extend(struct.pack("<HB", clip_depth, blend_mode_val))
                 output.extend(struct.pack("<H", len(cas)))
                 for ev_flags, kc, bc, exe in cas:
                     output.extend(struct.pack("<BIBI", int(exe), ev_flags, kc, len(bc)))

@@ -236,7 +236,89 @@ function Test-FullyTransparentPng([string]$Path) {
         $bitmap.Dispose()
     }
 }
+$atlasCandidates = [System.Collections.Generic.List[object]]::new()
+$individualImages = [System.Collections.Generic.List[object]]::new()
 foreach ($image in $images) {
+    $relativeImagePath = $image.FullName.Substring($romfsRoot.Length).Replace('\', '/')
+    $useRgba8 = $highQualityTexturePaths.Contains($relativeImagePath)
+    $isNumericPng = $image.Extension -ieq '.png' -and
+        $relativeImagePath -match '^images/(\d+)\.png$' -and
+        -not $useRgba8
+    if ($isNumericPng) {
+        $assetId = [int]$Matches[1]
+        $bmp = [System.Drawing.Bitmap]::FromFile($image.FullName)
+        try {
+            $w = $bmp.Width
+            $h = $bmp.Height
+        } finally {
+            $bmp.Dispose()
+        }
+        $fullyTransparent = Test-FullyTransparentPng $image.FullName
+        if (-not $fullyTransparent -and $w -le 256 -and $h -le 256) {
+            $atlasCandidates.Add([pscustomobject]@{
+                Image = $image
+                AssetId = $assetId
+                Area = ($w + 2) * ($h + 2)
+            })
+            continue
+        }
+    }
+    $individualImages.Add($image)
+}
+
+$atlasIndexPath = Join-Path $romfs 'images\atlas_index.tsv'
+$atlasIndexLines = [System.Collections.Generic.List[string]]::new()
+$atlasId = 0
+$atlasBatches = [System.Collections.Generic.List[object]]::new()
+$currentBatch = [System.Collections.Generic.List[object]]::new()
+$currentArea = 0
+$maxAtlasArea = 720000
+foreach ($cand in ($atlasCandidates | Sort-Object Area -Descending)) {
+    if ($currentBatch.Count -gt 0 -and ($currentArea + $cand.Area -gt $maxAtlasArea -or $currentBatch.Count -ge 128)) {
+        $atlasBatches.Add($currentBatch)
+        $currentBatch = [System.Collections.Generic.List[object]]::new()
+        $currentArea = 0
+    }
+    $currentBatch.Add($cand)
+    $currentArea += $cand.Area
+}
+if ($currentBatch.Count -gt 0) {
+    $atlasBatches.Add($currentBatch)
+}
+
+foreach ($batch in $atlasBatches) {
+    if ($batch.Count -lt 2) {
+        foreach ($item in $batch) { $individualImages.Add($item.Image) }
+        continue
+    }
+    $t3sPath = Join-Path $romfs "images\atlas_$atlasId.t3s"
+    $atlasT3xPath = Join-Path $romfs "images\atlas_$atlasId.t3x"
+    $t3sLines = [System.Collections.Generic.List[string]]::new()
+    $t3sLines.Add('--atlas -f rgba5551 -z auto')
+    foreach ($item in $batch) {
+        $t3sLines.Add($item.Image.Name)
+    }
+    [IO.File]::WriteAllLines($t3sPath, $t3sLines, [Text.Encoding]::ASCII)
+    & $tex3ds -i $t3sPath -o $atlasT3xPath
+    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $atlasT3xPath -PathType Leaf)) {
+        for ($idx = 0; $idx -lt $batch.Count; $idx++) {
+            $atlasIndexLines.Add("$($batch[$idx].AssetId)`t$atlasId`t$idx")
+            $oldT3x = [IO.Path]::ChangeExtension($batch[$idx].Image.FullName, '.t3x')
+            if (Test-Path -LiteralPath $oldT3x) { Remove-Item -LiteralPath $oldT3x -Force }
+        }
+        $atlasId++
+    } else {
+        if (Test-Path -LiteralPath $atlasT3xPath) { Remove-Item -LiteralPath $atlasT3xPath -Force }
+        foreach ($item in $batch) { $individualImages.Add($item.Image) }
+    }
+}
+if ($atlasIndexLines.Count -gt 0) {
+    [IO.File]::WriteAllLines($atlasIndexPath, $atlasIndexLines, [Text.Encoding]::ASCII)
+} elseif (Test-Path -LiteralPath $atlasIndexPath) {
+    Remove-Item -LiteralPath $atlasIndexPath -Force
+}
+
+foreach ($image in $individualImages) {
     $t3x = [IO.Path]::ChangeExtension($image.FullName, '.t3x')
     $relativeImagePath = $image.FullName.Substring($romfsRoot.Length).Replace('\', '/')
     $useRgba8 = $highQualityTexturePaths.Contains($relativeImagePath)
@@ -263,7 +345,7 @@ foreach ($image in $images) {
 }
 [IO.File]::WriteAllText(
     $textureFormatStamp, $textureFormatSignature, [Text.Encoding]::ASCII)
-Write-Host "Textures T3X pretes : $($images.Count) image(s)."
+Write-Host "Textures T3X pretes : $($images.Count) image(s), $atlasId atlas."
 
 # Le runtime 3DS consomme les textures T3X et polices BCFNT, pas les sources.
 $stagedRomfs = Join-Path $buildDir 'romfs'
@@ -271,7 +353,7 @@ if (Test-Path -LiteralPath $stagedRomfs) {
     Remove-Item -LiteralPath $stagedRomfs -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $stagedRomfs | Out-Null
-$excludedExtensions = @('.png', '.jpg', '.ttf', '.otf')
+$excludedExtensions = @('.png', '.jpg', '.ttf', '.otf', '.t3s')
 $stagedDirectories = [System.Collections.Generic.HashSet[string]]::new(
     [System.StringComparer]::OrdinalIgnoreCase)
 foreach ($asset in Get-ChildItem -LiteralPath $romfs -Recurse -File) {
