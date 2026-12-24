@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.5.0",
+  "latest_version": "0.5.1",
   "minimum_supported_version": "0.5.0",
-  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.0/FlashGamesHub.cia",
-  "sha256": "E613D9B5A7AA5DA76F956C183CAE68F6842F332617A6692C13003F5FDBB01D5F",
-  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.0/FlashGamesHub.3dsx",
-  "3dsx_sha256": "48DD1502F58326E90B46B8BB3A10FFC654B348AA5800BEF4B19047DF329D1C98",
+  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.1/FlashGamesHub.cia",
+  "sha256": "C7E32594E084D06DC1E215CA61C3AAAF5651743BBA606AC2C443CD008FA9EE2B",
+  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.1/FlashGamesHub.3dsx",
+  "3dsx_sha256": "947C7F72A866828598F49B2AC4B062042103C7DF2BE26370ECADF17103C47A49",
   "release_notes": "bug fix"
 }
