@@ -778,7 +778,8 @@ const char* formatCiaFailure(const char* label, Result result) {
 // Installe un .cia present sur la SD. libctru officiel : AM_TitleEntry et
 // AM_StartCiaInstall (AM remplace tout seul un titre deja installe, ce qui
 // permet les mises a jour sans desinstaller).
-bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitleId, const char** reason) {
+bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitleId, const char** reason,
+                       bool reinstallExisting = false, u64 previousTitleId = 0) {
     *reason = "Installation impossible";
     if (!path || std::strncmp(path, "sdmc:/", 6) != 0 || !installedTitleId) return false;
     Result result = amInit();
@@ -803,6 +804,27 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         amExit();
         *reason = "CIA d'un autre jeu";
         return false;
+    }
+
+    if (reinstallExisting) {
+        const u64 titlesToRemove[2] = {previousTitleId, ciaInfo.titleID};
+        for (int i = 0; i < 2; ++i) {
+            const u64 oldTitleId = titlesToRemove[i];
+            if (oldTitleId == 0 || oldTitleId == kHubTitleId) continue;
+            if (i == 1 && oldTitleId == previousTitleId) continue;
+            AM_TitleEntry existingInfo{};
+            u64 checkId = oldTitleId;
+            if (R_SUCCEEDED(AM_GetTitleInfo(MEDIATYPE_SD, 1, &checkId, &existingInfo)) &&
+                existingInfo.titleID == oldTitleId) {
+                const Result deleteResult = AM_DeleteTitle(MEDIATYPE_SD, oldTitleId);
+                if (R_FAILED(deleteResult)) {
+                    logHubResult("cia reinstall delete", deleteResult);
+                    amExit();
+                    *reason = formatCiaFailure("Désinstallation échouée", deleteResult);
+                    return false;
+                }
+            }
+        }
     }
 
     Handle installHandle = 0;
@@ -1191,8 +1213,8 @@ void gamePackageWorker(void* userData) {
         if (packageCancelled()) return failPackage(game.id, "Annulé");
         setGamePackageState(GamePackageState::Installing);
         u64 titleId = 0;
-        const u64 expectedTitleId = isUpdate && installed ? installed->titleId : 0;
-        if (!installCiaPackage(temporaryPath, expectedTitleId, &titleId, &reason)) {
+        const u64 previousTitleId = isUpdate && installed ? installed->titleId : 0;
+        if (!installCiaPackage(temporaryPath, 0, &titleId, &reason, true, previousTitleId)) {
             std::remove(temporaryPath);
             return failPackage(game.id, reason);
         }
