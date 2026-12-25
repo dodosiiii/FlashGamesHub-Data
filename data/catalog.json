@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": 27,
-  "updated_at": "2026-12-17",
+  "catalog_version": 28,
+  "updated_at": "2026-12-25",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -1495,6 +1495,29 @@
       "cia_sha256": "c97a794f2a2e08def9b6dd42dddb8e3854b5ded71287d8c5e56a954d5e40ad0d",
       "description_fr": "The Blocks Cometh est un jeu d’arcade d’action vertical où des blocs géants tombent du ciel et qu’il faut esquiver ou escalader.",
       "description_en": "The Blocks Cometh is a vertical action arcade game where giant blocks rain down and you must climb and survive."
+    },
+    {
+      "id": "4",
+      "name": "age-of-war",
+      "genre": "aventure",
+      "developer": null,
+      "cover": null,
+      "screenshots": [],
+      "status": "development",
+      "compatibility": {
+        "3ds": "supported",
+        "new_3ds": "supported"
+      },
+      "version": "0.5.0",
+      "file_type": "3dsx",
+      "size_bytes": 24737560,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/4-0.5.0.3dsx",
+      "sha256": "b7fdd1d05629bbd90c4713315507e4327eadbff600e02986598a120e905e79da",
+      "description_fr": "Age of War est un jeu de stratégie et de défense de base créé initialement en Flash par Louissi / Max Games Studios en octobre 2007",
+      "description_en": "Age of War is a base-building strategy game originally created in Flash by Louissi in 2007, later remastered by Max Games Studios",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/4-0.5.0.cia",
+      "cia_size_bytes": 24630208,
+      "cia_sha256": "7e5c40f74ffbfbf83b0b1248eaccdee7cf40659d9d53ee5ac56091d50322067c"
     }
   ]
 }
