@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.5.3",
+  "latest_version": "0.5.4",
   "minimum_supported_version": "0.5.0",
-  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.3/FlashGamesHub.cia",
-  "sha256": "171067147F6E805BB398B6C909310BB47C9B3EAAE3C4E7F1D8FD202BEF6F5457",
-  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.3/FlashGamesHub.3dsx",
-  "3dsx_sha256": "A375B11D048F6120617C25A13A9860B89A310C4FA97918AA3858BDA2E9795FCF",
-  "release_notes": "Correctif installation CIA (Hub et jeux) : gestion des écritures partielles dans installCiaPackage et affichage du code d'erreur 3DS exact (0xXXXXXXXX) en cas d'échec."
+  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.4/FlashGamesHub.cia",
+  "sha256": "3D8A4187C85E6583FDCBD9A1C91C33607827241EDC446561846FC77ECF0B9B9F",
+  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.4/FlashGamesHub.3dsx",
+  "3dsx_sha256": "0E1D4C965303B26DF83D493FCDC43D11076364945E8166EF1353EF8F20055D59",
+  "release_notes": "Installation/mise à jour des jeux CIA : désinstalle proprement l'ancien CIA (après téléchargement, vérification SHA-256 et lecture du header) avant de réinstaller le nouveau, même si le TitleID a changé. Inclut aussi la suppression du doublon age-of-war."
 }
