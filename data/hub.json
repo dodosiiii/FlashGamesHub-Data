@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.5.2",
+  "latest_version": "0.5.3",
   "minimum_supported_version": "0.5.0",
-  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.2/FlashGamesHub.cia",
-  "sha256": "945C9B6D45EE33AC20104BF95D56355C3C6BA49DD70AF38E3710BB36EFB3CF56",
-  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.2/FlashGamesHub.3dsx",
-  "3dsx_sha256": "301A6D3A482092059135C09F60945B20DF8EABBD25C27FABFFAD913580E64B9E",
-  "release_notes": "Correctif : rebuild propre de FlashGamesHub.3dsx et FlashGamesHub.cia avec la nouvelle clé publique de signature (rotation v0.5.1+) et dépendance Makefile sur embedded_romfs.o."
+  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.3/FlashGamesHub.cia",
+  "sha256": "171067147F6E805BB398B6C909310BB47C9B3EAAE3C4E7F1D8FD202BEF6F5457",
+  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.3/FlashGamesHub.3dsx",
+  "3dsx_sha256": "A375B11D048F6120617C25A13A9860B89A310C4FA97918AA3858BDA2E9795FCF",
+  "release_notes": "Correctif installation CIA (Hub et jeux) : gestion des écritures partielles dans installCiaPackage et affichage du code d'erreur 3DS exact (0xXXXXXXXX) en cas d'échec."
 }
