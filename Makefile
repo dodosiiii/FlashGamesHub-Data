@@ -27,7 +27,7 @@ APP_BANNER := $(PROJECT_ROOT)/assets/hub-banner.png
 APP_BANNER_AUDIO := $(PROJECT_ROOT)/assets/silence.wav
 RSF := $(PROJECT_ROOT)/cia.rsf
 TOOLS := $(DEVKITPRO)/tools/bin
-HUB_VERSION ?= 0.5.0
+HUB_VERSION ?= 0.5.3
 
 CFLAGS := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ -DHUB_VERSION=\"$(HUB_VERSION)\" $(INCLUDE)
 CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
@@ -88,6 +88,7 @@ all: $(OUTPUT).3dsx
 $(OUTPUT).3dsx: $(OUTPUT).elf $(_3DSXDEPS)
 $(OUTPUT).elf: $(OFILES)
 $(OFILES_SOURCES):
+embedded_romfs.o: $(addprefix $(PROJECT_ROOT)/$(ROMFS)/,catalog.json hub.json catalog.json.sig hub.json.sig catalog-signing-public.pem ca-bundle.pem)
 
 -include $(DEPSDIR)/*.d
 

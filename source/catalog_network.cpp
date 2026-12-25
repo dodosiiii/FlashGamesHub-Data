@@ -767,27 +767,36 @@ SdSpaceResult checkSdFreeSpace(u64 neededBytes) {
         ? SdSpaceResult::Available : SdSpaceResult::Insufficient;
 }
 
+char gCiaFailureReason[96] = "";
+
+const char* formatCiaFailure(const char* label, Result result) {
+    std::snprintf(gCiaFailureReason, sizeof(gCiaFailureReason),
+                  "%s (0x%08lX)", label, static_cast<unsigned long>(result));
+    return gCiaFailureReason;
+}
+
 // Installe un .cia present sur la SD. libctru officiel : AM_TitleEntry et
 // AM_StartCiaInstall (AM remplace tout seul un titre deja installe, ce qui
 // permet les mises a jour sans desinstaller).
 bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitleId, const char** reason) {
     *reason = "Installation impossible";
     if (!path || std::strncmp(path, "sdmc:/", 6) != 0 || !installedTitleId) return false;
-    if (R_FAILED(amInit())) {
-        *reason = "Service AM indisponible";
+    Result result = amInit();
+    if (R_FAILED(result)) {
+        *reason = formatCiaFailure("Service AM indisponible", result);
         return false;
     }
     const FS_Path archivePath = fsMakePath(PATH_EMPTY, "");
     const FS_Path filePath = fsMakePath(PATH_ASCII, path + 5);
     Handle fileHandle = 0;
-    Result result = FSUSER_OpenFileDirectly(&fileHandle, ARCHIVE_SDMC, archivePath, filePath, FS_OPEN_READ, 0);
+    result = FSUSER_OpenFileDirectly(&fileHandle, ARCHIVE_SDMC, archivePath, filePath, FS_OPEN_READ, 0);
     AM_TitleEntry ciaInfo{};
     if (R_SUCCEEDED(result)) result = AM_GetCiaFileInfo(MEDIATYPE_SD, &ciaInfo, fileHandle);
     if (fileHandle) FSFILE_Close(fileHandle);
     if (R_FAILED(result) || ciaInfo.titleID == 0) {
         logHubResult("cia metadata read", result);
         amExit();
-        *reason = "CIA invalide";
+        *reason = R_FAILED(result) ? formatCiaFailure("CIA invalide", result) : "CIA invalide";
         return false;
     }
     if (expectedTitleId && expectedTitleId != ciaInfo.titleID) {
@@ -801,7 +810,7 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
     if (R_FAILED(result)) {
         logHubResult("cia install start", result);
         amExit();
-        *reason = "Démarrage de l'installation refusé";
+        *reason = formatCiaFailure("Démarrage refusé", result);
         return false;
     }
     FILE* input = std::fopen(path, "rb");
@@ -826,15 +835,32 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
             }
             break;
         }
-        u32 written = 0;
-        result = FSFILE_Write(installHandle, &written, offset, buffer, static_cast<u32>(count), 0);
-        if (R_FAILED(result)) {
-            logHubResult("cia install write", result);
-            ok = false;
-        } else if (written != count) {
-            logHubEvent("cia install short write");
-            ok = false;
-        } else {
+        std::size_t chunkOffset = 0;
+        while (chunkOffset < count) {
+            u32 written = 0;
+            const u32 remaining = static_cast<u32>(count - chunkOffset);
+            result = FSFILE_Write(installHandle, &written, offset, buffer + chunkOffset, remaining, 0);
+            if (R_FAILED(result)) {
+                logHubResult("cia install write", result);
+                writeFailureReason = formatCiaFailure("Écriture CIA échouée", result);
+                ok = false;
+                break;
+            }
+            if (written == 0) {
+                logHubEvent("cia install empty write");
+                std::snprintf(gCiaFailureReason, sizeof(gCiaFailureReason),
+                              "Écriture CIA vide (%llu)", static_cast<unsigned long long>(offset));
+                writeFailureReason = gCiaFailureReason;
+                ok = false;
+                break;
+            }
+            if (written > remaining) {
+                logHubEvent("cia install invalid write length");
+                writeFailureReason = "Écriture CIA invalide";
+                ok = false;
+                break;
+            }
+            chunkOffset += written;
             offset += written;
         }
     }
@@ -848,13 +874,13 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         result = FSFILE_Flush(installHandle);
         if (R_FAILED(result)) {
             logHubResult("cia install flush", result);
-            writeFailureReason = "Finalisation du CIA échouée";
+            writeFailureReason = formatCiaFailure("Finalisation du CIA échouée", result);
             ok = false;
         } else {
             result = AM_FinishCiaInstall(installHandle);
             if (R_FAILED(result)) {
                 logHubResult("cia install finish", result);
-                writeFailureReason = "Le système a refusé le CIA";
+                writeFailureReason = formatCiaFailure("CIA refusé", result);
                 ok = false;
             }
         }
@@ -873,10 +899,16 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
     amExit();
     if (!installed) {
         if (ok) {
-            if (R_FAILED(verifyResult)) logHubResult("cia install verify", verifyResult);
-            else logHubEvent("cia install title verification failed");
+            if (R_FAILED(verifyResult)) {
+                logHubResult("cia install verify", verifyResult);
+                *reason = formatCiaFailure("Vérification CIA échouée", verifyResult);
+            } else {
+                logHubEvent("cia install title verification failed");
+                *reason = "Le système a refusé le CIA";
+            }
+        } else {
+            *reason = writeFailureReason;
         }
-        *reason = ok ? "Le système a refusé le CIA" : writeFailureReason;
         return false;
     }
     *installedTitleId = ciaInfo.titleID;
