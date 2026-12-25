@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": 28,
+  "catalog_version": 29,
   "updated_at": "2026-12-25",
   "games": [
     {
@@ -830,7 +830,7 @@
     },
     {
       "id": "age-of-war",
-      "name": "age of war",
+      "name": "age-of-war",
       "genre": "aventure",
       "developer": null,
       "cover": null,
@@ -840,14 +840,14 @@
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.4.1",
+      "version": "0.5.0",
       "file_type": "3dsx",
-      "size_bytes": 24680120,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.1.3dsx",
-      "sha256": "f0c413fb6ce94425c1beb9a5c31f7804e3979d4e0e2f50768a902512180584d0",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.4.1.cia",
-      "cia_size_bytes": 24605632,
-      "cia_sha256": "9729e18293594a54c097513af5e5a6653facaca2686ff6697173a54bcc23a467",
+      "size_bytes": 24737560,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.5.0.3dsx",
+      "sha256": "b7fdd1d05629bbd90c4713315507e4327eadbff600e02986598a120e905e79da",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.5.0.cia",
+      "cia_size_bytes": 24630208,
+      "cia_sha256": "7e5c40f74ffbfbf83b0b1248eaccdee7cf40659d9d53ee5ac56091d50322067c",
       "description_fr": "Age of War est un jeu de stratégie et de défense de base créé initialement en Flash par Louissi / Max Games Studios en octobre 2007",
       "description_en": "Age of War is a base-building strategy game originally created in Flash by Louissi in 2007, later remastered by Max Games Studios"
     },
