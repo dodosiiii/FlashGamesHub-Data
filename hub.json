@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "published": true,
-  "latest_version": "0.5.1",
+  "latest_version": "0.5.2",
   "minimum_supported_version": "0.5.0",
-  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.1/FlashGamesHub.cia",
-  "sha256": "C7E32594E084D06DC1E215CA61C3AAAF5651743BBA606AC2C443CD008FA9EE2B",
-  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.1/FlashGamesHub.3dsx",
-  "3dsx_sha256": "947C7F72A866828598F49B2AC4B062042103C7DF2BE26370ECADF17103C47A49",
-  "release_notes": "bug fix\r\namelioration interface\r\npolice change"
+  "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.2/FlashGamesHub.cia",
+  "sha256": "945C9B6D45EE33AC20104BF95D56355C3C6BA49DD70AF38E3710BB36EFB3CF56",
+  "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.5.2/FlashGamesHub.3dsx",
+  "3dsx_sha256": "301A6D3A482092059135C09F60945B20DF8EABBD25C27FABFFAD913580E64B9E",
+  "release_notes": "Correctif : rebuild propre de FlashGamesHub.3dsx et FlashGamesHub.cia avec la nouvelle clé publique de signature (rotation v0.5.1+) et dépendance Makefile sur embedded_romfs.o."
 }
