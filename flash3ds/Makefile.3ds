@@ -32,6 +32,9 @@ include $(DEVKITARM)/3ds_rules
 
 SOURCES := \
 	$(ROOT)/runtime/src/runtime.cpp \
+	$(ROOT)/runtime/src/avm2_abc.cpp \
+	$(ROOT)/runtime/src/avm2_vm.cpp \
+	$(ROOT)/runtime/src/avm2_builtins.cpp \
 	$(ROOT)/runtime/src/platform_3ds.cpp \
 	$(GAME_DIR)/main.cpp \
 	$(GAME_DIR)/hooks.cpp

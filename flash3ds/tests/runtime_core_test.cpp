@@ -2511,6 +2511,38 @@ int main(int argc, char **argv)
         a.get_var("flash"); a.push_str("external"); a.op(0x4E); a.push_str("ExternalInterface"); a.op(0x4E); a.push_str("available"); a.op(0x4E); a.assert_eq_i32(0);
         a.get_var("flash"); a.push_str("geom"); a.op(0x4E); a.push_str("Transform"); a.op(0x4E); a.op(0x44); a.assert_eq_str("object");
 
+        // System.IME, System.useCodepage, System.exactSettings, flash.system
+        a.get_var("System"); a.push_str("useCodepage"); a.op(0x4E); a.assert_eq_i32(0);
+        a.get_var("System"); a.push_str("exactSettings"); a.op(0x4E); a.assert_eq_i32(1);
+        a.get_var("System"); a.push_str("IME"); a.op(0x4E); a.push_str("ALPHANUMERIC_FULL"); a.op(0x4E); a.assert_eq_str("ALPHANUMERIC_FULL");
+        a.push_i32(0); a.get_var("IME"); a.push_str("getEnabled"); a.op(0x52); a.assert_eq_i32(0);
+        a.push_bool(true); a.push_i32(1); a.get_var("IME"); a.push_str("setEnabled"); a.op(0x52); a.assert_eq_i32(1);
+        a.push_i32(0); a.get_var("IME"); a.push_str("getEnabled"); a.op(0x52); a.assert_eq_i32(1);
+        a.push_str("JAPANESE_HIRAGANA"); a.push_i32(1); a.get_var("IME"); a.push_str("setConversionMode"); a.op(0x52); a.assert_eq_i32(1);
+        a.push_i32(0); a.get_var("IME"); a.push_str("getConversionMode"); a.op(0x52); a.assert_eq_str("JAPANESE_HIRAGANA");
+        a.get_var("flash"); a.push_str("system"); a.op(0x4E); a.push_str("IME"); a.op(0x4E); a.op(0x44); a.assert_eq_str("object");
+
+        // Camera & Microphone stubs
+        a.push_i32(0); a.get_var("Camera"); a.push_str("get"); a.op(0x52); a.op(0x44); a.assert_eq_str("null");
+        a.get_var("Camera"); a.push_str("names"); a.op(0x4E); a.push_str("length"); a.op(0x4E); a.assert_eq_i32(0);
+        a.push_i32(0); a.get_var("Microphone"); a.push_str("get"); a.op(0x52); a.op(0x44); a.assert_eq_str("null");
+        a.get_var("Microphone"); a.push_str("names"); a.op(0x4E); a.push_str("length"); a.op(0x4E); a.assert_eq_i32(0);
+
+        // StyleSheet (global & flash.text.StyleSheet)
+        a.get_var("flash"); a.push_str("text"); a.op(0x4E); a.push_str("StyleSheet"); a.op(0x4E); a.op(0x44); a.assert_eq_str("object");
+        a.push_str("ss"); a.push_i32(0); a.push_str("StyleSheet"); a.op(0x40); a.op(0x1D);
+        a.push_str("color"); a.push_str("#FF0000"); a.push_i32(1); a.op(0x43); a.push_str("body"); a.push_i32(2); a.get_var("ss"); a.push_str("setStyle"); a.op(0x52); a.op(0x17);
+        a.push_str("body"); a.push_i32(1); a.get_var("ss"); a.push_str("getStyle"); a.op(0x52); a.push_str("color"); a.op(0x4E); a.assert_eq_str("#FF0000");
+        a.push_i32(0); a.get_var("ss"); a.push_str("getStyleNames"); a.op(0x52); a.push_str("length"); a.op(0x4E); a.assert_eq_i32(1);
+        a.push_i32(0); a.get_var("ss"); a.push_str("clear"); a.op(0x52); a.op(0x17);
+        a.push_i32(0); a.get_var("ss"); a.push_str("getStyleNames"); a.op(0x52); a.push_str("length"); a.op(0x4E); a.assert_eq_i32(0);
+
+        // Sound.getBytesLoaded / getBytesTotal / loadSound
+        a.push_str("sndTest"); a.push_i32(0); a.push_str("Sound"); a.op(0x40); a.op(0x1D);
+        a.push_i32(0); a.get_var("sndTest"); a.push_str("getBytesLoaded"); a.op(0x52); a.assert_eq_i32(0);
+        a.push_i32(0); a.get_var("sndTest"); a.push_str("getBytesTotal"); a.op(0x52); a.assert_eq_i32(0);
+        a.push_bool(false); a.push_str("missing.mp3"); a.push_i32(2); a.get_var("sndTest"); a.push_str("loadSound"); a.op(0x52); a.op(0x17);
+
         // ContextMenuItem constructor & copy()
         a.push_str("cmi"); a.push_i32(1); a.push_str("Play"); a.push_i32(2); a.push_str("ContextMenuItem"); a.op(0x40); a.op(0x1D);
         a.get_var("cmi"); a.push_str("caption"); a.op(0x4E); a.assert_eq_str("Play");
