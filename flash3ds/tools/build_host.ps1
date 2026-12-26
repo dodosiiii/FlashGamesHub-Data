@@ -38,6 +38,9 @@ $include = Join-Path $root 'runtime\include'
 $internalInclude = Join-Path $root 'runtime\src'
 $sources = @(
     (Join-Path $root 'runtime\src\runtime.cpp'),
+    (Join-Path $root 'runtime\src\avm2_abc.cpp'),
+    (Join-Path $root 'runtime\src\avm2_vm.cpp'),
+    (Join-Path $root 'runtime\src\avm2_builtins.cpp'),
     (Join-Path $root 'runtime\src\platform_win32.cpp'),
     (Join-Path $gameDir 'main.cpp'),
     (Join-Path $gameDir 'hooks.cpp')

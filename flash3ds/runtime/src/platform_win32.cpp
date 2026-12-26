@@ -21,6 +21,7 @@
 #include <fstream>
 #include <ctype.h>
 #include <limits.h>
+#include <stdarg.h>
 
 namespace {
 const char *kWindowClass = "Flash3DSHostWindow";
@@ -30,6 +31,14 @@ const size_t kMaxSoundDataBytes = 8 * 1024 * 1024;
 const int kTextInputEdit = 1001;
 const int kTextInputAccept = 1002;
 const int kTextInputCancel = 1003;
+struct CachedSound {
+    WAVEFORMATEX format;
+    std::vector<uint8_t> pcm;
+};
+const size_t kMaxCachedSoundBytes = 64 * 1024 * 1024;
+std::map<std::string, CachedSound> g_sound_cache;
+size_t g_sound_cache_bytes = 0;
+
 struct AudioVoice {
     HWAVEOUT output;
     WAVEHDR header;
@@ -67,6 +76,45 @@ std::string g_font_pack_metadata_root;
 std::map<std::string, std::string> g_font_pack_aliases;
 std::map<std::string, std::string> g_font_pack_files;
 bool g_font_pack_metadata_loaded = false;
+FILE *g_log_file = NULL;
+DWORD g_last_timing_log_ms = 0;
+
+void win32_log_write(const char *format, ...)
+{
+    if (!g_log_file) return;
+    SYSTEMTIME st = {};
+    GetLocalTime(&st);
+    fprintf(g_log_file, "[%04u-%02u-%02u %02u:%02u:%02u.%03u] ",
+            st.wYear, st.wMonth, st.wDay,
+            st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_log_file, format, args);
+    va_end(args);
+    fputc('\n', g_log_file);
+    fflush(g_log_file);
+}
+
+std::string executable_directory();
+
+void win32_log_open()
+{
+    if (g_log_file) return;
+    const std::string exe_dir = executable_directory();
+    const std::string log_path = exe_dir.empty()
+        ? std::string("flash3ds.log")
+        : (exe_dir + "\\flash3ds.log");
+    g_log_file = fopen(log_path.c_str(), "w");
+    g_last_timing_log_ms = 0;
+}
+
+void win32_log_close()
+{
+    if (!g_log_file) return;
+    win32_log_write("SHUTDOWN");
+    fclose(g_log_file);
+    g_log_file = NULL;
+}
 
 uint16_t read_u16_le(const uint8_t *data)
 {
@@ -641,6 +689,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             break;
         case WM_LBUTTONUP:
             ReleaseCapture();
+            map_pointer(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam), g_current_input);
             g_current_input->pointer_down = false;
             break;
         case WM_MOUSEWHEEL: {
@@ -916,6 +965,11 @@ int f3d_platform_init(const F3DConfig *config)
     g_stage_height = config->screen_height;
     g_cursor_x = g_stage_width / 2;
     g_cursor_y = g_stage_height / 2;
+    win32_log_open();
+    win32_log_write("INIT game_id=%s screen=%dx%d fps=%.2f cursor_mode=%d romfs=%s",
+                    config->game_id, config->screen_width, config->screen_height,
+                    config->frame_rate, (int)config->cursor_mode,
+                    resolve_romfs_root().c_str());
     DWORD style = WS_OVERLAPPEDWINDOW;
     RECT bounds = {0, 0, config->screen_width, config->screen_height};
     AdjustWindowRect(&bounds, style, FALSE);
@@ -939,6 +993,8 @@ void f3d_platform_shutdown(void)
     g_missing_font_warnings.clear();
     g_private_font_directory.clear();
     g_private_font_directory_loaded = false;
+    g_sound_cache.clear();
+    g_sound_cache_bytes = 0;
     if (g_gdiplus_token) {
         Gdiplus::GdiplusShutdown(g_gdiplus_token);
         g_gdiplus_token = 0;
@@ -949,6 +1005,7 @@ void f3d_platform_shutdown(void)
         g_window = NULL;
     }
     g_current_input = NULL;
+    win32_log_close();
 }
 
 void f3d_platform_set_stage_size(int width, int height)
@@ -957,6 +1014,7 @@ void f3d_platform_set_stage_size(int width, int height)
     g_stage_height = height;
     g_cursor_x = width / 2;
     g_cursor_y = height / 2;
+    win32_log_write("STAGE size=%dx%d", width, height);
 }
 
 uint32_t f3d_platform_milliseconds(void)
@@ -975,9 +1033,26 @@ bool f3d_platform_is_paused(void)
 }
 
 void f3d_platform_set_runtime_timings(
-    uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
-    uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)
+    uint32_t action_ms, uint32_t render_ms, uint32_t instruction_count,
+    uint32_t script_call_count, uint32_t max_script_instructions,
+    uint32_t max_script_context, uint32_t max_script_frame,
+    uint32_t vm_time_ms, uint32_t input_time_ms, uint32_t update_time_ms,
+    uint32_t movieclip_count, uint32_t active_clip_count)
 {
+    if (!g_log_file) return;
+    const DWORD now = GetTickCount();
+    const bool spike = action_ms > 50 || render_ms > 50 || instruction_count > 50000;
+    if (!spike && g_last_timing_log_ms != 0 && (now - g_last_timing_log_ms) < 1000) {
+        return;
+    }
+    g_last_timing_log_ms = now;
+    win32_log_write(
+        "%s action_ms=%u render_ms=%u instr=%u calls=%u max_instr=%u(ctx=%u,frame=%u) vm_ms=%u input_ms=%u update_ms=%u clips=%u active=%u",
+        spike ? "SPIKE" : "FRAME",
+        action_ms, render_ms, instruction_count, script_call_count,
+        max_script_instructions, max_script_context, max_script_frame,
+        vm_time_ms, input_time_ms, update_time_ms,
+        movieclip_count, active_clip_count);
 }
 
 void f3d_platform_poll(F3DPlatformInput *input)
@@ -1120,11 +1195,11 @@ void f3d_platform_begin_frame(uint32_t background_color)
         }
         if (g_gdiplus_token) {
             g_frame_graphics = new Gdiplus::Graphics(device);
-            g_frame_graphics->SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
-            g_frame_graphics->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBilinear);
-            g_frame_graphics->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            g_frame_graphics->SetCompositingQuality(Gdiplus::CompositingQualityHighSpeed);
+            g_frame_graphics->SetInterpolationMode(Gdiplus::InterpolationModeBilinear);
+            g_frame_graphics->SetSmoothingMode(Gdiplus::SmoothingModeHighSpeed);
             g_frame_graphics->SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-            g_frame_graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+            g_frame_graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighSpeed);
         }
         release_frame_dc(device);
     }
@@ -1175,47 +1250,83 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
     if (written <= 0 || (size_t)written >= sizeof(filename)) {
         return -1;
     }
-    FILE *file = fopen(filename, "rb");
-    if (!file) return -1;
-    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return -1; }
-    const long file_length = ftell(file);
-    if (file_length < 44 || (size_t)file_length > kMaxSoundDataBytes + 4096 ||
-        fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        return -1;
-    }
-    std::vector<uint8_t> wav((size_t)file_length);
-    const bool read_ok = fread(wav.data(), 1, wav.size(), file) == wav.size();
-    fclose(file);
-    if (!read_ok || memcmp(wav.data(), "RIFF", 4) != 0 ||
-        memcmp(wav.data() + 8, "WAVE", 4) != 0) return -1;
-
-    uint16_t format = 0, channels = 0, bits_per_sample = 0, block_align = 0;
-    uint32_t sample_rate = 0, byte_rate = 0;
+    const std::string cache_key(filename);
+    auto cached_it = g_sound_cache.find(cache_key);
+    const WAVEFORMATEX *cached_fmt = NULL;
     const uint8_t *pcm = NULL;
     size_t pcm_length = 0;
-    for (size_t offset = 12; offset + 8 <= wav.size();) {
-        const uint8_t *chunk = wav.data() + offset;
-        const uint32_t chunk_length = read_u32_le(chunk + 4);
-        const size_t data_offset = offset + 8;
-        if ((size_t)chunk_length > wav.size() - data_offset) return -1;
-        if (memcmp(chunk, "fmt ", 4) == 0 && chunk_length >= 16) {
-            format = read_u16_le(wav.data() + data_offset);
-            channels = read_u16_le(wav.data() + data_offset + 2);
-            sample_rate = read_u32_le(wav.data() + data_offset + 4);
-            byte_rate = read_u32_le(wav.data() + data_offset + 8);
-            block_align = read_u16_le(wav.data() + data_offset + 12);
-            bits_per_sample = read_u16_le(wav.data() + data_offset + 14);
-        } else if (memcmp(chunk, "data", 4) == 0) {
-            pcm = wav.data() + data_offset;
-            pcm_length = chunk_length;
+    std::vector<uint8_t> temp_pcm;
+    WAVEFORMATEX temp_fmt = {};
+    if (cached_it != g_sound_cache.end()) {
+        cached_fmt = &cached_it->second.format;
+        pcm = cached_it->second.pcm.data();
+        pcm_length = cached_it->second.pcm.size();
+    } else {
+        FILE *file = fopen(filename, "rb");
+        if (!file) return -1;
+        if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return -1; }
+        const long file_length = ftell(file);
+        if (file_length < 44 || (size_t)file_length > kMaxSoundDataBytes + 4096 ||
+            fseek(file, 0, SEEK_SET) != 0) {
+            fclose(file);
+            return -1;
         }
-        offset = data_offset + chunk_length + (chunk_length & 1);
+        std::vector<uint8_t> wav((size_t)file_length);
+        const bool read_ok = fread(wav.data(), 1, wav.size(), file) == wav.size();
+        fclose(file);
+        if (!read_ok || memcmp(wav.data(), "RIFF", 4) != 0 ||
+            memcmp(wav.data() + 8, "WAVE", 4) != 0) return -1;
+
+        uint16_t format = 0, channels = 0, bits_per_sample = 0, block_align = 0;
+        uint32_t sample_rate = 0, byte_rate = 0;
+        const uint8_t *wav_pcm = NULL;
+        size_t wav_pcm_length = 0;
+        for (size_t offset = 12; offset + 8 <= wav.size();) {
+            const uint8_t *chunk = wav.data() + offset;
+            const uint32_t chunk_length = read_u32_le(chunk + 4);
+            const size_t data_offset = offset + 8;
+            if ((size_t)chunk_length > wav.size() - data_offset) return -1;
+            if (memcmp(chunk, "fmt ", 4) == 0 && chunk_length >= 16) {
+                format = read_u16_le(wav.data() + data_offset);
+                channels = read_u16_le(wav.data() + data_offset + 2);
+                sample_rate = read_u32_le(wav.data() + data_offset + 4);
+                byte_rate = read_u32_le(wav.data() + data_offset + 8);
+                block_align = read_u16_le(wav.data() + data_offset + 12);
+                bits_per_sample = read_u16_le(wav.data() + data_offset + 14);
+            } else if (memcmp(chunk, "data", 4) == 0) {
+                wav_pcm = wav.data() + data_offset;
+                wav_pcm_length = chunk_length;
+            }
+            offset = data_offset + chunk_length + (chunk_length & 1);
+        }
+        if (format != WAVE_FORMAT_PCM || (channels != 1 && channels != 2) ||
+            bits_per_sample != 16 || sample_rate == 0 || block_align != channels * 2 ||
+            byte_rate != sample_rate * block_align || !wav_pcm || wav_pcm_length == 0 ||
+            wav_pcm_length > kMaxSoundDataBytes || wav_pcm_length % block_align != 0) return -1;
+
+        temp_fmt = {};
+        temp_fmt.wFormatTag = WAVE_FORMAT_PCM;
+        temp_fmt.nChannels = channels;
+        temp_fmt.nSamplesPerSec = sample_rate;
+        temp_fmt.wBitsPerSample = bits_per_sample;
+        temp_fmt.nBlockAlign = block_align;
+        temp_fmt.nAvgBytesPerSec = byte_rate;
+        if (g_sound_cache_bytes + wav_pcm_length <= kMaxCachedSoundBytes) {
+            CachedSound entry;
+            entry.format = temp_fmt;
+            entry.pcm.assign(wav_pcm, wav_pcm + wav_pcm_length);
+            g_sound_cache_bytes += wav_pcm_length;
+            auto inserted = g_sound_cache.emplace(cache_key, std::move(entry)).first;
+            cached_fmt = &inserted->second.format;
+            pcm = inserted->second.pcm.data();
+            pcm_length = inserted->second.pcm.size();
+        } else {
+            temp_pcm.assign(wav_pcm, wav_pcm + wav_pcm_length);
+            cached_fmt = &temp_fmt;
+            pcm = temp_pcm.data();
+            pcm_length = temp_pcm.size();
+        }
     }
-    if (format != WAVE_FORMAT_PCM || (channels != 1 && channels != 2) ||
-        bits_per_sample != 16 || sample_rate == 0 || block_align != channels * 2 ||
-        byte_rate != sample_rate * block_align || !pcm || pcm_length == 0 ||
-        pcm_length > kMaxSoundDataBytes || pcm_length % block_align != 0) return -1;
 
     int channel = -1;
     for (int candidate = 0; candidate < kAudioChannelCount; ++candidate) {
@@ -1227,13 +1338,7 @@ int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
     voice.sound_id = sound_id;
     voice.volume = volume > 100 ? 100 : volume;
     voice.instance_id = instance_id;
-    voice.format = {};
-    voice.format.wFormatTag = WAVE_FORMAT_PCM;
-    voice.format.nChannels = channels;
-    voice.format.nSamplesPerSec = sample_rate;
-    voice.format.wBitsPerSample = bits_per_sample;
-    voice.format.nBlockAlign = block_align;
-    voice.format.nAvgBytesPerSec = byte_rate;
+    voice.format = *cached_fmt;
     if (waveOutOpen(&voice.output, WAVE_MAPPER, &voice.format, 0, 0, CALLBACK_NULL) !=
         MMSYSERR_NOERROR) {
         stop_audio_voice(voice);
@@ -1333,85 +1438,39 @@ void f3d_platform_draw_rect(const F3DRect *rect)
         release_frame_dc(device);
         return;
     }
-    if (!rect->is_polygon) {
-        BITMAPINFO pixel_info = {};
-        pixel_info.bmiHeader.biSize = sizeof(pixel_info.bmiHeader);
-        pixel_info.bmiHeader.biWidth = 1;
-        pixel_info.bmiHeader.biHeight = -1;
-        pixel_info.bmiHeader.biPlanes = 1;
-        pixel_info.bmiHeader.biBitCount = 32;
-        pixel_info.bmiHeader.biCompression = BI_RGB;
-        void *pixel_data = NULL;
-        HBITMAP pixel_bitmap = CreateDIBSection(
-            device, &pixel_info, DIB_RGB_COLORS, &pixel_data, NULL, 0);
-        HDC pixel_layer = pixel_bitmap ? CreateCompatibleDC(device) : NULL;
-        if (pixel_bitmap && pixel_layer && pixel_data) {
-            uint32_t *pixel = (uint32_t *)pixel_data;
-            const uint32_t alpha = rect->color & 0xFF;
-            const uint32_t red = (GetRValue(color) * alpha + 127) / 255;
-            const uint32_t green = (GetGValue(color) * alpha + 127) / 255;
-            const uint32_t blue = (GetBValue(color) * alpha + 127) / 255;
-            *pixel = (alpha << 24) | (red << 16) | (green << 8) | blue;
-            HGDIOBJ old_bitmap = SelectObject(pixel_layer, pixel_bitmap);
-            BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-            AlphaBlend(device, bounds.left, bounds.top, width, height,
-                       pixel_layer, 0, 0, 1, 1, blend);
-            SelectObject(pixel_layer, old_bitmap);
+    const uint8_t alpha = (uint8_t)(rect->color & 0xFF);
+    const uint8_t r = (uint8_t)((rect->color >> 24) & 0xFF);
+    const uint8_t g = (uint8_t)((rect->color >> 16) & 0xFF);
+    const uint8_t b = (uint8_t)((rect->color >> 8) & 0xFF);
+    if (!rect->is_polygon && alpha == 255) {
+        HBRUSH brush = CreateSolidBrush(color);
+        if (brush) {
+            FillRect(device, &bounds, brush);
+            DeleteObject(brush);
         }
-        if (pixel_layer) DeleteDC(pixel_layer);
-        if (pixel_bitmap) DeleteObject(pixel_bitmap);
         release_frame_dc(device);
         return;
     }
-    BITMAPINFO bitmap_info = {};
-    bitmap_info.bmiHeader.biSize = sizeof(bitmap_info.bmiHeader);
-    bitmap_info.bmiHeader.biWidth = width;
-    bitmap_info.bmiHeader.biHeight = -height;
-    bitmap_info.bmiHeader.biPlanes = 1;
-    bitmap_info.bmiHeader.biBitCount = 32;
-    bitmap_info.bmiHeader.biCompression = BI_RGB;
-    void *pixels = NULL;
-    HBITMAP bitmap = CreateDIBSection(device, &bitmap_info, DIB_RGB_COLORS, &pixels, NULL, 0);
-    HDC layer = bitmap ? CreateCompatibleDC(device) : NULL;
-    if (bitmap && layer && pixels) {
-        const uint32_t target = ((uint32_t)GetRValue(color) << 16) |
-            ((uint32_t)GetGValue(color) << 8) | GetBValue(color);
-        const uint32_t clear_color = target == 0x00010101 ? 0x00020202 : 0x00010101;
-        uint32_t *pixel_words = (uint32_t *)pixels;
-        for (int i = 0; i < width * height; ++i) pixel_words[i] = clear_color;
-        HGDIOBJ previous_bitmap = SelectObject(layer, bitmap);
-        HBRUSH brush = CreateSolidBrush(color);
-        if (brush) {
-            if (rect->is_polygon) {
-                POINT points[4];
-                const int order[4] = {0, 1, 3, 2};
-                for (int i = 0; i < 4; ++i) {
-                    points[i].x = offset_x + (int)(rect->points[order[i] * 2] * scale) - bounds.left;
-                    points[i].y = offset_y + (int)(rect->points[order[i] * 2 + 1] * scale) - bounds.top;
-                }
-                Polygon(layer, points, 4);
-            } else {
-                RECT local_bounds = {0, 0, width, height};
-                FillRect(layer, &local_bounds, brush);
-            }
-            DeleteObject(brush);
-            const uint32_t alpha = rect->color & 0xFF;
-            const uint32_t red = (((target >> 16) & 0xFF) * alpha + 127) / 255;
-            const uint32_t green = (((target >> 8) & 0xFF) * alpha + 127) / 255;
-            const uint32_t blue = ((target & 0xFF) * alpha + 127) / 255;
-            const uint32_t opaque_target = (alpha << 24) |
-                (red << 16) | (green << 8) | blue;
-            for (int i = 0; i < width * height; ++i) {
-                if ((pixel_words[i] & 0x00FFFFFF) == target) pixel_words[i] = opaque_target;
-            }
-            BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-            AlphaBlend(device, bounds.left, bounds.top, width, height,
-                       layer, 0, 0, width, height, blend);
-        }
-        SelectObject(layer, previous_bitmap);
-        DeleteDC(layer);
+    std::unique_ptr<Gdiplus::Graphics> fallback_graphics;
+    Gdiplus::Graphics *graphics = g_frame_graphics;
+    if (!graphics) {
+        fallback_graphics.reset(new Gdiplus::Graphics(device));
+        graphics = fallback_graphics.get();
+        graphics->SetSmoothingMode(Gdiplus::SmoothingModeHighSpeed);
+        graphics->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighSpeed);
     }
-    if (bitmap) DeleteObject(bitmap);
+    Gdiplus::SolidBrush brush(Gdiplus::Color(alpha, r, g, b));
+    if (!rect->is_polygon) {
+        graphics->FillRectangle(&brush, bounds.left, bounds.top, width, height);
+    } else {
+        Gdiplus::PointF points[4];
+        const int order[4] = {0, 1, 3, 2};
+        for (int i = 0; i < 4; ++i) {
+            points[i].X = (Gdiplus::REAL)offset_x + rect->points[order[i] * 2] * scale;
+            points[i].Y = (Gdiplus::REAL)offset_y + rect->points[order[i] * 2 + 1] * scale;
+        }
+        graphics->FillPolygon(&brush, points, 4);
+    }
     release_frame_dc(device);
 }
 

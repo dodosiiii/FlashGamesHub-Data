@@ -1,115 +1,144 @@
-# Flash Games Hub
+# Flash Games Hub & Flash3DS
 
-Application homebrew C++ pour Nintendo 3DS et New 3DS.
+Écosystème homebrew C++ pour **Nintendo 3DS** et **New 3DS** réunissant :
 
-## Projet
+- **Flash Games Hub** : l'application boutique / bibliothèque (`.3dsx` et `.cia`) permettant de parcourir, télécharger, vérifier, installer, mettre à jour et lancer les jeux Flash portés sur 3DS.
+- **Flash3DS** (`flash3ds/`) : le moteur runtime 2D maison (Windows + 3DS) exécutant les jeux SWF convertis hors ligne — avec support **AVM1 (ActionScript 1/2)** et un nouveau moteur **AVM2 (ActionScript 3)** en cours de développement.
 
-- `source/` : code de l'application.
-- `include/` : en-tetes des modules du Hub.
-- `data/` : clone local du dépôt public de données.
-- `romfs/` : catalogue, manifeste et certificats copiés dans le `.3dsx` lors de la compilation.
-- `source/catalog_network.cpp` : téléchargement HTTPS du catalogue et du manifeste, avec cache hors ligne.
+---
 
-Le catalogue en ligne est heberge dans le depot public
-[FlashGamesHub-Data](https://github.com/dodosiiii/FlashGamesHub-Data).
-Le depot contient le catalogue initial, le manifeste du Hub et la structure
-des dossiers d'images et de publications. Le depot local est dans `data/`.
-Le Hub lit directement les fichiers de la branche `main` : les paquets de test
-sont dans [`github-upload/whg-v1.0.0-test`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/whg-v1.0.0-test),
-le paquet précédent du Hub v0.2.3-dev est dans
-[`github-upload/flash-games-hub-v0.2.3-dev`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/flash-games-hub-v0.2.3-dev).
-Le paquet courant v0.3 est préparé dans
-[`github-upload/flash-games-hub-v0.3`](https://github.com/dodosiiii/FlashGamesHub-Data/tree/main/github-upload/flash-games-hub-v0.3).
-Le catalogue et le manifeste doivent être publiés à la racine sous
-`catalog.json` et `hub.json`. Le Hub utilise ces fichiers pour ses mises à jour;
-les fichiers `.3dsx` et `.cia` téléchargeables sont aussi joints à la GitHub
-Release correspondante.
-Le Hub vérifie aussi leurs signatures ECDSA P-256/SHA-256 détachées
-(`catalog.json.sig` et `hub.json.sig`) avec la clé publique embarquée depuis
-`keys/manifest-signing-public.pem`. Le catalogue de la racine est la source
-canonique : le workflow le réplique dans `data/` et `romfs/`, régénère les six
-signatures correspondantes et réessaie la publication si `main` avance pendant
-la synchronisation. Il met aussi à jour le manifeste du Hub depuis la dernière
-release stable et y inscrit l'URL et le SHA-256 du CIA publié.
+## Structure du dépôt
 
-Pour publier les jeux, lance `python flash3ds/tools/publish_game_gui.py`, remplis
-la fiche et dépose les fichiers de `game-release-upload/` dans la Release
-permanente taguée `games`. L'outil met aussi à jour les catalogues locaux. Le
-guide est dans [data/README.md](data/README.md).
+| Dossier / Fichier | Rôle |
+|---|---|
+| `source/`, `include/` | Code source C++ du Hub Nintendo 3DS (interface, réseau HTTPS, vérification de signatures, bibliothèque, sauvegardes, réglages). |
+| `flash3ds/` | Moteur runtime 2D (`runtime/`), convertisseur SWF (`tools/swf2f3d.py`), analyseur/exportateur AS3/AVM2 (`tools/abc_inspect.py`), profils de jeux (`games/`) et tests (`tests/`). |
+| `catalog.json` / `catalog.json.sig` | Catalogue canonique des jeux (schéma v1, version 30 — 69 entrées dont 10 disponibles) et sa signature détachée. |
+| `data/` | Clone local du dépôt public [FlashGamesHub-Data](https://github.com/dodosiiii/FlashGamesHub-Data). |
+| `romfs/` | Ressources embarquées dans le `.3dsx` (catalogue, manifeste, certificats, clé publique, polices, jaquettes). |
+| `keys/` | Clé publique ECDSA P-256 (`manifest-signing-public.pem`) utilisée pour vérifier `catalog.json` et `hub.json`. |
+| `game swf/` | Fichiers SWF sources locaux (10 AS1/AS2 et 3 AS3). |
+| `github-upload/`, `game-release-upload/` | Paquets `.3dsx` / `.cia` préparés pour les Releases GitHub. |
+| `tests/` | Tests unitaires du catalogue, des sauvegardes et des signatures de manifestes. |
+| `build.ps1` | Script PowerShell de compilation du Hub (`FlashGamesHub.3dsx` et `FlashGamesHub.cia`). |
 
-## Compilation
+---
 
-devkitPro, devkitARM, libctru et citro2d doivent etre installes dans
-`C:\devkitPro`. Depuis PowerShell, à la racine du projet, lancer :
+## Flash Games Hub (Nintendo 3DS)
+
+### Fonctionnalités principales
+
+- **Boutique en ligne & cache hors ligne** : téléchargement HTTPS depuis [FlashGamesHub-Data](https://github.com/dodosiiii/FlashGamesHub-Data) (`catalog.json` et `hub.json`), avec débit mesuré et estimation du temps restant.
+- **Sécurité & intégrité** : vérification des signatures détachées **ECDSA P-256 / SHA-256** (`catalog.json.sig`, `hub.json.sig`), ainsi que de la taille et du SHA-256 de chaque paquet `.3dsx` / `.cia`.
+- **Bibliothèque & sauvegardes** : suivi via `sdmc:/3ds/FlashGamesHub/installed.json` (schéma v3), raccourci tactile vers le dernier jeu lancé, mises à jour atomiques (conservation de l'ancienne version en cas d'échec), et archivage optionnel des sauvegardes `.3dsx` sous `sdmc:/3ds/FlashGamesHub/saves/`.
+- **Double format** :
+  - `.3dsx` : lancé via le service `hb:ldr` de Rosalina.
+  - `.cia` : installé et lancé depuis le menu HOME (nécessite un environnement autorisant le gestionnaire de titres).
+- **Accessibilité & langues** : interface et descriptions en français et anglais (détection de la langue de la console au premier lancement), contraste élevé et texte agrandi.
+- **Contrôle de compatibilité** : blocage automatique du téléchargement/lancement si le catalogue ne déclare pas le modèle de console utilisé (Old 3DS / New 3DS) comme `supported`.
+
+### Contrôles du Hub
+
+- **Boutique (liste)** : `A` / tactile = ouvrir la fiche · `X` = rechercher · `Y` = filtrer par genre · `Select` = favoris.
+- **Fiche jeu** : `B` = retour · `Y` = basculer `.3dsx` / `.cia` · `X` = ajouter à la file de téléchargement.
+- **Bibliothèque** : `A` = lancer · `X` = mettre à jour · `Y` = favori · `B` = désinstaller.
+
+### Mises à jour du Hub
+
+La version courante est définie par `HUB_VERSION` dans le `Makefile` (`0.5.1` par défaut, surchargeable via `.\build.ps1 HUB_VERSION=0.5.1`). La clé privée de signature ne doit **jamais** être commitée : elle est fournie à GitHub Actions via le secret `HUB_SIGNING_KEY`.
+
+---
+
+## Moteur Flash3DS (`flash3ds/`)
+
+Flash3DS partage un même cœur C++ et des formats binaires compacts entre le lecteur Windows (test/debug) et la Nintendo 3DS (`citro2d` / `citro3d` / `libctru`).
+
+### 1. Moteur AVM1 (ActionScript 1 / 2)
+- Convertisseur hors ligne [`flash3ds/tools/swf2f3d.py`](flash3ds/tools/swf2f3d.py) générant `timeline.bin` (format `F3DT`), les textures (`.t3x` sur 3DS), les polices filtrées (`.bcfnt`) et l'audio.
+- Runtime C++ ([`runtime.cpp`](flash3ds/runtime/src/runtime.cpp)) gérant l'affichage 2D, les MovieClips, les boutons, les événements, les polices dynamiques, la sauvegarde (`SharedObject`) et le rapport de compatibilité `f3d_compat_report()`.
+- Modes de pointeur configurables par jeu : tactile (`touch`), Circle Pad (`stick`) ou croix directionnelle (`dpad`).
+- Interface graphique hors ligne : `flash3ds/Lancer le compilateur.bat` (`python tools/compile_gui.py`).
+
+### 2. Moteur AVM2 (ActionScript 3 — expérimental)
+Ajouté dans `flash3ds/runtime/src/` pour prendre en charge les jeux AS3 (`DoABC` + `SymbolClass` + `DefineBinaryData`) :
+
+- [`tools/abc_inspect.py`](flash3ds/tools/abc_inspect.py) : parseur ABC v46.16, analyse d'opcodes et exportateur du conteneur binaire `F3D2` (`avm2.bin`).
+- [`swf2f3d.py`](flash3ds/tools/swf2f3d.py) : exporte automatiquement `avm2.bin` lorsque des tags `DoABC` (72 / 82) sont détectés.
+- [`avm2_abc.hpp`](flash3ds/runtime/src/avm2_abc.hpp) / [`avm2_abc.cpp`](flash3ds/runtime/src/avm2_abc.cpp) : parseur ABC v46.16 et chargeur `F3D2` en C++.
+- [`avm2_vm.hpp`](flash3ds/runtime/src/avm2_vm.hpp) / [`avm2_vm.cpp`](flash3ds/runtime/src/avm2_vm.cpp) : interpréteur de bytecode (pile, locaux, scope chain, traits/héritage, `try/catch`, limite anti-boucle infinie, rapport `compat_report()`).
+- [`avm2_builtins.cpp`](flash3ds/runtime/src/avm2_builtins.cpp) : types de base AS3 (`Object`, `String`, `Array`, `Vector`, `Math`, `trace`, `getTimer`…) et API `flash.display`, `flash.events`, `flash.geom`, `flash.text`, `flash.media`, `flash.utils`, `flash.ui`, `flash.filters`, plus stubs hors ligne (`ExternalInterface`, `URLLoader`, `SharedObject`, `Security`, `Capabilities`, `fl.transitions`).
+- [`tests/avm2_test.cpp`](flash3ds/tests/avm2_test.cpp) : tests unitaires et smoke-tests sur les 3 SWF AS3 de `game swf/`.
+
+**État vérifié sur les 3 SWF AS3 locaux** : les 3 fichiers se parsent intégralement (`consumed_all=True`, 0 opcode inconnu), exécutent leurs scripts d'init et instancient leur classe racine (`Preloader`, `GamePreloader`, `com.midasplayer.MainLoader`). **Reste à faire pour les rendre visuellement jouables** : résolution paresseuse des classes Box2D croisées, `MovieClip.addFrameScript`, et branchement de l'arbre `DisplayObject` AVM2 sur le renderer 2D/3DS.
+
+---
+
+## Jeux portés & catalogue
+
+Le catalogue (`catalog.json` v30, mis à jour le `2026-12-25`) référence **69 jeux** : **10 disponibles** (tous vérifiés **Old 3DS** + **New 3DS**, en `.3dsx` et `.cia`) et **59 à venir** (`coming_soon`).
+
+### Jeux disponibles dans le catalogue
+
+| Jeu | ID | Version | Formats | Old 3DS / New 3DS |
+|---|---|---|---|---|
+| **The World's Hardest Game (1–4)** | `worlds-hardest-game-1` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Super Smash Flash** | `super-smash-flash` | `0.2.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Anodyne** | `anodyne` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Snailiad** | `snailiad` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Canabalt** | `canabalt` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Robot Wants Kitty** | `robot-wants-kitty` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Kingdom** | `kingdom` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Fear Less!** | `fear-less` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **Level Up!** | `level-up` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+| **The Blocks Cometh** | `the-blocks-cometh` | `1.0.0` | `.3dsx` + `.cia` | ✅ / ✅ |
+
+### Projets de portage Flash3DS locaux
+
+Dans [`flash3ds/games/`](flash3ds/games/) se trouvent également les profils de portage/tests Flash3DS : `2`, `3-1`, `3-2`, `4`, `6`, `7`, `8`, `9`, `10`, `age-of-war`, `duck-life`.
+
+### SWF locaux (`game swf/`)
+
+- **AS1 / AS2 (10 fichiers)** : `2.swf`, `3 (1).swf`, `3 (2).swf`, `3 (3).swf`, `3 (4).swf`, `4.swf`, `6.swf`, `7.swf`, `8.swf`, `9.swf`.
+- **AS3 / AVM2 (3 fichiers)** : `1.swf` (`GamePreloader`), `5 (1).swf` (`Preloader`), `5 (2).swf` (`com.midasplayer.MainLoader`).
+
+---
+
+## Compilation & installation
+
+### Prérequis
+
+- **devkitPro / devkitARM**, `libctru`, `citro2d`, `citro3d` dans `C:\devkitPro` (builds 3DS).
+- **Python 3** + `Pillow` (et `ffmpeg` sur le `PATH` pour l'audio/vidéo SWF).
+- **Visual Studio Build Tools (C++)** pour le lecteur Windows et les tests runtime.
+
+### Compiler le Hub (à la racine)
 
 ```powershell
-.\build.ps1
+.\build.ps1        # Produit FlashGamesHub.3dsx et FlashGamesHub.cia
+.\build.ps1 clean  # Nettoie les artefacts de build
 ```
 
-Le script synchronise les ressources, puis produit `FlashGamesHub.3dsx` et
-`FlashGamesHub.cia`. Le CIA installe l'application depuis le menu HOME avec
-son icône et sa bannière. Lancer `.\build.ps1 clean` pour nettoyer les artefacts.
+- **Installation `.cia`** : copier `FlashGamesHub.cia` sur la carte SD et l'installer avec un gestionnaire CIA compatible.
+- **Installation `.3dsx`** : copier `FlashGamesHub.3dsx` dans `/3ds/FlashGamesHub/` (catalogue et certificats déjà embarqués).
 
-L'interface et les descriptions du catalogue sont disponibles en anglais et
-en français. Au premier lancement, la langue suit celle de la console; elle
-peut ensuite être changée dans les réglages. Le contraste élevé et le texte
-agrandi sont également configurables.
-Pendant un téléchargement, le Hub affiche le débit mesuré et une estimation
-du temps restant; il permet aussi de confirmer la réinstallation d'une
-version catalogue antérieure. Ces valeurs varient selon le Wi-Fi et la carte SD.
+### Compiler / tester un jeu Flash3DS
 
-Pour une installation CIA, copie `FlashGamesHub.cia` sur la carte SD et
-installe-le avec un gestionnaire CIA compatible. Pour Homebrew Launcher,
-copie `FlashGamesHub.3dsx` dans `/3ds/FlashGamesHub/` ; le catalogue et les
-certificats sont déjà inclus dans le fichier.
+```sh
+cd flash3ds
+make test
+make new-game GAME=mon-jeu
+make convert GAME=mon-jeu SWF="../game swf/2.swf"
+make host GAME=mon-jeu   # Test sur Windows
+make 3dsx GAME=mon-jeu   # Export .3dsx
+make cia GAME=mon-jeu    # Export .cia
+```
 
-Le script copie le catalogue et le manifeste depuis le depot `data/` et prepare
-les certificats racinaires de Windows pour verifier les connexions HTTPS. La
-page Mises à jour compare la version du Hub avec le manifeste publié. La
-version est définie par `HUB_VERSION` dans le Makefile (0.5.0 par défaut) et
-peut être remplacée à la compilation, par exemple
-`.\build.ps1 HUB_VERSION=0.5.0`. Le manifeste publié annonce la version
-0.5.0, exige au minimum la version 0.5.0 et pointe vers le CIA de la release
-`V0.5.0`; le workflow signe les manifestes après leur mise à jour.
-Le catalogue
-peut fournir `added_at` (horodatage Unix) et `release_notes` pour chaque jeu;
-ces propriétés restent facultatives pour les catalogues existants.
-La bibliothèque lit `sdmc:/3ds/FlashGamesHub/installed.json` pour comparer les
-versions des jeux installés au catalogue. Le schéma v3 mémorise aussi le
-dernier lancement et migre les listes plus anciennes. L'onglet Jeux propose un
-raccourci tactile vers le jeu récemment lancé. Depuis la page Mises à jour, le Hub
-peut télécharger une mise à jour disponible, vérifier sa taille et son SHA-256,
-puis remplacer le fichier du jeu en conservant l'ancienne version en cas d'échec.
-Lors de la désinstallation d'un jeu `.3dsx`, le Hub propose de conserver ou de
-supprimer ses sauvegardes. Celles conservées sont archivées sous
-`sdmc:/3ds/FlashGamesHub/saves/` et restaurées lors de la prochaine installation
-du jeu. Les sauvegardes des jeux `.cia` restent gérées par le système.
-Les paquets `.3dsx` du catalogue peuvent être téléchargés, vérifiés par taille
-et SHA-256, puis ajoutés à la bibliothèque. La bibliothèque lance ces fichiers
-via le service `hb:ldr` de Rosalina. Les jeux `.cia` sont installés sur la carte
-SD et peuvent être lancés ou désinstallés depuis la bibliothèque. L'installation
-des CIA demande un environnement 3DS qui autorise le gestionnaire de titres.
-Dans le Store, toucher un jeu ou appuyer sur `A` ouvre sa fiche. La fiche
-présente la description, l'état des captures fournies et le bouton de
-téléchargement ou d'installation. `B` revient à la liste; `Y` change le format
-quand le jeu propose `.3dsx` et `.cia`. `X` ajoute le jeu à la file de
-téléchargement; les téléchargements en attente démarrent automatiquement à la
-fin du paquet actif. Dans la liste, `X` ouvre la recherche,
-`Y` change le genre et `Select` affiche uniquement les favoris.
-Dans la bibliothèque, `A` lance le jeu sélectionné si le service Rosalina est
-disponible, `X` met à jour le jeu, `Y` change son favori et `B` ouvre la
-confirmation de désinstallation.
-Les réglages mémorisent la vérification automatique, le format, le tri
-(statut, nom, taille ou date) et les options d'accessibilité. Les nouveaux jeux
-sont signalés jusqu'à ce que l'onglet Boutique soit quitté.
-Le téléchargement depuis le Hub et le lancement depuis la bibliothèque sont
-bloqués si le catalogue ne marque pas le modèle de console utilisé comme
-compatible. Cela évite de lancer un paquet de test déclaré non vérifié.
+### Publier un jeu dans le catalogue
 
-Les tests sur emulateur et sur console seront effectues apres la fin du Hub.
+Lancer l'assistant graphique :
 
-Pour activer la signature automatique, ajouter le contenu du fichier de clé
-privée généré localement comme secret de dépôt nommé `HUB_SIGNING_KEY` dans
-**Settings → Secrets and variables → Actions**. La clé publique reste dans le
-dépôt; la clé privée ne doit jamais y être commitée. Si la clé privée a été
-exposée, génère une nouvelle paire et remplace aussi ce secret.
+```powershell
+python flash3ds/tools/publish_game_gui.py
+```
+
+Il met à jour les catalogues locaux et prépare les paquets dans `game-release-upload/` pour la Release permanente taguée `games` (voir [data/README.md](data/README.md)).

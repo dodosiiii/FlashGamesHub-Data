@@ -65,21 +65,21 @@ constexpr const char* kTabLabels[kPageCount] = {"Boutique", "Jeux", "Màj", "Sto
 
 // Palette : un fond sombre neutre, une seule couleur d'accent, des couleurs
 // d'etat reservees aux statuts.
-constexpr u32 kBg = C2D_Color32(16, 18, 27, 255);
-constexpr u32 kBgTop = C2D_Color32(30, 34, 52, 255);
-constexpr u32 kBgBottom = C2D_Color32(11, 12, 19, 255);
+constexpr u32 kBg = C2D_Color32(13, 17, 28, 255);
+constexpr u32 kBgTop = C2D_Color32(24, 33, 56, 255);
+constexpr u32 kBgBottom = C2D_Color32(10, 13, 22, 255);
 constexpr u32 kShadow = C2D_Color32(7, 8, 11, 255);
-constexpr u32 kSurface = C2D_Color32(27, 31, 44, 255);
+constexpr u32 kSurface = C2D_Color32(28, 36, 56, 255);
 constexpr u32 kSurface2 = C2D_Color32(39, 44, 62, 255);
-constexpr u32 kBorder = C2D_Color32(58, 65, 90, 255);
-constexpr u32 kText = C2D_Color32(235, 237, 243, 255);
-constexpr u32 kMutedDefault = C2D_Color32(172, 178, 196, 255);
-constexpr u32 kFaintDefault = C2D_Color32(128, 135, 154, 255);
+constexpr u32 kBorder = C2D_Color32(70, 84, 118, 255);
+constexpr u32 kText = C2D_Color32(246, 248, 252, 255);
+constexpr u32 kMutedDefault = C2D_Color32(196, 204, 222, 255);
+constexpr u32 kFaintDefault = C2D_Color32(158, 168, 192, 255);
 u32 kMuted = kMutedDefault;
 u32 kFaint = kFaintDefault;
-constexpr u32 kAccent = C2D_Color32(255, 128, 66, 255);
-constexpr u32 kAccentDim = C2D_Color32(64, 40, 32, 255);
-constexpr u32 kOnAccent = C2D_Color32(24, 16, 12, 255);
+constexpr u32 kAccent = C2D_Color32(82, 168, 255, 255);
+constexpr u32 kAccentDim = C2D_Color32(28, 52, 88, 255);
+constexpr u32 kOnAccent = C2D_Color32(8, 18, 32, 255);
 constexpr u32 kWhite = C2D_Color32(255, 255, 255, 235);
 constexpr u32 kOk = C2D_Color32(96, 198, 132, 255);
 constexpr u32 kWarn = C2D_Color32(240, 186, 78, 255);
@@ -122,9 +122,9 @@ constexpr float kGameUpdateButtonX = 166.0f;
 constexpr float kGameUpdateButtonW = 144.0f;
 constexpr float kLangFrX = 22.0f;
 constexpr float kLangEnX = 162.0f;
-constexpr float kLangY = 54.0f;
+constexpr float kLangY = 62.0f;
 constexpr float kLangW = 128.0f;
-constexpr float kLangH = 24.0f;
+constexpr float kLangH = 18.0f;
 constexpr float kClearCacheX = 10.0f;
 constexpr float kClearCacheY = 174.0f;
 constexpr float kClearCacheW = 300.0f;
@@ -138,7 +138,8 @@ C3D_RenderTarget* gTop = nullptr;
 C3D_RenderTarget* gBottom = nullptr;
 C2D_TextBuf gTextBuffer = nullptr;
 C2D_TextBuf gMeasureBuffer = nullptr;
-C2D_Font gHubFont = nullptr;
+C2D_Font gHubFont = nullptr;  // police choisie pour le texte en cours
+C2D_Font gFonts[3]{};          // Poppins en trois tailles natives (aucun redimensionnement)
 C2D_SpriteSheet gStoreScreenshotSheet = nullptr;
 char gStoreScreenshotSheetPath[256]{};
 char gPendingScreenshotCachePath[256]{};
@@ -151,7 +152,7 @@ struct TileIconEntry {
     bool loaded;
     unsigned nextRetryFrame;  // image absente : on reessaie plus tard (telechargement en cours)
 };
-constexpr std::size_t kTileIconCacheSize = 12;
+constexpr std::size_t kTileIconCacheSize = 32;
 TileIconEntry gTileIconCache[kTileIconCacheSize]{};
 std::size_t gNextTileIconCacheEntry = 0;
 C2D_SpriteSheet gRetiredTileSheets[kTileIconCacheSize]{};
@@ -257,6 +258,7 @@ char gGenres[kMaxGenres][48]{};
 std::size_t gGenreCount = 0;
 std::size_t gGenreFilterIndex = 0;
 char gSearchQuery[128]{};
+bool gSearchKeyboardOpen = false;
 bool gFavoritesOnly = false;
 bool gStoreCiaFormat = false;
 bool gIsNew3DS = false;
@@ -658,14 +660,23 @@ WrapCache gNotesWrap{};
 // La police systeme fait 30 px de haut a l'echelle 1.0. Si la hauteur finale n'est
 // pas un nombre entier de pixels, chaque glyphe est re-echantillonne (filtre
 // lineaire) et devient flou : on arrondit donc a un nombre entier de pixels.
-float crisp(float scale) {
+// Taille voulue en pixels (hauteur de ligne utilisee par la mise en page).
+int nominalPx(float scale) {
     if (gLargeText) scale *= 1.12f;
-    int px = static_cast<int>(scale * 30.0f + 0.5f);
-    if (px < 12) px = 12;
-    return static_cast<float>(px) / 30.0f;
+    const int px = static_cast<int>(scale * 30.0f + 0.5f);
+    return px < 13 ? 13 : px;
 }
 
-float lineHeight(float scale) { return crisp(scale) * 30.0f; }
+// Choisit la police et renvoie l'echelle qui l'affiche pixel pour pixel.
+float crisp(float scale) {
+    constexpr float kCellHeight[3] = {18.0f, 22.0f, 26.0f};
+    const int px = nominalPx(scale);
+    const int tier = px <= 13 ? 0 : (px <= 15 ? 1 : 2);
+    gHubFont = gFonts[tier];
+    return (gHubFont ? kCellHeight[tier] : static_cast<float>(px)) / 30.0f;
+}
+
+float lineHeight(float scale) { return static_cast<float>(nominalPx(scale)); }
 
 bool isContinuationByte(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
@@ -674,8 +685,8 @@ void drawRect(float x, float y, float width, float height, u32 color) {
 }
 
 // Rectangle aux coins legerement arrondis.
-void drawCard(float x, float y, float width, float height, u32 color) {
-    float r = 5.0f;
+void fillRound(float x, float y, float width, float height, u32 color) {
+    float r = 7.0f;
     if (r > width / 2.0f) r = width / 2.0f;
     if (r > height / 2.0f) r = height / 2.0f;
     drawRect(x + r, y, width - 2 * r, height, color);
@@ -688,10 +699,20 @@ void drawCard(float x, float y, float width, float height, u32 color) {
     C2D_DrawCircleSolid(x + width - r, y + height - r, z, r, color);
 }
 
+// Les surfaces recoivent automatiquement ombre et lisere.
+void drawCard(float x, float y, float width, float height, u32 color) {
+    if (color != kSurface) {
+        fillRound(x, y, width, height, color);
+        return;
+    }
+    fillRound(x, y, width, height, kBorder);
+    fillRound(x + 1, y + 1, width - 2, height - 2, color);
+}
+
 void drawCardOutlined(float x, float y, float width, float height, u32 fill, u32 border) {
-    drawCard(x, y + 2, width, height, kShadow);  // ombre portee : donne du relief aux cartes
-    drawCard(x, y, width, height, border);
-    drawCard(x + 1, y + 1, width - 2, height - 2, fill);
+    fillRound(x, y + 3, width, height, kShadow);
+    fillRound(x, y, width, height, border);
+    fillRound(x + 1, y + 1, width - 2, height - 2, fill);
 }
 
 void drawPill(float x, float y, float width, float height, u32 color) {
@@ -720,9 +741,10 @@ void copyBoundedText(char* output, std::size_t capacity, const char* input) {
 
 void drawText(const char* value, float x, float y, float scale, u32 color) {
     if (!value || !value[0]) return;
+    const float nominal = lineHeight(scale);
     scale = crisp(scale);
     x = std::floor(x + 0.5f);
-    y = std::floor(y + 0.5f);
+    y = std::floor(y + (nominal - scale * 30.0f) / 2.0f + 0.5f);  // recentre la cellule
     C2D_Text text;
     if (gHubFont) C2D_TextFontParse(&text, gHubFont, gTextBuffer, value);
     else C2D_TextParse(&text, gTextBuffer, value);
@@ -733,9 +755,10 @@ void drawText(const char* value, float x, float y, float scale, u32 color) {
 // Gras simule : meme texte dessine deux fois avec 1 px d'ecart (reste net, pas de flou).
 void drawBold(const char* value, float x, float y, float scale, u32 color) {
     if (!value || !value[0]) return;
+    const float nominal = lineHeight(scale);
     scale = crisp(scale);
     x = std::floor(x + 0.5f);
-    y = std::floor(y + 0.5f);
+    y = std::floor(y + (nominal - scale * 30.0f) / 2.0f + 0.5f);  // recentre la cellule
     C2D_Text text;
     if (gHubFont) C2D_TextFontParse(&text, gHubFont, gTextBuffer, value);
     else C2D_TextParse(&text, gTextBuffer, value);
@@ -1294,6 +1317,13 @@ bool isNewGame(const char* id) {
 
 bool saveSeenGameIds() {
     if (!gCatalogLoaded) return true;
+    static bool saved = false;
+    static u64 savedVersion = 0;
+    const u64 version = static_cast<u64>(gCatalog.catalogVersion);
+    if (saved && version == savedVersion) return true;
+    bool unchanged = gSeenGameListLoaded && gSeenGameCount == gCatalog.count;
+    for (std::size_t i = 0; unchanged && i < gCatalog.count; ++i) unchanged = !isNewGame(gCatalog.games[i].id);
+    if (unchanged) return true;
     mkdir("sdmc:/3ds", 0777);
     mkdir(kDataDirectory, 0777);
     FILE* file = std::fopen(kSeenGamesTempPath, "wb");
@@ -1313,7 +1343,9 @@ bool saveSeenGameIds() {
         copyBoundedText(gSeenGameIds[i], sizeof(gSeenGameIds[i]), gCatalog.games[i].id);
     }
     gSeenGameListLoaded = true;
-    return true;
+    const bool written = true;
+    if (written) { saved = true; savedVersion = version; }
+    return written;
 }
 
 u64 installedGamesBytes();
@@ -1330,6 +1362,16 @@ void readStorageStats() {
     gStorageTotalBytes = static_cast<u64>(resource.clusterSize) * resource.totalClusters;
     gStorageFreeBytes = static_cast<u64>(resource.clusterSize) * resource.freeClusters;
     gStorageAvailable = true;
+}
+
+void refreshStorageIfChanged() {
+    static u64 lastSignature = ~0ULL;
+    u64 signature = gInstalledGames.count;
+    for (std::size_t n = 0; n < gInstalledGames.count; ++n)
+        signature = signature * 31 + gInstalledGames.games[n].sizeBytes;
+    if (signature == lastSignature && gStorageAvailable) return;
+    lastSignature = signature;
+    readStorageStats();
 }
 
 void showToast(const char* message) {
@@ -1374,6 +1416,21 @@ void rebuildGenres() {
     }
 }
 
+// Minuscule sans accent (UTF-8, lettres latines) ; avance le pointeur.
+char foldNext(const char*& p) {
+    const unsigned char c = static_cast<unsigned char>(*p++);
+    if (c >= 'A' && c <= 'Z') return static_cast<char>(c + 32);
+    if (c != 0xC3 || !*p) return static_cast<char>(c);
+    const unsigned char d = static_cast<unsigned char>(*p++) | 0x20;
+    if (d >= 0xA0 && d <= 0xA5) return 'a';
+    if (d == 0xA7) return 'c';
+    if (d >= 0xA8 && d <= 0xAB) return 'e';
+    if (d >= 0xAC && d <= 0xAF) return 'i';
+    if (d >= 0xB2 && d <= 0xB6) return 'o';
+    if (d >= 0xB9 && d <= 0xBC) return 'u';
+    return static_cast<char>(d);
+}
+
 bool containsText(const char* text, const char* query) {
     if (!query || !query[0]) return true;
     if (!text) return false;
@@ -1381,15 +1438,9 @@ bool containsText(const char* text, const char* query) {
         const char* a = start;
         const char* b = query;
         while (*a && *b) {
-            char left = *a;
-            char right = *b;
-            if (left >= 'A' && left <= 'Z') left = static_cast<char>(left - 'A' + 'a');
-            if (right >= 'A' && right <= 'Z') right = static_cast<char>(right - 'A' + 'a');
-            if (left != right) break;
-            ++a;
-            ++b;
+            if (foldNext(a) != foldNext(b)) break;
+            if (!*b) return true;
         }
-        if (!*b) return true;
     }
     return false;
 }
@@ -1397,9 +1448,19 @@ bool containsText(const char* text, const char* query) {
 bool matchesFilters(const CatalogGame& game) {
     if (gFavoritesOnly && !isFavorite(game.id)) return false;
     if (gGenreFilterIndex > 0 && std::strcmp(game.genre, gGenres[gGenreFilterIndex - 1]) != 0) return false;
-    return containsText(game.name, gSearchQuery) || containsText(game.description, gSearchQuery) ||
-           containsText(game.genre, gSearchQuery) || containsText(localizedGenre(game.genre), gSearchQuery) ||
-           containsText(game.developer, gSearchQuery);
+    // Chaque mot doit apparaitre dans au moins un champ.
+    const char* cursor = gSearchQuery;
+    while (*cursor) {
+        while (*cursor == ' ') ++cursor;
+        char word[sizeof(gSearchQuery)];
+        std::size_t n = 0;
+        while (*cursor && *cursor != ' ' && n + 1 < sizeof(word)) word[n++] = *cursor++;
+        word[n] = '\0';
+        if (n && !(containsText(game.name, word) || containsText(game.description, word) ||
+                   containsText(game.genre, word) || containsText(localizedGenre(game.genre), word) ||
+                   containsText(game.developer, word))) return false;
+    }
+    return true;
 }
 
 void clampScroll(std::size_t selection, std::size_t count, std::size_t rows, std::size_t* scroll) {
@@ -1766,30 +1827,110 @@ void toggleGroupFavorite(std::size_t position) {
     }
 }
 
-void editStoreSearch() {
-    static SwkbdState keyboard{};
-    static char query[sizeof(gSearchQuery)]{};
-    std::memset(&keyboard, 0, sizeof(keyboard));
-    swkbdInit(&keyboard, SWKBD_TYPE_NORMAL, 2, 32);
-    swkbdSetValidation(&keyboard, SWKBD_ANYTHING, 0, 0);
-    swkbdSetHintText(&keyboard, L("Nom, genre ou description"));
-    copyBoundedText(query, sizeof(query), gSearchQuery);
-    swkbdSetInitialText(&keyboard, query);
-    swkbdSetButton(&keyboard, SWKBD_BUTTON_LEFT, L("Effacer"), false);
-    swkbdSetButton(&keyboard, SWKBD_BUTTON_RIGHT, L("Chercher"), true);
-    const SwkbdButton result = swkbdInputText(&keyboard, query, sizeof(query));
-    if (result == SWKBD_BUTTON_NONE) {
-        const SwkbdResult keyboardResult = swkbdGetResult(&keyboard);
-        if (keyboardResult == SWKBD_INVALID_INPUT || keyboardResult == SWKBD_OUTOFMEM) {
-            showToast(L("Clavier de recherche indisponible"));
-        }
+// Clavier integre : aucun applet systeme lance, resultats mis a jour en direct.
+struct KeyRect { float x, y, w, h; char value; };
+constexpr int kKeyCount = 40;
+char gFlashKey = 0;
+unsigned gFlashUntil = 0;
+
+// Une seule description des touches : le dessin et le tactile ne peuvent pas diverger.
+void buildKeyboard(KeyRect (&keys)[kKeyCount]) {
+    const char* rows[] = {"1234567890", "azertyuiop", "qsdfghjklm", "wxcvbn"};
+    int n = 0;
+    for (int row = 0; row < 4; ++row) {
+        const float left = row == 3 ? 36.0f : 5.0f;
+        for (int i = 0; rows[row][i]; ++i)
+            keys[n++] = {left + i * 31, 48.0f + row * 37, 29, 32, rows[row][i]};
+    }
+    keys[n++] = {226, 159, 58, 32, '\b'};
+    keys[n++] = {5, 197, 66, 36, '\f'};
+    keys[n++] = {75, 197, 170, 36, ' '};
+    keys[n++] = {249, 197, 66, 36, '\n'};
+}
+
+void editStoreSearch() { gSearchKeyboardOpen = true; }
+
+void typeSearch(char value) {
+    std::size_t length = std::strlen(gSearchQuery);
+    if (value) {
+        if (length >= 32 || (value == ' ' && (!length || gSearchQuery[length - 1] == ' '))) return;
+        gSearchQuery[length++] = value;
+    } else if (length) {
+        do { --length; } while (length && isContinuationByte(gSearchQuery[length]));
+    } else {
         return;
     }
-    if (result == SWKBD_BUTTON_LEFT) query[0] = '\0';
-    if (result == SWKBD_BUTTON_RIGHT || result == SWKBD_BUTTON_LEFT) {
-        query[sizeof(query) - 1] = '\0';
-        copyBoundedText(gSearchQuery, sizeof(gSearchQuery), query);
-        rebuildFilter();
+    gSearchQuery[length] = '\0';
+    rebuildFilter();
+}
+
+void drawSearchKeyboard() {
+    // Champ de recherche avec loupe et curseur clignotant.
+    fillRound(5, 6, 310, 34, kAccent);
+    fillRound(7, 8, 306, 30, kSurface);
+    C2D_DrawCircleSolid(20, 21, kDepth, 6, kMuted);
+    C2D_DrawCircleSolid(20, 21, kDepth, 4, kSurface);
+    C2D_DrawLine(24, 25, kMuted, 29, 30, kMuted, 2, kDepth);
+    char count[32];
+    std::snprintf(count, sizeof(count), "%u %s%s", static_cast<unsigned>(gFilteredCount),
+                  gLang == 1 ? "result" : "résultat", gFilteredCount > 1 ? "s" : "");
+    drawRight(count, 305, 16, 0.42f, gFilteredCount ? kMuted : kBad);
+    const char* shown = gSearchQuery;  // fin du texte visible si la saisie est longue
+    while (*shown && textWidth(shown, 0.47f) > 170.0f) ++shown;
+    if (*shown) drawText(shown, 37, 16, 0.47f, kText);
+    else drawText(gLang == 1 ? "Search..." : "Rechercher...", 42, 16, 0.47f, kFaint);
+    if ((gFrame / 30) % 2 == 0) drawRect(38 + textWidth(shown, 0.47f), 15, 2, 16, kAccent);
+
+    KeyRect keys[kKeyCount];
+    buildKeyboard(keys);
+    for (const KeyRect& k : keys) {
+        const bool pressed = k.value == gFlashKey && static_cast<unsigned>(gFrame) < gFlashUntil;
+        const bool special = k.value == '\b' || k.value == '\f';
+        const u32 fill = pressed || k.value == '\n' ? kAccent : special ? kAccentDim : kSurface2;
+        const u32 ink = pressed || k.value == '\n' ? kOnAccent : kText;
+        const float y = k.y + (pressed ? 2.0f : 0.0f);
+        if (!pressed) fillRound(k.x, k.y + 3, k.w, k.h, kShadow);
+        fillRound(k.x, y, k.w, k.h, fill);
+        const float cx = k.x + k.w / 2.0f;
+        if (k.value == '\b') {  // icone "effacer"
+            C2D_DrawTriangle(cx - 14, y + 16, ink, cx - 6, y + 9, ink, cx - 6, y + 23, ink, kDepth);
+            drawRect(cx - 6, y + 9, 18, 14, ink);
+            C2D_DrawLine(cx - 1, y + 12, fill, cx + 7, y + 20, fill, 2, kDepth);
+            C2D_DrawLine(cx - 1, y + 20, fill, cx + 7, y + 12, fill, 2, kDepth);
+            continue;
+        }
+        char label[16] = {static_cast<char>(k.value >= 'a' && k.value <= 'z' ? k.value - 32 : k.value), '\0'};
+        float scale = 0.55f;
+        if (k.value == '\f') std::snprintf(label, sizeof(label), "%s", gLang == 1 ? "Clear" : "Vider");
+        if (k.value == ' ') std::snprintf(label, sizeof(label), "%s", gLang == 1 ? "space" : "espace");
+        if (k.value == '\n') std::snprintf(label, sizeof(label), "OK");
+        if (k.value == '\f' || k.value == ' ') scale = 0.44f;
+        drawCentered(label, cx, y + (k.h - lineHeight(scale)) / 2.0f, scale, ink);
+    }
+}
+
+void handleSearchKeyboard(u32 down) {
+    if (down & (KEY_A | KEY_START)) gSearchKeyboardOpen = false;
+    else if (down & KEY_B) {
+        if (gSearchQuery[0]) typeSearch('\0');
+        else gSearchKeyboardOpen = false;
+    } else if (down & KEY_X) {
+        typeSearch(' ');
+    } else if (down & KEY_TOUCH) {
+        touchPosition touch{};
+        hidTouchRead(&touch);
+        KeyRect keys[kKeyCount];
+        buildKeyboard(keys);
+        for (const KeyRect& k : keys) {
+            if (touch.px < k.x - 1 || touch.px >= k.x + k.w + 1 ||
+                touch.py < k.y - 2 || touch.py >= k.y + k.h + 3) continue;
+            gFlashKey = k.value;
+            gFlashUntil = static_cast<unsigned>(gFrame) + 8;
+            if (k.value == '\n') gSearchKeyboardOpen = false;
+            else if (k.value == '\f') { gSearchQuery[0] = '\0'; rebuildFilter(); }
+            else typeSearch(k.value == '\b' ? '\0' : k.value);
+            break;
+        }
     }
 }
 
@@ -2458,7 +2599,8 @@ void drawStatusPill(float x, float y, float width, const char* label, u32 dot) {
 }
 
 void drawButton(float x, float y, float width, float height, const char* label, bool enabled) {
-    drawCard(x, y, width, height, enabled ? kAccent : kSurface2);
+    fillRound(x, y + 3, width, height, kShadow);
+    fillRound(x, y, width, height, enabled ? kAccent : kSurface2);
     const float scale = 0.42f;
     drawCentered(label, x + width / 2.0f, y + (height - lineHeight(scale)) / 2.0f, scale,
                  enabled ? kOnAccent : kFaint);
@@ -2467,7 +2609,9 @@ void drawButton(float x, float y, float width, float height, const char* label, 
 void drawChip(float x, float y, float width, const char* label, bool active, bool strong) {
     const u32 fill = strong ? kAccent : (active ? kAccentDim : kSurface2);
     const u32 color = strong ? kOnAccent : (active ? kAccent : kMuted);
-    drawPill(x, y, width, kChipHeight, fill);
+    drawPill(x, y + 2, width, kChipHeight, kShadow);
+    drawPill(x, y, width, kChipHeight, active || strong ? kAccent : kBorder);
+    drawPill(x + 1, y + 1, width - 2, kChipHeight - 2, fill);
     char fitted[64];
     fitText(label, width - 16.0f, 0.34f, fitted, sizeof(fitted));
     drawCentered(fitted, x + width / 2.0f, y + (kChipHeight - lineHeight(0.34f)) / 2.0f, 0.34f, color);
@@ -2510,6 +2654,9 @@ C2D_SpriteSheet loadTileIcon(const CatalogGame* game) {
         }
     }
     if (found && (found->sheet || gFrame < found->nextRetryFrame)) return found->sheet;
+    static unsigned lastLoadFrame = 0;
+    if (lastLoadFrame == static_cast<unsigned>(gFrame)) return nullptr;
+    lastLoadFrame = static_cast<unsigned>(gFrame);
 
     TileIconEntry& entry = found ? *found : gTileIconCache[gNextTileIconCacheEntry];
     if (!found) {
@@ -2575,7 +2722,7 @@ void freeTileIconCache() {
 void drawTopHeader() {
     C2D_DrawRectangle(0, 0, kDepth, kTopWidth, 34, kSurface2, kSurface2, kSurface, kSurface);
     drawRect(0, 34, kTopWidth, 1, kBorder);
-    C2D_DrawRectangle(0, 35, kDepth, 120, 1, kAccent, kAccentDim, kAccent, kAccentDim);
+    C2D_DrawRectangle(0, 35, kDepth, kTopWidth, 2, kAccent, kAccentDim, kAccent, kAccentDim);
     drawCard(16, 8, 18, 18, kAccent);
     drawCentered("F", 25, 9.5f, 0.5f, kOnAccent);
     drawBold("Flash Games Hub", 44, 9, 0.55f, kText);
@@ -3160,8 +3307,12 @@ void drawScrollbar(float top, float height, std::size_t count, std::size_t rows,
 
 void drawPanelMessage(const char* title, const char* message) {
     drawCardOutlined(10, 52, 300, 140, kSurface, kBorder);
-    drawCentered(title, 160, 76, 0.5f, kText);
-    drawCentered(message, 160, 102, 0.34f, kMuted);
+    drawPill(130, 62, 60, 5, kAccent);
+    drawCentered(title, 160, 76, 0.56f, kText);
+    WrappedText wrapped{};
+    wrapText(message, 276.0f, 0.42f, 3, &wrapped);
+    for (int i = 0; i < static_cast<int>(wrapped.count); ++i)
+        drawCentered(wrapped.lines[i], 160, 104 + i * 17, 0.42f, kMuted);
 }
 
 void drawFavoriteMarker(float x, float y, bool favorite, u32 rowColor) {
@@ -3559,7 +3710,7 @@ void drawSegmented(float x, float y, float width, float height, const char* left
 
 void drawBottomSettings() {
     drawCardOutlined(10, 42, 300, 166, kSurface, kBorder);
-    drawText(L("LANGUE"), 22, 47, 0.30f, kFaint);
+    drawText(L("LANGUE"), 22, 45, 0.30f, kFaint);
     drawButton(kLangFrX, kLangY, kLangW, kLangH, "Français", gLang == 0);
     drawButton(kLangEnX, kLangY, kLangW, kLangH, "English", gLang == 1);
     const char* sort = gStoreSortMode == 1 ? L("Nom") :
@@ -3571,7 +3722,9 @@ void drawBottomSettings() {
     drawText(L("Format par défaut"), 22, 106, 0.31f, kMuted);
     drawSegmented(190, 104, 108, 19, ".3dsx", ".cia", gDefaultCiaFormat);
     drawText(L("Tri boutique"), 22, 128, 0.31f, kMuted);
-    drawChip(190, 125, 108, sort, gStoreSortMode != 0, false);
+    drawPill(190, 125, 108, 19, kBorder);
+    drawPill(191, 126, 106, 17, gStoreSortMode != 0 ? kAccentDim : kSurface2);
+    drawCentered(sort, 244, 128, 0.31f, kText);
     drawText(L("Contraste élevé"), 22, 150, 0.31f, kMuted);
     drawSwitch(260, 148.5f, gHighContrast);
     drawText(L("Texte agrandi"), 22, 172, 0.31f, kMuted);
@@ -3592,6 +3745,11 @@ void drawBottomScreen() {
     C2D_TargetClear(gBottom, kBg);
     C2D_SceneBegin(gBottom);
     C2D_DrawRectangle(0, 0, kDepth, kBottomWidth, kScreenHeight, kBgTop, kBgTop, kBgBottom, kBgBottom);
+    // Clavier en plein ecran (une confirmation reste prioritaire).
+    if (gSearchKeyboardOpen && !gConfirmUninstall && !gConfirmReinstall && !gConfirmReleaseNotes) {
+        drawSearchKeyboard();
+        return;
+    }
     drawTabBar();
     switch (gCurrentPage) {
         case kPageStore: drawBottomStore(); break;
@@ -3632,7 +3790,7 @@ void changePage(int direction) {
     }
     gCurrentPage = (gCurrentPage + kPageCount + direction) % kPageCount;
     if (gCurrentPage != kPageStore) closeStoreDetail();
-    if (gCurrentPage == kPageStorage) readStorageStats();
+    if (gCurrentPage == kPageStorage) refreshStorageIfChanged();
 }
 
 void goToPage(int page) {
@@ -3642,7 +3800,7 @@ void goToPage(int page) {
     }
     gCurrentPage = page;
     if (gCurrentPage != kPageStore) closeStoreDetail();
-    if (gCurrentPage == kPageStorage) readStorageStats();
+    if (gCurrentPage == kPageStorage) refreshStorageIfChanged();
 }
 
 void moveSelection(int direction) {
@@ -3873,6 +4031,11 @@ void handleInput() {
     hidScanInput();
     const u32 down = hidKeysDown();
     const u32 held = hidKeysHeld();
+
+    if (gSearchKeyboardOpen && !gConfirmUninstall && !gConfirmReinstall && !gConfirmReleaseNotes) {
+        handleSearchKeyboard(down);
+        return;
+    }
 
     if (gConfirmUninstall || gConfirmReinstall || gConfirmReleaseNotes) {
         if (gConfirmUninstall && selectedGameHasManagedSaves() && (down & KEY_Y)) {
@@ -4221,7 +4384,9 @@ void drawStartupStatus(const char* status) {
 }
 
 void shutdownGraphics() {
-    C3D_FrameSync();
+    // Pendant une fermeture par HOME, l'application n'a plus le GPU : attendre
+    // l'image suivante bloquerait indefiniment.
+    if (!aptShouldClose()) C3D_FrameSync();
     retireScreenshotSheet(gStoreScreenshotSheet);
     gStoreScreenshotSheet = nullptr;
     flushRetiredScreenshots();
@@ -4230,7 +4395,10 @@ void shutdownGraphics() {
     C3D_RenderTargetDelete(gTop);
     C2D_TextBufDelete(gMeasureBuffer);
     C2D_TextBufDelete(gTextBuffer);
-    if (gHubFont) C2D_FontFree(gHubFont);
+    for (C2D_Font& font : gFonts) {
+        if (font) C2D_FontFree(font);
+        font = nullptr;
+    }
     C2D_Fini();
     C3D_Fini();
     gfxExit();
@@ -4248,9 +4416,13 @@ int main() {
     const bool powerReady = R_SUCCEEDED(ptmuInit());
     gPowerReady = powerReady;
     gConsoleModelKnown = R_SUCCEEDED(APT_CheckNew3DS(&gIsNew3DS));
-    drawStartupStatus("Ouverture des donnees...");
     gRomfsReady = R_SUCCEEDED(romfsInit());
-    if (gRomfsReady) gHubFont = C2D_FontLoad("romfs:/fonts/hub-font.bcfnt");
+    if (gRomfsReady) {
+        gFonts[0] = C2D_FontLoad("romfs:/fonts/ui8.bcfnt");
+        gFonts[1] = C2D_FontLoad("romfs:/fonts/ui9.bcfnt");
+        gFonts[2] = C2D_FontLoad("romfs:/fonts/ui11.bcfnt");
+    }
+    drawStartupStatus("Ouverture des donnees...");
     drawStartupStatus("Lecture des parametres...");
     loadSettings();
     gStoreCiaFormat = gDefaultCiaFormat;
@@ -4283,13 +4455,15 @@ int main() {
     rebuildGenres();
     rebuildFilter();
     drawStartupStatus("Calcul du stockage...");
-    readStorageStats();
+    refreshStorageIfChanged();
     if (safeMode) showToast(L("Mode sans échec"));
 
     // Sans aucun catalogue local, on telecharge meme si la verification auto est desactivee.
     if (!safeMode && (gAutoCheckUpdates || !gCatalogLoaded)) startCatalogDownload(gCatalogLoaded ? gCatalog.catalogVersion : 0);
 
-    bool initialCiaSyncPending = true;
+    drawStartupStatus("Verification des jeux installes...");
+    syncInstalledCiaGames();
+    bool initialCiaSyncPending = false;
     while (aptMainLoop() && !gQuit) {
         applyDownloadedCatalog();
         handleInput();

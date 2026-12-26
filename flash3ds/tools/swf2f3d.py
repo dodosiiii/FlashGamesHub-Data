@@ -3132,7 +3132,7 @@ def map_swf_clip_event_flags(raw_flags: int) -> int:
         (0x00001000, 0x00000800),  # ReleaseOutside
         (0x00000800, 0x00001000),  # Release
         (0x00000400, 0x00002000),  # Press
-        (0x00000200, 0x00000200),  # Initialize
+        (0x00000200, 0x00010000),  # Initialize
         (0x00000100, 0x00008000),  # Data
         (0x00010000, 0x00004000),  # DragOut
         (0x00020000, 0x00020000),  # KeyPress
@@ -4682,7 +4682,8 @@ def parse_swf(
                 font_glyph_codes[font_id] = glyph_codes
             elif tag_code in (13, 62):
                 font_id, glyph_codes = parse_define_font_info_codes(payload, tag_code)
-                font_glyph_codes.setdefault(font_id, glyph_codes)
+                if glyph_codes and not font_glyph_codes.get(font_id):
+                    font_glyph_codes[font_id] = glyph_codes
             elif tag_code == 74:
                 csm_setting = parse_csm_text_settings(payload)
                 csm_text_settings[csm_setting["text_id"]] = csm_setting
@@ -5349,6 +5350,8 @@ def parse_swf(
     occupied_character_ids = set(bitmap_assets) | set(shapes) | set(sprites) | set(buttons)
     next_clipped_bitmap_id = max(occupied_character_ids, default=0) + 1
     color_matrix_bitmap_cache = {}
+    group_filter_cache = {}
+    next_temp_group_id = -1
 
     def color_matrix_rgba(color: int, matrix: tuple[float, ...]) -> int:
         channels = color.to_bytes(4, "big")
@@ -6363,7 +6366,7 @@ def parse_swf(
         scale: tuple[float, float],
     ) -> bool:
         """Rasterize a clip's single-context children, then apply its filter chain."""
-        nonlocal next_clipped_bitmap_id
+        nonlocal next_clipped_bitmap_id, next_temp_group_id
         if not filters or start >= len(output) or len(contexts) != len(output):
             return False
         if any(contexts[index] != context_id for index in range(start, len(output))):
@@ -6377,6 +6380,25 @@ def parse_swf(
         if width <= 0 or height <= 0 or width * height > MAX_BITMAP_PIXELS:
             approximations["GroupFilterBitmapLimit"] += 1
             return False
+        cache_key = (
+            tuple((x - left, y - top, iw, ih, col, bid, bfmt)
+                  for _d, x, y, iw, ih, col, bid, bfmt in items),
+            tuple(filters),
+            scale,
+        )
+        cached = group_filter_cache.get(cache_key)
+        if cached is not None:
+            offset_x, offset_y, out_w, out_h, out_color, out_id, out_format = cached
+            final_depth = max(item[0] for item in items)
+            output[start:] = [(
+                final_depth, left + offset_x, top + offset_y, out_w, out_h,
+                out_color, out_id, out_format,
+            )]
+            contexts[start:] = [context_id]
+            approximations["GroupFiltersBaked"] += len(filters)
+            return True
+        source_id = next_temp_group_id
+        next_temp_group_id -= 1
         try:
             from PIL import Image, ImageChops
             group = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -6391,18 +6413,11 @@ def parse_swf(
                 else:
                     layer = Image.new("RGBA", (item_w, item_h), tuple(color.to_bytes(4, "big")))
                 group.alpha_composite(layer, (x - left, y - top))
-            while next_clipped_bitmap_id <= 0xFFFF and next_clipped_bitmap_id in occupied_character_ids:
-                next_clipped_bitmap_id += 1
-            if next_clipped_bitmap_id > 0xFFFF:
-                approximations["GroupFilterIdLimit"] += 1
-                return False
-            source_id = next_clipped_bitmap_id
-            occupied_character_ids.add(source_id)
-            next_clipped_bitmap_id += 1
+            source_data = encode_rgba_png(width, height, group.tobytes())
             bitmap_assets[source_id] = {
                 "character_id": source_id, "width": width, "height": height,
                 "image_width": width, "image_height": height,
-                "extension": "png", "data": encode_rgba_png(width, height, group.tobytes()),
+                "extension": "png", "data": source_data,
                 "asset_type": "bitmap",
             }
             filtered = [(0, 0, 0, width, height, 0xFFFFFFFF, source_id, 1)]
@@ -6410,6 +6425,27 @@ def parse_swf(
             _depth, offset_x, offset_y, out_w, out_h, out_color, out_id, out_format = filtered[0]
             if not out_id:
                 return False
+            if out_id == source_id:
+                while next_clipped_bitmap_id <= 0xFFFF and next_clipped_bitmap_id in occupied_character_ids:
+                    next_clipped_bitmap_id += 1
+                if next_clipped_bitmap_id > 0xFFFF:
+                    approximations["GroupFilterIdLimit"] += 1
+                    return False
+                real_id = next_clipped_bitmap_id
+                occupied_character_ids.add(real_id)
+                next_clipped_bitmap_id += 1
+                bitmap_assets[real_id] = {
+                    "character_id": real_id, "width": width, "height": height,
+                    "image_width": width, "image_height": height,
+                    "extension": "png", "data": source_data,
+                    "asset_type": "bitmap",
+                }
+                out_id = real_id
+            elif out_id < 0:
+                return False
+            group_filter_cache[cache_key] = (
+                offset_x, offset_y, out_w, out_h, out_color, out_id, out_format,
+            )
             final_depth = max(item[0] for item in items)
             output[start:] = [(
                 final_depth, left + offset_x, top + offset_y, out_w, out_h,
@@ -6421,6 +6457,8 @@ def parse_swf(
         except Exception:
             approximations["GroupFilterFailed"] += 1
             return False
+        finally:
+            bitmap_assets.pop(source_id, None)
 
     def intern_clip_context(
         path: tuple[tuple[int, int, int, str], ...],
@@ -7770,6 +7808,21 @@ def main() -> int:
         write_font_whitelist(
             movie["font_characters"], args.output_dir / "font-whitelist.txt"
         )
+        # Export AVM2/AS3 bytecode container (avm2.bin) when DoABC tags are present
+        if movie["tag_counts"].get(72, 0) > 0 or movie["tag_counts"].get(82, 0) > 0:
+            try:
+                from tools.abc_inspect import extract_avm2_from_swf, write_f3d2
+            except ImportError:
+                from abc_inspect import extract_avm2_from_swf, write_f3d2
+            avm2_pkg = extract_avm2_from_swf(args.swf)
+            avm2_size = write_f3d2(avm2_pkg, args.output_dir / "avm2.bin")
+            movie["avm2_export"] = {
+                "file": "avm2.bin",
+                "bytes": avm2_size,
+                "abc_blocks": len(avm2_pkg.abc_blocks),
+                "symbol_classes": len(avm2_pkg.symbol_classes),
+                "binary_data": len(avm2_pkg.binary_data),
+            }
         write_report(movie, args.swf, args.output_dir)
     except (
         OSError,

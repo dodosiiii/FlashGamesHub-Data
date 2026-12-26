@@ -27,6 +27,25 @@ try {
         }
     } else {
         Write-Host "[1/4] Projet '$Game' deja present."
+        $templateDir = Join-Path $root 'template'
+        $gameIniPath = Join-Path $gameDir 'game.ini'
+        if (-not (Test-Path -LiteralPath $gameIniPath -PathType Leaf)) {
+            $iniContent = (Get-Content -LiteralPath (Join-Path $templateDir 'game.ini') -Raw).Replace('id=sample-game', "id=$Game")
+            Set-Content -LiteralPath $gameIniPath -Value $iniContent -NoNewline
+            Write-Host "  -> game.ini manquant restaure depuis template."
+        }
+        foreach ($tplFile in @('main.cpp', 'hooks.cpp', 'icon.png', 'banner.png')) {
+            $dstFile = Join-Path $gameDir $tplFile
+            if (-not (Test-Path -LiteralPath $dstFile -PathType Leaf)) {
+                Copy-Item -LiteralPath (Join-Path $templateDir $tplFile) -Destination $dstFile
+                Write-Host "  -> $tplFile manquant restaure depuis template."
+            }
+        }
+        New-Item -ItemType Directory -Force -Path $romfsDir | Out-Null
+        $romfsIniPath = Join-Path $romfsDir 'game.ini'
+        if (-not (Test-Path -LiteralPath $romfsIniPath -PathType Leaf)) {
+            Copy-Item -LiteralPath $gameIniPath -Destination $romfsIniPath
+        }
     }
 
     if ($Swf -and -not $SkipConvert) {
