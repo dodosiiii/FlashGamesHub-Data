@@ -160,6 +160,9 @@ bool exportGameSaves(const char* gameId) {
     struct stat liveInfo{};
     if (stat(livePath, &liveInfo) != 0) return errno == ENOENT;
     if (!S_ISDIR(liveInfo.st_mode)) return false;
+    // Un dossier vide (cree par le jeu avant toute sauvegarde) ne doit jamais
+    // remplacer une archive qui, elle, contient peut-etre une progression.
+    if (!directoryHasEntries(livePath)) return true;
 
     if (!ensureSaveDirectories(true)) return false;
     return replaceDirectory(livePath, archivePath);
