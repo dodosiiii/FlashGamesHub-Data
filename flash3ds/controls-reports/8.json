@@ -2131,19 +2131,25 @@
     "label_keys": [],
     "detected_keys": [
       "ESCAPE"
+    ],
+    "detected_key_codes": [
+      27
     ]
   },
   "recommendation": {
     "cursor": "touch",
     "keys": {
-      "B": "ESCAPE"
+      "START": "ESCAPE"
     },
+    "action_key_codes": [],
+    "unmapped_keys": [],
+    "unmapped_key_codes": [],
     "confidence": "medium",
     "rationale": [
       "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
-      "Échap est attribuée à B pour le retour ou l'annulation."
+      "Échap est attribuée à START pour le menu ou la pause."
     ],
-    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nB=escape\n"
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nSTART=escape\n"
   },
   "warnings": [
     "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",

@@ -588,11 +588,11 @@ int run_headless_game_playback(const char *games_root)
         uint8_t action_key;
     };
     const GameProfile profiles[] = {
-        {"age-of-war", F3D_CURSOR_TOUCH, 32},
-        {"corpus-game1", F3D_CURSOR_TOUCH, 13},
-        {"corpus-game10", F3D_CURSOR_TOUCH, 13},
-        {"engine-smoke", F3D_CURSOR_TOUCH, 13},
-        {"test-rectangle", F3D_CURSOR_STICK, 13},
+        {"age-of-war", F3D_CURSOR_DPAD, 32},
+        {"1", F3D_CURSOR_TOUCH, 13},
+        {"5-1", F3D_CURSOR_TOUCH, 13},
+        {"5-2", F3D_CURSOR_TOUCH, 13},
+        {"duck-life", F3D_CURSOR_DPAD, 32},
         {"10", F3D_CURSOR_DPAD, 13},
     };
     std::ofstream compat_summary("compat-summary.tsv", std::ios::trunc);

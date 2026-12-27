@@ -1198,8 +1198,8 @@
         }
       ]
     },
-    "pointer_clip_events": 904,
-    "keyboard_clip_events": 5599,
+    "pointer_clip_events": 1026,
+    "keyboard_clip_events": 17,
     "keyboard_api_detected": true,
     "mouse_instruction_detected": true,
     "flash_key_codes": [
@@ -1411,10 +1411,28 @@
       "nextFrame"
     ],
     "keyboard_keys": [
+      "A",
+      "C",
       "ESCAPE",
+      "F",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
       "LEFT",
+      "N",
+      "P",
+      "Q",
+      "R",
+      "S",
       "SPACE",
-      "UP"
+      "T",
+      "UP",
+      "V",
+      "X",
+      "Y",
+      "Z"
     ],
     "label_keys": [
       "LEFT",
@@ -1422,11 +1440,54 @@
       "SPACE"
     ],
     "detected_keys": [
+      "A",
+      "C",
       "ESCAPE",
+      "F",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
       "LEFT",
+      "N",
+      "P",
+      "Q",
+      "R",
       "RIGHT",
+      "S",
       "SPACE",
-      "UP"
+      "T",
+      "UP",
+      "V",
+      "X",
+      "Y",
+      "Z"
+    ],
+    "detected_key_codes": [
+      27,
+      32,
+      37,
+      38,
+      39,
+      65,
+      67,
+      70,
+      72,
+      73,
+      74,
+      75,
+      76,
+      78,
+      80,
+      81,
+      82,
+      83,
+      84,
+      86,
+      88,
+      89,
+      90
     ]
   },
   "recommendation": {
@@ -1435,17 +1496,51 @@
       "DPAD_UP": "UP",
       "DPAD_LEFT": "LEFT",
       "DPAD_RIGHT": "RIGHT",
+      "CIRCLE_DOWN": "S",
+      "CIRCLE_LEFT": "A",
+      "START": "ESCAPE",
+      "SELECT": "P",
       "A": "SPACE",
-      "B": "ESCAPE"
+      "B": "Z",
+      "X": "X",
+      "Y": "C",
+      "L": "F",
+      "R": "H",
+      "ZL": "I",
+      "ZR": "J",
+      "CSTICK_UP": "K",
+      "CSTICK_DOWN": "L",
+      "CSTICK_LEFT": "N",
+      "CSTICK_RIGHT": "Q"
     },
+    "action_key_codes": [
+      32,
+      90,
+      88,
+      67,
+      86
+    ],
+    "unmapped_keys": [
+      "R",
+      "T",
+      "V",
+      "Y"
+    ],
+    "unmapped_key_codes": [
+      82,
+      84,
+      86,
+      89
+    ],
     "confidence": "high",
     "rationale": [
       "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
-      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
-      "La touche d'action détectée SPACE est attribuée à A.",
-      "Échap est attribuée à B pour le retour ou l'annulation."
+      "Les flèches détectées sont attribuées à la croix directionnelle.",
+      "WASD est attribué au Circle Pad.",
+      "La touche d'action prioritaire SPACE est attribuée à A.",
+      "Échap est attribuée à START pour le menu ou la pause."
     ],
-    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\nB=escape\n"
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_LEFT=left\nDPAD_RIGHT=right\nCIRCLE_DOWN=s\nCIRCLE_LEFT=a\nSTART=escape\nSELECT=p\nA=space\nB=z\nX=x\nY=c\nL=f\nR=h\nZL=i\nZR=j\nCSTICK_UP=k\nCSTICK_DOWN=l\nCSTICK_LEFT=n\nCSTICK_RIGHT=q\n"
   },
   "warnings": [
     "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",

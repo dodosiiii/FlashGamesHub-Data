@@ -183,7 +183,7 @@
       ]
     },
     "pointer_clip_events": 181,
-    "keyboard_clip_events": 648,
+    "keyboard_clip_events": 1,
     "keyboard_api_detected": true,
     "mouse_instruction_detected": false,
     "flash_key_codes": [
@@ -395,9 +395,23 @@
       "data"
     ],
     "keyboard_keys": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
       "ESCAPE",
+      "F",
+      "G",
+      "L",
+      "O",
+      "S",
       "SHIFT",
-      "SPACE"
+      "SPACE",
+      "U",
+      "V",
+      "X",
+      "Y"
     ],
     "label_keys": [
       "DOWN",
@@ -407,13 +421,50 @@
       "UP"
     ],
     "detected_keys": [
+      "A",
+      "B",
+      "C",
+      "D",
       "DOWN",
+      "E",
       "ESCAPE",
+      "F",
+      "G",
+      "L",
       "LEFT",
+      "O",
       "RIGHT",
+      "S",
       "SHIFT",
       "SPACE",
-      "UP"
+      "U",
+      "UP",
+      "V",
+      "X",
+      "Y"
+    ],
+    "detected_key_codes": [
+      16,
+      27,
+      32,
+      37,
+      38,
+      39,
+      40,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      76,
+      79,
+      83,
+      85,
+      86,
+      88,
+      89
     ]
   },
   "recommendation": {
@@ -423,18 +474,46 @@
       "DPAD_DOWN": "DOWN",
       "DPAD_LEFT": "LEFT",
       "DPAD_RIGHT": "RIGHT",
+      "CIRCLE_DOWN": "S",
+      "CIRCLE_LEFT": "A",
+      "CIRCLE_RIGHT": "D",
+      "START": "ESCAPE",
       "A": "SPACE",
-      "B": "ESCAPE",
-      "L": "SHIFT"
+      "B": "X",
+      "X": "C",
+      "Y": "V",
+      "L": "B",
+      "R": "E",
+      "ZL": "F",
+      "ZR": "G",
+      "CSTICK_UP": "L",
+      "CSTICK_DOWN": "O",
+      "CSTICK_LEFT": "SHIFT",
+      "CSTICK_RIGHT": "U"
     },
+    "action_key_codes": [
+      32,
+      88,
+      67,
+      86,
+      66,
+      16
+    ],
+    "unmapped_keys": [
+      "Y"
+    ],
+    "unmapped_key_codes": [
+      89
+    ],
     "confidence": "high",
     "rationale": [
       "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
-      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
-      "La touche d'action détectée SPACE est attribuée à A.",
-      "Échap est attribuée à B pour le retour ou l'annulation."
+      "Les flèches détectées sont attribuées à la croix directionnelle.",
+      "WASD est attribué au Circle Pad.",
+      "La touche d'action prioritaire SPACE est attribuée à A.",
+      "Échap est attribuée à START pour le menu ou la pause."
     ],
-    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\nB=escape\nL=shift\n"
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nCIRCLE_DOWN=s\nCIRCLE_LEFT=a\nCIRCLE_RIGHT=d\nSTART=escape\nA=space\nB=x\nX=c\nY=v\nL=b\nR=e\nZL=f\nZR=g\nCSTICK_UP=l\nCSTICK_DOWN=o\nCSTICK_LEFT=shift\nCSTICK_RIGHT=u\n"
   },
   "warnings": [
     "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",

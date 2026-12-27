@@ -226,8 +226,8 @@
         }
       ]
     },
-    "pointer_clip_events": 187,
-    "keyboard_clip_events": 835,
+    "pointer_clip_events": 192,
+    "keyboard_clip_events": 4,
     "keyboard_api_detected": true,
     "mouse_instruction_detected": true,
     "flash_key_codes": [
@@ -442,7 +442,9 @@
     "keyboard_keys": [
       "ENTER",
       "SPACE",
-      "UP"
+      "UP",
+      "X",
+      "Y"
     ],
     "label_keys": [
       "DOWN",
@@ -457,7 +459,19 @@
       "LEFT",
       "RIGHT",
       "SPACE",
-      "UP"
+      "UP",
+      "X",
+      "Y"
+    ],
+    "detected_key_codes": [
+      13,
+      32,
+      37,
+      38,
+      39,
+      40,
+      88,
+      89
     ]
   },
   "recommendation": {
@@ -467,15 +481,24 @@
       "DPAD_DOWN": "DOWN",
       "DPAD_LEFT": "LEFT",
       "DPAD_RIGHT": "RIGHT",
-      "A": "SPACE"
+      "START": "ENTER",
+      "A": "SPACE",
+      "B": "X",
+      "L": "Y"
     },
+    "action_key_codes": [
+      32,
+      88
+    ],
+    "unmapped_keys": [],
+    "unmapped_key_codes": [],
     "confidence": "high",
     "rationale": [
       "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
-      "Les touches directionnelles ou WASD détectées sont attribuées à la croix directionnelle.",
-      "La touche d'action détectée SPACE est attribuée à A."
+      "Les flèches détectées sont attribuées à la croix directionnelle.",
+      "La touche d'action prioritaire SPACE est attribuée à A."
     ],
-    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nA=space\n"
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=up\nDPAD_DOWN=down\nDPAD_LEFT=left\nDPAD_RIGHT=right\nSTART=enter\nA=space\nB=x\nL=y\n"
   },
   "warnings": [
     "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",

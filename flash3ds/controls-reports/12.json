@@ -1,0 +1,742 @@
+{
+  "schema_version": 1,
+  "game": "12",
+  "source_swf": "12.swf",
+  "movie": {
+    "version": 8,
+    "fps": 24.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 140,
+      "items_total": 140,
+      "items": [
+        {
+          "character_id": 31,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 32,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 39,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 45,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 49,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 304,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 305,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 306,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 307,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 334,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 335,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 336,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 341,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 342,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 343,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 344,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 434,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 435,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 436,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 437,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 438,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 439,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 541,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 542,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 543,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 544,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 579,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 584,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 585,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 586,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 587,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 592,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 593,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 616,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 617,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 618,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 619,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 630,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 631,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 632,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 633,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 634,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 635,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 636,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 637,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 638,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 639,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 640,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 641,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 814,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 815,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 816,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 817,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 818,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 819,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 820,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 821,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 822,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 823,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 824,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 825,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 826,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 827,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 828,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 829,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 830,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 831,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 832,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 833,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 834,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 835,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 836,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 837,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 838,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 839,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 840,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 841,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 842,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 843,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 844,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 845,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 846,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 847,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 848,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 849,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 850,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 851,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 974,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 975,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 976,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 977,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 978,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 979,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 980,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 981,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 983,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 984,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 992,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 993,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 994,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 996,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1009,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1173,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1174,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1175,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1176,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1179,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1180,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1181,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1182,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1183,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1184,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1185,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1186,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1187,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1188,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1189,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1190,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1191,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1193,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1195,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1196,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1197,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1198,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1199,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1201,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1202,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1228,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1232,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1233,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1234,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1235,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1241,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1252,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1261,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1267,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1272,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1277,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1278,
+          "tag": "DefineButton2"
+        },
+        {
+          "character_id": 1279,
+          "tag": "DefineButton2"
+        }
+      ]
+    },
+    "pointer_clip_events": 0,
+    "keyboard_clip_events": 0,
+    "keyboard_api_detected": false,
+    "mouse_instruction_detected": false,
+    "flash_key_codes": [],
+    "visible_text_total": 33,
+    "visible_text": [
+      "zeebarf.com",
+      "p  r  e  s  e  n  t  s",
+      "The Visitor",
+      "z",
+      "snap sound",
+      "break",
+      "big splash",
+      "boing",
+      "meow",
+      "squish",
+      "whip",
+      "gulp",
+      "door",
+      "steam",
+      "score3",
+      "scream",
+      "shock",
+      "Created by",
+      "Created by",
+      "Zeebarf",
+      "Zeebarf",
+      "Zeebarf",
+      "Sponsored by",
+      "Sponsored by",
+      "replay all?",
+      "replay all?",
+      "replay all?",
+      "replay last scene?",
+      "replay last scene?",
+      "replay last scene?",
+      "Play more GAMES!",
+      "Play more GAMES!",
+      "Play more GAMES!"
+    ],
+    "script_strings": [
+      "NewgroundsAPI",
+      "connectMovie",
+      "CPMStarPoolID",
+      "CPMStarSubPoolID",
+      "zeebarf1",
+      "NewgroundsAPI",
+      "connectMovie",
+      "_global",
+      "NewgroundsAPI",
+      "_global",
+      "NewgroundsAPI",
+      "prototype",
+      "connectMovie",
+      "Missing required 'id' parameter in NewgroundsAPI.connectMovie(id:Number)",
+      "NewgroundsAPI",
+      "SendError",
+      "NewgroundsAPI",
+      "tracker_id",
+      "Connecting to API gateway...",
+      "NewgroundsAPI",
+      "SendMessage",
+      "NewgroundsAPI",
+      "tracker_id",
+      "NewgroundsAPI",
+      "host",
+      "/",
+      "split",
+      "toLowerCase",
+      "NewgroundsAPI",
+      "host",
+      "length",
+      "NewgroundsAPI",
+      "host",
+      "localhost",
+      "Object",
+      "NewgroundsAPI",
+      "MOVIE_VIEWS",
+      "NewgroundsAPI",
+      "SendEvent",
+      "setMovieVersion",
+      "Missing required 'version' in NewgroundsAPI.setMovieVersion(version:String)",
+      "NewgroundsAPI",
+      "SendError",
+      "NewgroundsAPI",
+      "version",
+      "debugMode",
+      "NewgroundsAPI",
+      "debug",
+      "addCustomEvent",
+      "Missing required 'id' parameter in NewgroundsAPI.AddCustomEvent(id:Number, event_name:String)",
+      "NewgroundsAPI",
+      "SendError",
+      "Missing required 'event_name' parameter in NewgroundsAPI.AddCustomEvent(id:Number, event_name:String)",
+      "NewgroundsAPI",
+      "SendError",
+      "NewgroundsAPI",
+      "custom_events",
+      "NewgroundsAPI",
+      "CUSTOM_STATS",
+      "Created custom event:",
+      "NewgroundsAPI",
+      "SendMessage",
+      "addCustomLink",
+      "Missing required 'id' parameter in NewgroundsAPI.AddCustomLink(id:Number, link_name:String)",
+      "NewgroundsAPI",
+      "SendError",
+      "Missing required 'link_name' parameter in NewgroundsAPI.AddCustomLink(id:Number, link_name:String)",
+      "NewgroundsAPI",
+      "SendError",
+      "NewgroundsAPI",
+      "custom_links",
+      "NewgroundsAPI",
+      "CUSTOM_STATS",
+      "Created custom link",
+      ":",
+      "NewgroundsAPI",
+      "SendMessage",
+      "loadMySite",
+      "NewgroundsAPI",
+      "AUTHOR_SITE",
+      "NewgroundsAPI",
+      "SendLink",
+      "loadNewgrounds",
+      "page",
+      "NewgroundsAPI",
+      "NEWGROUNDS",
+      "NewgroundsAPI",
+      "SendLink",
+      "logCustomEvent",
+      "Missing required 'event_name' parameter in NewgroundsAPI.logCustomEvent(event_name:String)",
+      "NewgroundsAPI",
+      "SendError",
+      "NewgroundsAPI",
+      "custom_events",
+      "Attempted to log undefined custom event:",
+      "NewgroundsAPI",
+      "SendError",
+      "NewgroundsAPI",
+      "custom_events",
+      "NewgroundsAPI"
+    ],
+    "keyboard_keys": [],
+    "label_keys": [],
+    "detected_keys": [],
+    "detected_key_codes": []
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {},
+    "action_key_codes": [],
+    "unmapped_keys": [],
+    "unmapped_key_codes": [],
+    "confidence": "medium",
+    "rationale": [
+      "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+    "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+  ]
+}

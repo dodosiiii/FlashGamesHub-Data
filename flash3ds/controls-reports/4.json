@@ -275,7 +275,7 @@
       ]
     },
     "pointer_clip_events": 0,
-    "keyboard_clip_events": 13,
+    "keyboard_clip_events": 0,
     "keyboard_api_detected": true,
     "mouse_instruction_detected": true,
     "flash_key_codes": [],
@@ -405,25 +405,75 @@
       "pause",
       "_visible"
     ],
-    "keyboard_keys": [],
+    "keyboard_keys": [
+      "A",
+      "B",
+      "C",
+      "F",
+      "G",
+      "H",
+      "X",
+      "Y"
+    ],
     "label_keys": [
+      "P",
       "SPACE"
     ],
     "detected_keys": [
-      "SPACE"
+      "A",
+      "B",
+      "C",
+      "F",
+      "G",
+      "H",
+      "P",
+      "SPACE",
+      "X",
+      "Y"
+    ],
+    "detected_key_codes": [
+      32,
+      65,
+      66,
+      67,
+      70,
+      71,
+      72,
+      80,
+      88,
+      89
     ]
   },
   "recommendation": {
     "cursor": "touch",
     "keys": {
-      "A": "SPACE"
+      "DPAD_LEFT": "A",
+      "CIRCLE_LEFT": "A",
+      "START": "P",
+      "A": "SPACE",
+      "B": "X",
+      "X": "C",
+      "Y": "B",
+      "L": "F",
+      "R": "G",
+      "ZL": "H",
+      "ZR": "Y"
     },
+    "action_key_codes": [
+      32,
+      88,
+      67,
+      66
+    ],
+    "unmapped_keys": [],
+    "unmapped_key_codes": [],
     "confidence": "high",
     "rationale": [
       "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
-      "La touche d'action détectée SPACE est attribuée à A."
+      "WASD est attribué au Circle Pad.",
+      "La touche d'action prioritaire SPACE est attribuée à A."
     ],
-    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nA=space\n"
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_LEFT=a\nCIRCLE_LEFT=a\nSTART=p\nA=space\nB=x\nX=c\nY=b\nL=f\nR=g\nZL=h\nZR=y\n"
   },
   "warnings": [
     "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",

@@ -41,6 +41,7 @@ MAX_BITMAP_PIXELS = 16 * 1024 * 1024
 MAX_TEXTURE_DIMENSION = 1024
 MAX_VIDEO_FRAME_COUNT = 2048
 MAX_VIDEO_DECODE_BYTES = 128 * 1024 * 1024
+MAX_SYMBOL_DATA_BYTES = 32 * 1024 * 1024
 SOUND_SAMPLE_RATES = (5512, 11025, 22050, 44100)
 NELLY_FLV_RATE_CODES = {5512: 0, 11025: 1, 22050: 2, 44100: 3}
 NELLY_FRAME_BYTES = 64
@@ -5222,6 +5223,10 @@ def parse_swf(
                         raise SWFError("SoundStreamBlock MP3 tronqué")
                     block_samples, seek_samples = struct.unpack_from("<Hh", payload)
                     block_data = payload[4:]
+                # MP3 stream blocks with a zero sample count and no payload
+                # represent silence. They do not make the audio unsupported.
+                if block_samples <= 0 and not block_data:
+                    continue
                 if not block_data or block_samples <= 0:
                     unsupported["EmptySoundStreamBlock"] += 1
                     continue
@@ -5376,7 +5381,8 @@ def parse_swf(
             with Image.open(io.BytesIO(asset["data"])) as source:
                 image = source.convert("RGBA")
                 transformed = []
-                for red, green, blue, alpha in image.getdata():
+                pixel_iter = image.get_flattened_data() if hasattr(image, "get_flattened_data") else image.getdata()
+                for red, green, blue, alpha in pixel_iter:
                     channels = (red, green, blue, alpha)
                     output_pixel = []
                     for row in range(4):
@@ -6767,7 +6773,12 @@ def parse_swf(
                     else:
                         approximations["ClipDepthRectangularApproximation"] += 1
             if blend_mode not in (None, 0, 1):
-                if blend_mode in range(3, 15):
+                if blend_mode == 2:
+                    # BlendMode.LAYER composites children into an isolated layer
+                    # with normal alpha blending; in the flattened output this is
+                    # equivalent to normal compositing.
+                    approximations["BlendMode2LayerAsNormal"] += 1
+                elif blend_mode in range(3, 15):
                     baked = bake_blend_mode(
                         output, rectangle_context_output, frame_output_start,
                         item_start, blend_mode,
@@ -7436,8 +7447,8 @@ def encode_timeline(movie: dict) -> bytes:
                 raise SWFError("DoInitAction de symbole hors limites")
             output.extend(struct.pack("<BI", int(executable), len(bytecode)))
             output.extend(bytecode)
-            if len(output) - symbol_data_start > 8 * 1024 * 1024:
-                raise SWFError("données de symboles dépassent 8 MiB")
+            if len(output) - symbol_data_start > MAX_SYMBOL_DATA_BYTES:
+                raise SWFError("données de symboles dépassent 32 MiB")
         for symbol_frame in symbol_frames:
             rectangles = symbol_frame.get("rectangles", [])
             action_scripts = symbol_frame.get("action_scripts", [])
@@ -7454,18 +7465,18 @@ def encode_timeline(movie: dict) -> bytes:
                     "<HiiiiIHBBH", depth, x, y, object_width, object_height,
                     color, 0, int(bitmap_id != 0), bitmap_format, bitmap_id,
                 ))
-                if len(output) - symbol_data_start > 8 * 1024 * 1024:
-                    raise SWFError("données de symboles dépassent 8 MiB")
+                if len(output) - symbol_data_start > MAX_SYMBOL_DATA_BYTES:
+                    raise SWFError("données de symboles dépassent 32 MiB")
             output.extend(struct.pack("<H", len(action_scripts)))
             for bytecode, executable in action_scripts:
                 if not isinstance(bytecode, bytes) or len(bytecode) > MAX_ACTION_SCRIPT_BYTES:
                     raise SWFError("DoAction de symbole hors limites")
                 output.extend(struct.pack("<BI", int(executable), len(bytecode)))
                 output.extend(bytecode)
-                if len(output) - symbol_data_start > 8 * 1024 * 1024:
-                    raise SWFError("données de symboles dépassent 8 MiB")
-        if len(output) - symbol_data_start > 8 * 1024 * 1024:
-            raise SWFError("données de symboles dépassent 8 MiB")
+                if len(output) - symbol_data_start > MAX_SYMBOL_DATA_BYTES:
+                    raise SWFError("données de symboles dépassent 32 MiB")
+        if len(output) - symbol_data_start > MAX_SYMBOL_DATA_BYTES:
+            raise SWFError("données de symboles dépassent 32 MiB")
     for frame_index, (frame, background, sound_ids, action_scripts, labels, nested_scripts) in enumerate(zip(
         movie["frames"], backgrounds, frame_sounds, frame_action_scripts, frame_labels,
         nested_action_scripts,
@@ -7747,6 +7758,8 @@ def write_report(movie: dict, swf_path: Path, output_dir: Path) -> None:
             for code, count in sorted(movie["tag_counts"].items())
         },
     }
+    if "avm2_export" in movie:
+        report["avm2_export"] = movie["avm2_export"]
     if movie["script_tags"]:
         report["warning"] = (
             "Root/nested DoAction and per-instance DoInitAction bytecode is retained in F3DT with per-instance clip contexts. Basic MovieClip ClipActions are retained once per context and dispatch load, enter-frame and pointer press/release/move events. Root and nested frame labels, GotoLabel, GotoFrame2, SetTarget and SetTarget2 are supported. The runtime executes "
@@ -7754,8 +7767,8 @@ def write_report(movie: dict, swf_path: Path, output_dir: Path) -> None:
             "registers, variables, object/array literals, basic functions and "
             "property access, arithmetic, comparisons and branches); blocks with unsupported "
             "instructions are skipped and invalid branch targets stop only their script. Basic MovieClip properties "
-            "and transforms apply to flattened visuals, and named active sprite lookup is available. Child goto/stop selects a converted frame when it appears in the root movie; otherwise the current visual is retained. Exported sprite symbols include independent flattened frames and DoAction/DoInitAction bytecode for attachMovie; duplicateMovieClip creates an independent dynamic instance, and RemoveSprite/removeMovieClip, depth changes and rendering updates are supported. Nested content inside an attached symbol is flattened without separate instance state. AS3 scripts are "
-            "not executed."
+            "and transforms apply to flattened visuals, and named active sprite lookup is available. Child goto/stop selects a converted frame when it appears in the root movie; otherwise the current visual is retained. Exported sprite symbols include independent flattened frames and DoAction/DoInitAction bytecode for attachMovie; duplicateMovieClip creates an independent dynamic instance, and RemoveSprite/removeMovieClip, depth changes and rendering updates are supported. Nested content inside an attached symbol is flattened without separate instance state. "
+            + ("AVM2/AS3 bytecode is exported to avm2.bin for the AVM2 runtime." if "avm2_export" in movie else "AS3 scripts are not executed.")
         )
     (output_dir / "conversion-report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",

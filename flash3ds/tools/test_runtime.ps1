@@ -12,17 +12,28 @@ $vcvars = Join-Path $vsInstall 'VC\Auxiliary\Build\vcvars64.bat'
 $buildDir = Join-Path $root 'build\tests\runtime'
 New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 $exe = Join-Path $buildDir 'runtime-core-test.exe'
+$avm2Exe = Join-Path $buildDir 'avm2-test.exe'
 $inputExe = Join-Path $buildDir 'platform-win32-input-test.exe'
 $sources = @(
     (Join-Path $root 'runtime\src\runtime.cpp'),
+    (Join-Path $root 'runtime\src\avm2_abc.cpp'),
+    (Join-Path $root 'runtime\src\avm2_vm.cpp'),
+    (Join-Path $root 'runtime\src\avm2_builtins.cpp'),
     (Join-Path $root 'tests\runtime_core_test.cpp')
 )
 $inputSources = @(
     (Join-Path $root 'runtime\src\platform_win32.cpp'),
     (Join-Path $root 'tests\platform_win32_input_test.cpp')
 )
+$avm2Sources = @(
+    (Join-Path $root 'runtime\src\avm2_abc.cpp'),
+    (Join-Path $root 'runtime\src\avm2_vm.cpp'),
+    (Join-Path $root 'runtime\src\avm2_builtins.cpp'),
+    (Join-Path $root 'tests\avm2_test.cpp')
+)
 $quotedSources = ($sources | ForEach-Object { '"' + $_ + '"' }) -join ' '
 $quotedInputSources = ($inputSources | ForEach-Object { '"' + $_ + '"' }) -join ' '
+$quotedAvm2Sources = ($avm2Sources | ForEach-Object { '"' + $_ + '"' }) -join ' '
 $include = Join-Path $root 'runtime\include'
 $internalInclude = Join-Path $root 'runtime\src'
 $command = 'call "' + $vcvars + '" >nul && cl.exe /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I"' +
@@ -31,6 +42,8 @@ $command = 'call "' + $vcvars + '" >nul && cl.exe /nologo /std:c++17 /EHsc /W4 /
 $inputCommand = 'call "' + $vcvars + '" >nul && cl.exe /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I"' +
     $include + '" /I"' + $internalInclude + '" /Fe:"' + $inputExe + '" ' +
     $quotedInputSources + ' /link user32.lib gdi32.lib gdiplus.lib msimg32.lib winmm.lib'
+$avm2Command = 'call "' + $vcvars + '" >nul && cl.exe /nologo /std:c++17 /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /I"' +
+    $include + '" /I"' + $internalInclude + '" /Fe:"' + $avm2Exe + '" ' + $quotedAvm2Sources
 Push-Location $buildDir
 try {
     & $env:ComSpec /d /s /c $command
@@ -41,6 +54,17 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "Test runtime echoue (code $LASTEXITCODE)."
     }
+    & $env:ComSpec /d /s /c $avm2Command
+    if ($LASTEXITCODE -ne 0) {
+        throw "Compilation du test AVM2 echouee (code $LASTEXITCODE)."
+    }
+    $romfsRoot = Join-Path $root 'games'
+    & $avm2Exe (Join-Path $romfsRoot '1\romfs\avm2.bin') `
+        (Join-Path $romfsRoot '5-1\romfs\avm2.bin') `
+        (Join-Path $romfsRoot '5-2\romfs\avm2.bin')
+    if ($LASTEXITCODE -ne 0) {
+        throw "Smoke-test AVM2 echoue (code $LASTEXITCODE)."
+    }
     & $exe --headless-input (Join-Path $root 'games')
     if ($LASTEXITCODE -ne 0) {
         throw "Playback headless des entrees echoue (code $LASTEXITCODE)."
@@ -50,7 +74,7 @@ try {
         throw 'Le rapport agrege de compatibilite est absent.'
     }
     $compatRows = @(Import-Csv -LiteralPath $compatSummary -Delimiter "`t")
-    $expectedGames = @('age-of-war', 'corpus-game1', 'corpus-game10', 'engine-smoke', 'test-rectangle', '10')
+    $expectedGames = @('age-of-war', '1', '5-1', '5-2', 'duck-life', '10')
     foreach ($game in $expectedGames) {
         if (-not ($compatRows.game -contains $game)) {
             throw "Le rapport agrege ne contient pas le profil $game."

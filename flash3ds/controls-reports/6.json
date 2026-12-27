@@ -228,27 +228,74 @@
       "vy"
     ],
     "keyboard_keys": [
+      "A",
+      "B",
       "CONTROL",
-      "SHIFT"
+      "F",
+      "H",
+      "I",
+      "SHIFT",
+      "W",
+      "X",
+      "Y"
     ],
     "label_keys": [],
     "detected_keys": [
+      "A",
+      "B",
       "CONTROL",
-      "SHIFT"
+      "F",
+      "H",
+      "I",
+      "SHIFT",
+      "W",
+      "X",
+      "Y"
+    ],
+    "detected_key_codes": [
+      16,
+      17,
+      65,
+      66,
+      70,
+      72,
+      73,
+      87,
+      88,
+      89
     ]
   },
   "recommendation": {
     "cursor": "touch",
     "keys": {
-      "A": "SHIFT",
-      "R": "CONTROL"
+      "DPAD_UP": "W",
+      "DPAD_LEFT": "A",
+      "CIRCLE_UP": "W",
+      "CIRCLE_LEFT": "A",
+      "A": "X",
+      "B": "B",
+      "X": "SHIFT",
+      "Y": "CONTROL",
+      "L": "F",
+      "R": "H",
+      "ZL": "I",
+      "ZR": "Y"
     },
+    "action_key_codes": [
+      88,
+      66,
+      16,
+      17
+    ],
+    "unmapped_keys": [],
+    "unmapped_key_codes": [],
     "confidence": "medium",
     "rationale": [
       "Le SWF contient des boutons ou des événements de souris : l'écran tactile est le pointage principal.",
-      "La touche d'action détectée SHIFT est attribuée à A."
+      "WASD est attribué au Circle Pad.",
+      "La touche d'action prioritaire X est attribuée à A."
     ],
-    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nA=shift\nR=control\n"
+    "ini_snippet": "[input]\ncursor=touch\n\n[keys]\nDPAD_UP=w\nDPAD_LEFT=a\nCIRCLE_UP=w\nCIRCLE_LEFT=a\nA=x\nB=b\nX=shift\nY=control\nL=f\nR=h\nZL=i\nZR=y\n"
   },
   "warnings": [
     "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",

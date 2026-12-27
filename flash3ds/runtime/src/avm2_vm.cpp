@@ -1,5 +1,7 @@
 #include "avm2_vm.hpp"
 
+#include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -88,10 +90,10 @@ std::string Avm2Value::to_string() const {
         case Avm2ValueType::Bool:
             return num.b ? "true" : "false";
         case Avm2ValueType::Int:
-            std::snprintf(buf, sizeof(buf), "%d", num.i);
+            std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(num.i));
             return buf;
         case Avm2ValueType::UInt:
-            std::snprintf(buf, sizeof(buf), "%u", num.u);
+            std::snprintf(buf, sizeof(buf), "%u", static_cast<unsigned int>(num.u));
             return buf;
         case Avm2ValueType::Number:
             if (std::isnan(num.d)) return "NaN";
@@ -195,8 +197,12 @@ const Avm2TraitBinding *Avm2Class::find_instance_trait(const std::string &prop_n
 }
 
 const Avm2TraitBinding *Avm2Class::find_static_trait(const std::string &prop_name) const {
-    auto it = static_traits.find(prop_name);
-    if (it != static_traits.end()) return &it->second;
+    const Avm2Class *cur = this;
+    while (cur) {
+        auto it = cur->static_traits.find(prop_name);
+        if (it != cur->static_traits.end()) return &it->second;
+        cur = cur->super_class.get();
+    }
     return nullptr;
 }
 
@@ -285,6 +291,12 @@ std::shared_ptr<Avm2Class> Avm2VM::find_class(const std::string &name) const {
     return nullptr;
 }
 
+std::shared_ptr<Avm2Class> Avm2VM::resolve_class(const std::string &name) {
+    if (auto cls = find_class(name)) return cls;
+    ensure_script_for_name(name);
+    return find_class(name);
+}
+
 std::shared_ptr<Avm2Object> Avm2VM::create_object(std::shared_ptr<Avm2Class> cls) {
     auto obj = std::make_shared<Avm2Object>();
     obj->cls = cls;
@@ -294,6 +306,12 @@ std::shared_ptr<Avm2Object> Avm2VM::create_object(std::shared_ptr<Avm2Class> cls
         if (cls->is_dictionary_class) obj->is_dictionary = true;
         if (cls->is_display_class) obj->is_display_object = true;
         obj->symbol_id = cls->symbol_id;
+        if (obj->symbol_id != 0) {
+            auto fcit = symbol_frame_counts_.find(obj->symbol_id);
+            if (fcit != symbol_frame_counts_.end() && fcit->second > 0) {
+                obj->total_frames = fcit->second;
+            }
+        }
         // Allocate slots from inheritance chain
         uint32_t max_slot = 0;
         const Avm2Class *cur = cls.get();
@@ -303,6 +321,7 @@ std::shared_ptr<Avm2Object> Avm2VM::create_object(std::shared_ptr<Avm2Class> cls
         }
         if (max_slot > 0) obj->slots.resize(max_slot + 1, Avm2Value::make_undefined());
     }
+    tracked_objects_.push_back(obj);
     return obj;
 }
 
@@ -318,6 +337,7 @@ std::shared_ptr<Avm2Object> Avm2VM::create_event(const std::string &type, bool b
     ev->props["type"] = Avm2Value::make_string(type);
     ev->props["bubbles"] = Avm2Value::make_bool(bubbles);
     ev->props["cancelable"] = Avm2Value::make_bool(false);
+    ev->props["defaultPrevented"] = Avm2Value::make_bool(false);
     return ev;
 }
 
@@ -343,6 +363,10 @@ bool Avm2VM::load_package(const F3d2Package &pkg, std::string &error) {
     symbol_classes_ = pkg.symbol_classes;
     binary_data_ = pkg.binary_data;
     abc_files_ = pkg.abc_files;
+    frame_interval_ms_ = pkg.frame_rate > 0.0
+        ? 1000.0 / std::min(240.0, std::max(1.0, static_cast<double>(pkg.frame_rate)))
+        : 1000.0 / 30.0;
+    last_enter_frame_ms_ = -1.0;
     symbol_to_id_.clear();
     for (const auto &sc : symbol_classes_) {
         symbol_to_id_[sc.name] = sc.character_id;
@@ -354,6 +378,14 @@ bool Avm2VM::load_package(const F3d2Package &pkg, std::string &error) {
         stage_->props["stageWidth"] = Avm2Value::make_number(stage_->width);
         stage_->props["stageHeight"] = Avm2Value::make_number(stage_->height);
         stage_->props["frameRate"] = Avm2Value::make_number(pkg.frame_rate);
+        auto li = create_object(find_class("flash.display.LoaderInfo"));
+        if (li) {
+            li->props["bytesLoaded"] = Avm2Value::make_uint(100);
+            li->props["bytesTotal"] = Avm2Value::make_uint(100);
+            li->props["url"] = Avm2Value::make_string("app:/game.swf");
+            li->props["parameters"] = Avm2Value::make_object(create_object(find_class("Object")));
+            stage_->props["loaderInfo"] = Avm2Value::make_object(li);
+        }
     }
 
     if (abc_files_.empty()) {
@@ -420,6 +452,14 @@ void Avm2VM::register_class_from_abc(
         std::string super_short = abc.multiname_name(inst.super_name);
         cls->super_class = find_class(super_q);
         if (!cls->super_class) cls->super_class = find_class(super_short);
+        if (!cls->super_class) {
+            ensure_script_for_name(super_q);
+            cls->super_class = find_class(super_q);
+            if (!cls->super_class) {
+                ensure_script_for_name(super_short);
+                cls->super_class = find_class(super_short);
+            }
+        }
     }
     if (cls->super_class) {
         cls->is_display_class = cls->super_class->is_display_class;
@@ -504,43 +544,256 @@ void Avm2VM::register_class_from_abc(
     }
 }
 
-bool Avm2VM::run_abc(const AbcFile &abc, std::string &error) {
-    (void)error;
-    for (const auto &sc : abc.scripts) {
-        // Pre-bind script slot/class traits on global
+void Avm2VM::index_scripts(const AbcFile &abc) {
+    for (uint32_t s = 0; s < abc.scripts.size(); ++s) {
+        const auto &sc = abc.scripts[s];
         for (const auto &tr : sc.traits) {
             std::string tname = abc.multiname_name(tr.name);
-            if (tr.kind == TRAIT_Slot || tr.kind == TRAIT_Const) {
-                if (tr.slot_id > 0) {
-                    if (global_->slots.size() <= tr.slot_id) global_->slots.resize(tr.slot_id + 1);
-                    global_->slots[tr.slot_id] = resolve_const_value(abc, tr.vindex, tr.vkind);
-                }
-            } else if (tr.kind == TRAIT_Class) {
-                if (tr.slot_id > 0 && global_->slots.size() <= tr.slot_id) {
-                    global_->slots.resize(tr.slot_id + 1);
-                }
+            if (!tname.empty()) {
+                script_index_by_name_[tname] = ScriptRef{&abc, s};
             }
-            (void)tname;
+            std::string qname = abc.multiname_qname(tr.name);
+            if (!qname.empty()) {
+                script_index_by_name_[qname] = ScriptRef{&abc, s};
+            }
         }
+    }
+}
+
+void Avm2VM::ensure_script_for_name(const std::string &name) {
+    auto it = script_index_by_name_.find(name);
+    if (it == script_index_by_name_.end()) {
+        // Try short name after ':' or '.'
+        auto pos = name.find_last_of(".:");
+        if (pos != std::string::npos) {
+            it = script_index_by_name_.find(name.substr(pos + 1));
+        }
+    }
+    if (it != script_index_by_name_.end() && it->second.abc) {
+        run_script(*it->second.abc, it->second.script_index);
+    }
+}
+
+void Avm2VM::run_script(const AbcFile &abc, uint32_t script_index) {
+    if (script_index >= abc.scripts.size()) return;
+    auto key = std::make_pair(&abc, script_index);
+    uint8_t &state = script_state_[key];
+    if (state != 0) return; // already running or done
+    state = 1;
+
+    const auto &sc = abc.scripts[script_index];
+    for (const auto &tr : sc.traits) {
+        const std::string trait_name = abc.multiname_name(tr.name);
+        if (tr.kind == TRAIT_Slot || tr.kind == TRAIT_Const) {
+            if (tr.slot_id > 0) {
+                if (global_->slots.size() <= tr.slot_id) global_->slots.resize(tr.slot_id + 1);
+                const Avm2Value value = resolve_const_value(abc, tr.vindex, tr.vkind);
+                global_->slots[tr.slot_id] = value;
+                if (!trait_name.empty()) global_->props[trait_name] = value;
+            }
+        } else if (tr.kind == TRAIT_Method || tr.kind == TRAIT_Function) {
+            if (!trait_name.empty()) {
+                auto fn = std::make_shared<Avm2Function>();
+                fn->name = trait_name;
+                fn->abc = &abc;
+                fn->method_index = tr.method_or_class;
+                fn->captured_scope = {global_};
+                global_->props[trait_name] = Avm2Value::make_function(fn);
+            }
+        } else if (tr.kind == TRAIT_Class) {
+            if (tr.slot_id > 0 && global_->slots.size() <= tr.slot_id) {
+                global_->slots.resize(tr.slot_id + 1);
+            }
+        }
+    }
+    execute_method(abc, sc.init, Avm2Value::make_object(global_), {}, {global_}, nullptr);
+    stats_.scripts_run++;
+    if (has_exception_) {
+        record_compat("AVM2.uncaught_exception:" + exception_val_.to_string());
+        clear_exception();
+    }
+    state = 2;
+}
+
+bool Avm2VM::run_abc(const AbcFile &abc, std::string &error) {
+    (void)error;
+    index_scripts(abc);
+    for (uint32_t s = 0; s < abc.scripts.size(); ++s) {
         reset_steps();
-        execute_method(abc, sc.init, Avm2Value::make_object(global_), {}, {global_}, nullptr);
-        stats_.scripts_run++;
-        if (has_exception_) {
-            record_compat("AVM2.uncaught_exception:" + exception_val_.to_string());
-            clear_exception();
-        }
+        run_script(abc, s);
     }
     return true;
 }
 
 bool Avm2VM::run_scripts(std::string &error) {
+    (void)error;
+    // First index ALL scripts across ALL ABC blocks so frame1 <-> frame2 and Box2D resolve lazily
     for (const auto &abc : abc_files_) {
-        if (!run_abc(abc, error)) return false;
+        index_scripts(abc);
+    }
+    for (const auto &abc : abc_files_) {
+        for (uint32_t s = 0; s < abc.scripts.size(); ++s) {
+            reset_steps();
+            run_script(abc, s);
+        }
+    }
+    // The local caurina Tweener library recursively registers hundreds of
+    // easing functions. Keep its useful endpoint behavior without allowing
+    // that library bootstrap to exhaust the small 3DS call stack.
+    if (auto tweener = find_class("caurina.transitions.Tweener")) {
+        add_native_static_method(tweener, "addTween",
+            [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+                if (args.size() >= 2 && args[0].obj && args[1].obj) {
+                    static const std::unordered_set<std::string> kTweenMetadata = {
+                        "time", "delay", "transition", "onStart", "onUpdate", "onComplete",
+                        "onStartParams", "onUpdateParams", "onCompleteParams", "onStartScope",
+                        "onUpdateScope", "onCompleteScope", "rounded", "useFrames", "overwrite"
+                    };
+                    for (const auto &kv : args[1].obj->props) {
+                        if (kTweenMetadata.find(kv.first) == kTweenMetadata.end())
+                            v.set_property(args[0], kv.first, kv.second);
+                    }
+                }
+                return Avm2Value::make_bool(true);
+            });
+        add_native_static_method(tweener, "removeTweens",
+            [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+                return Avm2Value::make_undefined();
+            });
+        add_native_static_method(tweener, "removeAllTweens",
+            [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+                return Avm2Value::make_undefined();
+            });
     }
     return true;
 }
 
-std::shared_ptr<Avm2Object> Avm2VM::instantiate_document_class(std::string &error) {
+std::shared_ptr<Avm2Object> Avm2VM::ensure_named_child(
+    const std::shared_ptr<Avm2Object> &parent,
+    const std::string &name,
+    uint16_t symbol_id,
+    double x, double y, double w, double h) {
+    if (!parent || name.empty()) return nullptr;
+    for (const auto &ch : parent->children) {
+        if (ch && ch->name == name) {
+            ch->symbol_id = symbol_id;
+            ch->x = x;
+            ch->y = y;
+            ch->width = w;
+            ch->height = h;
+            parent->props[name] = Avm2Value::make_object(ch);
+            return ch;
+        }
+    }
+    std::shared_ptr<Avm2Class> linked_class;
+    for (const auto &symbol_class : symbol_classes_) {
+        if (symbol_class.character_id != symbol_id) continue;
+        linked_class = resolve_class(symbol_class.name);
+        if (linked_class && linked_class->is_display_class) break;
+        linked_class.reset();
+    }
+    std::shared_ptr<Avm2Object> mc;
+    if (linked_class) {
+        Avm2Value instance = construct_class(linked_class, {});
+        if (instance.type == Avm2ValueType::Object) mc = instance.obj;
+    }
+    if (!mc) mc = create_object(find_class("flash.display.MovieClip"));
+    if (!mc) return nullptr;
+    mc->is_display_object = true;
+    mc->name = name;
+    mc->symbol_id = symbol_id;
+    mc->x = x;
+    mc->y = y;
+    mc->width = w;
+    mc->height = h;
+    mc->parent = parent;
+    parent->children.push_back(mc);
+    parent->props[name] = Avm2Value::make_object(mc);
+    return mc;
+}
+
+void Avm2VM::set_symbol_frame_count(uint16_t symbol_id, uint32_t frame_count) {
+    if (symbol_id != 0 && frame_count > 0) {
+        symbol_frame_counts_[symbol_id] = frame_count;
+    }
+}
+
+void Avm2VM::set_frame_label(const std::shared_ptr<Avm2Object> &obj,
+                             const std::string &label, uint32_t frame_1based) {
+    if (obj && !label.empty() && frame_1based > 0) obj->frame_labels[label] = frame_1based;
+}
+
+void Avm2VM::run_frame_script(const std::shared_ptr<Avm2Object> &mc) {
+    if (!mc) return;
+    auto it = mc->frame_scripts.find(mc->current_frame);
+    if (it != mc->frame_scripts.end() && it->second) {
+        reset_steps();
+        call_function(it->second, Avm2Value::make_object(mc), {});
+        if (has_exception_) {
+            record_compat("AVM2.frame_script_exception");
+            clear_exception();
+        }
+    }
+}
+
+void Avm2VM::collect_display_node(const std::shared_ptr<Avm2Object> &obj,
+                                  double px, double py, double psx, double psy,
+                                  double prot, double palpha,
+                                  std::unordered_set<const Avm2Object *> &visited,
+                                  std::vector<DisplayNode> &out) const {
+    if (!obj || !visited.insert(obj.get()).second || !obj->visible || obj->alpha <= 0.001) return;
+    const double parent_angle = prot * (3.14159265358979323846 / 180.0);
+    const double ox = obj->x * psx;
+    const double oy = obj->y * psy;
+    double gx = px + ox * std::cos(parent_angle) - oy * std::sin(parent_angle);
+    double gy = py + ox * std::sin(parent_angle) + oy * std::cos(parent_angle);
+    double gsx = psx * obj->scale_x;
+    double gsy = psy * obj->scale_y;
+    double grot = prot + obj->rotation;
+    double ga = palpha * obj->alpha;
+
+    // Copy graphics commands from sprite or its internal __graphics object
+    const std::vector<Avm2Object::GfxCommand> *gfx_src = nullptr;
+    if (!obj->gfx_commands.empty()) {
+        gfx_src = &obj->gfx_commands;
+    } else {
+        auto git = obj->props.find("__graphics");
+        if (git != obj->props.end() && git->second.obj && !git->second.obj->gfx_commands.empty()) {
+            gfx_src = &git->second.obj->gfx_commands;
+        }
+    }
+    if (obj->symbol_id != 0 || !obj->text.empty() || gfx_src) {
+        DisplayNode node;
+        node.symbol_id = obj->symbol_id;
+        node.x = gx;
+        node.y = gy;
+        node.scale_x = gsx;
+        node.scale_y = gsy;
+        node.rotation = grot;
+        node.alpha = ga;
+        node.current_frame = obj->current_frame;
+        node.text = obj->text;
+        node.name = obj->name;
+        if (gfx_src) node.gfx = *gfx_src;
+        out.push_back(std::move(node));
+    }
+    for (const auto &ch : obj->children) {
+        collect_display_node(ch, gx, gy, gsx, gsy, grot, ga, visited, out);
+    }
+}
+
+void Avm2VM::collect_display_list(std::vector<DisplayNode> &out) const {
+    out.clear();
+    std::unordered_set<const Avm2Object *> visited;
+    if (stage_) {
+        collect_display_node(stage_, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, visited, out);
+    } else if (root_) {
+        collect_display_node(root_, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, visited, out);
+    }
+}
+
+std::shared_ptr<Avm2Object> Avm2VM::instantiate_document_class(
+    std::string &error, bool dispatch_added_events) {
     std::string doc_name;
     for (const auto &sc : symbol_classes_) {
         if (sc.character_id == 0) {
@@ -548,16 +801,13 @@ std::shared_ptr<Avm2Object> Avm2VM::instantiate_document_class(std::string &erro
             break;
         }
     }
-    if (doc_name.empty()) {
-        error = "No document class (SymbolClass id=0) found";
-        return nullptr;
-    }
-    auto cls = find_class(doc_name);
+    auto cls = doc_name.empty() ? find_class("flash.display.MovieClip") : find_class(doc_name);
     if (!cls) {
         error = "Document class not registered: " + doc_name;
         record_compat("AVM2.missing_doc_class:" + doc_name);
         return nullptr;
     }
+    if (doc_name.empty()) record_compat("AVM2.no_document_class:using_MovieClip_root");
     reset_steps();
     Avm2Value inst = construct_class(cls, {});
     if (inst.type == Avm2ValueType::Object && inst.obj) {
@@ -566,56 +816,332 @@ std::shared_ptr<Avm2Object> Avm2VM::instantiate_document_class(std::string &erro
         if (stage_) {
             stage_->children.push_back(root_);
             root_->parent = stage_;
-            dispatch_event(root_, "addedToStage");
+            if (dispatch_added_events) {
+                dispatch_event(root_, "added");
+                dispatch_event(root_, "addedToStage");
+            }
         }
         return root_;
     }
     return nullptr;
 }
 
-void Avm2VM::dispatch_event(const std::shared_ptr<Avm2Object> &target, const std::string &type) {
-    if (!target) return;
-    auto it = target->listeners.find(type);
-    if (it == target->listeners.end() || it->second.empty()) return;
-    auto ev = create_event(type);
+bool Avm2VM::dispatch_event(const std::shared_ptr<Avm2Object> &target, const std::string &type,
+                            const std::shared_ptr<Avm2Object> &event) {
+    if (!target) return false;
+    auto ev = event ? event : create_event(type);
+    ev->props["type"] = Avm2Value::make_string(type);
     ev->props["target"] = Avm2Value::make_object(target);
-    ev->props["currentTarget"] = Avm2Value::make_object(target);
-    auto copy = it->second;
-    for (const auto &listener : copy) {
-        if (listener.type == Avm2ValueType::Function && listener.fn) {
-            reset_steps();
-            call_function(listener.fn, Avm2Value::make_object(target), {Avm2Value::make_object(ev)});
-            if (has_exception_) {
-                record_compat("AVM2.event_exception:" + type);
-                clear_exception();
+    ev->props["currentTarget"] = Avm2Value::make_null();
+    ev->props["__propagationStopped"] = Avm2Value::make_bool(false);
+    ev->props["__immediatePropagationStopped"] = Avm2Value::make_bool(false);
+    const bool bubbles = get_property(Avm2Value::make_object(ev), "bubbles").to_bool();
+    auto cur = target;
+    while (cur) {
+        ev->props["currentTarget"] = Avm2Value::make_object(cur);
+        auto it = cur->listeners.find(type);
+        if (it != cur->listeners.end()) {
+            auto copy = it->second;
+            for (const auto &listener : copy) {
+                if (listener.type == Avm2ValueType::Function && listener.fn) {
+                    reset_steps();
+                    call_function(listener.fn, Avm2Value::make_object(cur), {Avm2Value::make_object(ev)});
+                    if (has_exception_) {
+                        record_compat("AVM2.event_exception:" + type);
+                        clear_exception();
+                    }
+                }
+                if (get_property(Avm2Value::make_object(ev), "__immediatePropagationStopped").to_bool()) break;
             }
+        }
+        if (!bubbles || get_property(Avm2Value::make_object(ev), "__propagationStopped").to_bool()) break;
+        cur = cur->parent.lock();
+    }
+    return !get_property(Avm2Value::make_object(ev), "defaultPrevented").to_bool();
+}
+
+void Avm2VM::dispatch_enter_frame(double now_ms) {
+    if (now_ms < 0.0) {
+        now_ms = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+    if (last_enter_frame_ms_ >= 0.0 && now_ms >= last_enter_frame_ms_ &&
+        now_ms - last_enter_frame_ms_ + 1e-6 < frame_interval_ms_) return;
+    last_enter_frame_ms_ = now_ms;
+    std::vector<std::shared_ptr<Avm2Object>> nodes;
+    std::unordered_set<const Avm2Object *> visited;
+    std::function<void(const std::shared_ptr<Avm2Object> &)> gather = [&](const std::shared_ptr<Avm2Object> &o) {
+        if (!o || !visited.insert(o.get()).second) return;
+        nodes.push_back(o);
+        for (const auto &c : o->children) gather(c);
+    };
+    if (stage_) gather(stage_);
+    else if (root_) gather(root_);
+    for (const auto &o : nodes) {
+        if (o->playing && o->total_frames > 1) {
+            o->current_frame = (o->current_frame % o->total_frames) + 1;
+            run_frame_script(o);
+        }
+        dispatch_event(o, "enterFrame");
+    }
+}
+
+void Avm2VM::register_timer(const std::shared_ptr<Avm2Object> &t) {
+    if (!t) return;
+    for (const auto &w : active_timers_) {
+        if (w.lock() == t) return;
+    }
+    active_timers_.push_back(t);
+}
+
+uint32_t Avm2VM::schedule_callback(const std::shared_ptr<Avm2Function> &fn,
+                                   double delay_ms, bool repeat,
+                                   const std::vector<Avm2Value> &args) {
+    if (!fn) return 0;
+    ScheduledCallback cb;
+    cb.id = next_schedule_id_++;
+    cb.fn = fn;
+    cb.args = args;
+    cb.delay_ms = std::max(0.0, delay_ms);
+    cb.last_tick_ms = 0.0;
+    cb.repeat = repeat;
+    cb.cancelled = false;
+    scheduled_callbacks_.push_back(std::move(cb));
+    return scheduled_callbacks_.back().id;
+}
+
+void Avm2VM::clear_scheduled(uint32_t id) {
+    for (auto &cb : scheduled_callbacks_) {
+        if (cb.id == id) {
+            cb.cancelled = true;
+            return;
         }
     }
 }
 
-void Avm2VM::dispatch_enter_frame() {
-    if (root_) dispatch_event(root_, "enterFrame");
-    if (stage_) dispatch_event(stage_, "enterFrame");
-}
-
-void Avm2VM::dispatch_mouse_event(const std::string &type, double x, double y) {
-    auto ev = create_event(type, true);
-    ev->props["stageX"] = Avm2Value::make_number(x);
-    ev->props["stageY"] = Avm2Value::make_number(y);
-    ev->props["localX"] = Avm2Value::make_number(x);
-    ev->props["localY"] = Avm2Value::make_number(y);
-    auto target = stage_ ? stage_ : root_;
-    if (!target) return;
-    auto it = target->listeners.find(type);
-    if (it == target->listeners.end()) return;
-    auto copy = it->second;
-    for (const auto &listener : copy) {
-        if (listener.type == Avm2ValueType::Function && listener.fn) {
+void Avm2VM::tick_timers(double now_ms) {
+    for (auto it = active_timers_.begin(); it != active_timers_.end();) {
+        auto t = it->lock();
+        if (!t) {
+            it = active_timers_.erase(it);
+            continue;
+        }
+        if (t->timer_running && t->timer_delay_ms >= 0.0) {
+            if (t->timer_last_tick_ms <= 0.0) t->timer_last_tick_ms = now_ms;
+            if (now_ms - t->timer_last_tick_ms >= t->timer_delay_ms) {
+                t->timer_last_tick_ms = now_ms;
+                t->timer_count++;
+                dispatch_event(t, "timer");
+                if (t->timer_repeat > 0 && t->timer_count >= t->timer_repeat) {
+                    t->timer_running = false;
+                    dispatch_event(t, "timerComplete");
+                }
+            }
+        }
+        ++it;
+    }
+    // Tick setTimeout / setInterval callbacks
+    std::vector<ScheduledCallback> due;
+    for (auto it = scheduled_callbacks_.begin(); it != scheduled_callbacks_.end();) {
+        if (it->cancelled) {
+            it = scheduled_callbacks_.erase(it);
+            continue;
+        }
+        if (it->last_tick_ms <= 0.0) it->last_tick_ms = now_ms;
+        if (now_ms - it->last_tick_ms >= it->delay_ms) {
+            it->last_tick_ms = now_ms;
+            due.push_back(*it);
+            if (!it->repeat) {
+                it = scheduled_callbacks_.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
+    for (const auto &cb : due) {
+        if (cb.fn) {
             reset_steps();
-            call_function(listener.fn, Avm2Value::make_object(target), {Avm2Value::make_object(ev)});
+            call_function(cb.fn, Avm2Value::make_object(global_), cb.args);
             if (has_exception_) clear_exception();
         }
     }
+}
+
+size_t Avm2VM::collect_cycles() {
+    std::vector<Avm2Object *> worklist;
+    auto mark_obj = [&](const std::shared_ptr<Avm2Object> &o) {
+        if (o && !o->gc_marked) {
+            o->gc_marked = true;
+            worklist.push_back(o.get());
+        }
+    };
+    auto mark_val = [&](const Avm2Value &v) {
+        if (v.type == Avm2ValueType::Object && v.obj) mark_obj(v.obj);
+        else if (v.type == Avm2ValueType::Class && v.cls && v.cls->static_object) mark_obj(v.cls->static_object);
+        else if (v.type == Avm2ValueType::Function && v.fn) {
+            for (const auto &sc : v.fn->captured_scope) mark_obj(sc);
+            if (v.fn->is_bound) {
+                if (v.fn->bound_this.type == Avm2ValueType::Object && v.fn->bound_this.obj) {
+                    mark_obj(v.fn->bound_this.obj);
+                }
+            }
+        }
+    };
+
+    // Reset marks
+    for (auto &w : tracked_objects_) {
+        if (auto o = w.lock()) o->gc_marked = false;
+    }
+    // Roots
+    mark_obj(global_);
+    mark_obj(stage_);
+    mark_obj(root_);
+    for (const auto &kv : classes_) {
+        if (kv.second && kv.second->static_object) mark_obj(kv.second->static_object);
+    }
+    for (const auto &w : active_timers_) mark_obj(w.lock());
+    for (const auto &cb : scheduled_callbacks_) {
+        if (!cb.cancelled) {
+            if (cb.fn) {
+                for (const auto &sc : cb.fn->captured_scope) mark_obj(sc);
+            }
+            for (const auto &a : cb.args) mark_val(a);
+        }
+    }
+
+    // BFS mark
+    while (!worklist.empty()) {
+        Avm2Object *cur = worklist.back();
+        worklist.pop_back();
+        for (const auto &kv : cur->props) mark_val(kv.second);
+        for (const auto &s : cur->slots) mark_val(s);
+        for (const auto &item : cur->array_items) mark_val(item);
+        for (const auto &ch : cur->children) mark_obj(ch);
+        for (const auto &lv : cur->listeners) {
+            for (const auto &fnv : lv.second) mark_val(fnv);
+        }
+    }
+
+    // Sweep unreachable objects by clearing outgoing refs (breaks cycles)
+    size_t freed = 0;
+    std::vector<std::weak_ptr<Avm2Object>> alive;
+    alive.reserve(tracked_objects_.size());
+    for (auto &w : tracked_objects_) {
+        auto o = w.lock();
+        if (!o) continue;
+        if (!o->gc_marked) {
+            o->props.clear();
+            o->slots.clear();
+            o->array_items.clear();
+            o->children.clear();
+            o->listeners.clear();
+            o->frame_scripts.clear();
+            o->parent.reset();
+            ++freed;
+        } else {
+            o->gc_marked = false;
+            alive.push_back(w);
+        }
+    }
+    tracked_objects_.swap(alive);
+    return freed;
+}
+
+std::shared_ptr<Avm2Object> Avm2VM::hit_test(double x, double y) const {
+    std::unordered_set<const Avm2Object *> visited;
+    std::function<std::shared_ptr<Avm2Object>(const std::shared_ptr<Avm2Object> &, double, double, double, double, double)> probe =
+        [&](const std::shared_ptr<Avm2Object> &obj, double px, double py, double psx, double psy, double prot) -> std::shared_ptr<Avm2Object> {
+        if (!obj || !visited.insert(obj.get()).second || !obj->visible || obj->alpha <= 0.001) return nullptr;
+        const double parent_angle = prot * (3.14159265358979323846 / 180.0);
+        const double ox = obj->x * psx;
+        const double oy = obj->y * psy;
+        double gx = px + ox * std::cos(parent_angle) - oy * std::sin(parent_angle);
+        double gy = py + ox * std::sin(parent_angle) + oy * std::cos(parent_angle);
+        double gsx = psx * obj->scale_x;
+        double gsy = psy * obj->scale_y;
+        double grot = prot + obj->rotation;
+        // Check children topmost-first
+        for (int i = static_cast<int>(obj->children.size()) - 1; i >= 0; --i) {
+            if (auto hit = probe(obj->children[static_cast<size_t>(i)], gx, gy, gsx, gsy, grot)) {
+                return hit;
+            }
+        }
+        const double angle = -grot * (3.14159265358979323846 / 180.0);
+        const double dx = x - gx;
+        const double dy = y - gy;
+        const double lx = std::abs(gsx) > 1e-12 ? (dx * std::cos(angle) - dy * std::sin(angle)) / gsx : -1.0;
+        const double ly = std::abs(gsy) > 1e-12 ? (dx * std::sin(angle) + dy * std::cos(angle)) / gsy : -1.0;
+        double left = 0.0, top = 0.0, right = obj->width, bottom = obj->height;
+        const std::vector<Avm2Object::GfxCommand> *gfx = &obj->gfx_commands;
+        auto git = obj->props.find("__graphics");
+        if (gfx->empty() && git != obj->props.end() && git->second.obj) gfx = &git->second.obj->gfx_commands;
+        if (right <= 0.0 || bottom <= 0.0) {
+            bool have_bounds = false;
+            for (const auto &g : *gfx) {
+                const double x0 = std::min(g.x, g.w), x1 = std::max(g.x, g.w);
+                const double y0 = std::min(g.y, g.h), y1 = std::max(g.y, g.h);
+                if (!have_bounds) { left = x0; top = y0; right = x1; bottom = y1; have_bounds = true; }
+                else { left = std::min(left, x0); top = std::min(top, y0);
+                       right = std::max(right, x1); bottom = std::max(bottom, y1); }
+            }
+        }
+        if ((right > left || bottom > top) && lx >= left && lx <= right && ly >= top && ly <= bottom) {
+            return obj;
+        }
+        return nullptr;
+    };
+    if (stage_) {
+        if (auto hit = probe(stage_, 0.0, 0.0, 1.0, 1.0, 0.0)) return hit;
+    }
+    return stage_ ? stage_ : root_;
+}
+
+void Avm2VM::dispatch_mouse_event(const std::string &type, double x, double y) {
+    auto target = hit_test(x, y);
+    if (!target) return;
+    if (type == "mouseMove") {
+        auto previous = pointer_hover_target_.lock();
+        if (previous != target) {
+            if (previous) dispatch_event(previous, "mouseOut", create_event("mouseOut", true));
+            dispatch_event(target, "mouseOver", create_event("mouseOver", true));
+            pointer_hover_target_ = target;
+        }
+    } else if (type == "mouseDown") {
+        pointer_press_target_ = target;
+    } else if (type == "click") {
+        auto pressed = pointer_press_target_.lock();
+        pointer_press_target_.reset();
+        if (pressed && pressed != target) return;
+    }
+    auto ev = create_event(type, true);
+    ev->props["stageX"] = Avm2Value::make_number(x);
+    ev->props["stageY"] = Avm2Value::make_number(y);
+    double local_x = x;
+    double local_y = y;
+    std::vector<std::shared_ptr<Avm2Object>> chain;
+    for (auto cur = target; cur; cur = cur->parent.lock()) chain.push_back(cur);
+    double gx = 0.0, gy = 0.0, sx = 1.0, sy = 1.0, rotation = 0.0;
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        const auto &node = *it;
+        const double a = rotation * (3.14159265358979323846 / 180.0);
+        const double ox = node->x * sx;
+        const double oy = node->y * sy;
+        gx += ox * std::cos(a) - oy * std::sin(a);
+        gy += ox * std::sin(a) + oy * std::cos(a);
+        sx *= node->scale_x;
+        sy *= node->scale_y;
+        rotation += node->rotation;
+    }
+    const double a = -rotation * (3.14159265358979323846 / 180.0);
+    const double dx = x - gx;
+    const double dy = y - gy;
+    local_x = std::abs(sx) > 1e-12 ? (dx * std::cos(a) - dy * std::sin(a)) / sx : 0.0;
+    local_y = std::abs(sy) > 1e-12 ? (dx * std::sin(a) + dy * std::cos(a)) / sy : 0.0;
+    ev->props["localX"] = Avm2Value::make_number(local_x);
+    ev->props["localY"] = Avm2Value::make_number(local_y);
+    ev->props["target"] = Avm2Value::make_object(target);
+
+    dispatch_event(target, type, ev);
 }
 
 void Avm2VM::dispatch_keyboard_event(const std::string &type, uint32_t key_code) {
@@ -741,9 +1267,44 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
                     return Avm2Value::make_function(fn);
                 }
             }
+            // Fallback: check static traits when `obj` is a class's static_object
+            if (obj->cls->static_object == obj) {
+                if (const auto *tb = obj->cls->find_static_trait(name)) {
+                    if (tb->kind == TRAIT_Slot || tb->kind == TRAIT_Const) {
+                        if (tb->slot_id < obj->slots.size()) return obj->slots[tb->slot_id];
+                        return tb->default_val;
+                    }
+                    if (tb->kind == TRAIT_Getter && tb->abc) {
+                        return execute_method(*tb->abc, tb->method_index, Avm2Value::make_class(obj->cls), {},
+                                              obj->cls->captured_scope, obj->cls);
+                    }
+                    if (tb->kind == TRAIT_Method) {
+                        auto fn = std::make_shared<Avm2Function>();
+                        fn->name = name;
+                        if (tb->native_method) {
+                            fn->is_native = true;
+                            fn->native_fn = tb->native_method;
+                        } else {
+                            fn->abc = tb->abc;
+                            fn->method_index = tb->method_index;
+                            fn->captured_scope = obj->cls->captured_scope;
+                            fn->owner_class = obj->cls;
+                        }
+                        fn->is_bound = true;
+                        fn->bound_this = Avm2Value::make_class(obj->cls);
+                        return Avm2Value::make_function(fn);
+                    }
+                }
+            }
         }
         auto it = obj->props.find(name);
         if (it != obj->props.end()) return it->second;
+        const auto proxy_class = find_class("flash.utils.Proxy");
+        for (auto cls = obj->cls; cls && proxy_class; cls = cls->super_class) {
+            if (cls == proxy_class) {
+                return call_property(obj_val, "getProperty", {Avm2Value::make_string(name)});
+            }
+        }
         return Avm2Value::make_undefined();
     }
     return Avm2Value::make_undefined();
@@ -810,6 +1371,15 @@ void Avm2VM::set_property(const Avm2Value &obj_val, const std::string &name, con
                     return;
                 }
             }
+            const auto proxy_class = find_class("flash.utils.Proxy");
+            for (auto cls = obj->cls; cls && proxy_class; cls = cls->super_class) {
+                if (cls == proxy_class) {
+                    call_property(obj_val, "setProperty", {
+                        Avm2Value::make_string(name), val
+                    });
+                    return;
+                }
+            }
         }
         obj->props[name] = val;
     }
@@ -827,6 +1397,21 @@ Avm2Value Avm2VM::call_property(const Avm2Value &obj_val, const std::string &nam
     }
     if (prop.type == Avm2ValueType::Class && prop.cls) {
         return construct_class(prop.cls, args);
+    }
+    if (name == "toString") {
+        return Avm2Value::make_string(obj_val.to_string());
+    }
+    if (name == "valueOf") {
+        return obj_val;
+    }
+    // Check Box2D.Common.Math.b2Math static helpers (b2Max/b2Min)
+    if (name == "b2Max" || name == "b2Min") {
+        ensure_script_for_name("b2Math");
+        if (auto bm = find_class("Box2D.Common.Math.b2Math")) {
+            if (bm->find_static_trait(name)) {
+                return call_property(Avm2Value::make_class(bm), name, args);
+            }
+        }
     }
     record_compat("AVM2.missing_method:" + name);
     return Avm2Value::make_undefined();
@@ -886,6 +1471,11 @@ std::shared_ptr<Avm2Object> Avm2VM::find_property_owner(
         const auto &sc = scope_stack[static_cast<size_t>(i)];
         if (!sc) continue;
         if (sc->props.find(name) != sc->props.end()) return sc;
+        if (sc->is_display_object) {
+            for (const auto &child : sc->children) {
+                if (child && child->name == name) return sc;
+            }
+        }
         if (sc->cls) {
             if (sc->cls->find_instance_trait(name)) return sc;
             if (sc->cls->find_static_trait(name)) return sc;
@@ -897,12 +1487,42 @@ std::shared_ptr<Avm2Object> Avm2VM::find_property_owner(
 
 Avm2Value Avm2VM::get_lex(const std::string &name,
                           const std::vector<std::shared_ptr<Avm2Object>> &scope_stack) {
+    if (name == "undefined") return Avm2Value::make_undefined();
+    if (name == "null") return Avm2Value::make_null();
+    if (name == "NaN") return Avm2Value::make_number(std::numeric_limits<double>::quiet_NaN());
+    if (name == "Infinity") return Avm2Value::make_number(std::numeric_limits<double>::infinity());
     auto owner = find_property_owner(name, scope_stack);
     Avm2Value val = get_property(Avm2Value::make_object(owner), name);
     if (val.type == Avm2ValueType::Undefined) {
-        auto cls = find_class(name);
-        if (cls) return Avm2Value::make_class(cls);
-        record_compat("AVM2.unresolved_lex:" + name);
+        if (auto cls = find_class(name)) return Avm2Value::make_class(cls);
+        ensure_script_for_name(name);
+        owner = find_property_owner(name, scope_stack);
+        val = get_property(Avm2Value::make_object(owner), name);
+        if (val.type == Avm2ValueType::Undefined) {
+            if (auto cls = find_class(name)) return Avm2Value::make_class(cls);
+            // Some compiled libraries reference uniquely named class statics
+            // from nested initializers whose captured scope omits the class.
+            // Resolve only an unambiguous static trait, preserving normal
+            // lexical lookup and avoiding guesses when names collide.
+            std::shared_ptr<Avm2Class> static_owner;
+            std::unordered_set<const Avm2Class *> checked_classes;
+            bool ambiguous = false;
+            for (const auto &entry : classes_) {
+                const auto &candidate = entry.second;
+                if (!candidate || !checked_classes.insert(candidate.get()).second ||
+                    !candidate->find_static_trait(name)) continue;
+                if (static_owner && static_owner != candidate) {
+                    ambiguous = true;
+                    break;
+                }
+                static_owner = candidate;
+            }
+            if (static_owner && !ambiguous) {
+                val = get_property(Avm2Value::make_class(static_owner), name);
+                if (val.type != Avm2ValueType::Undefined) return val;
+            }
+            record_compat("AVM2.unresolved_lex:" + name);
+        }
     }
     return val;
 }
@@ -922,11 +1542,32 @@ Avm2Value Avm2VM::execute_method(
     const uint8_t *code = body.code.data();
     size_t code_len = body.code.size();
 
-    std::vector<Avm2Value> locals(std::max<uint32_t>(body.local_count, 1 + static_cast<uint32_t>(args.size()) + 1),
+    std::vector<Avm2Value> locals(std::max<uint32_t>(body.local_count, 1 + static_cast<uint32_t>(args.size()) + 1 + static_cast<uint32_t>(mi.param_types.size())),
                                   Avm2Value::make_undefined());
     locals[0] = this_val;
     for (size_t i = 0; i < args.size() && i + 1 < locals.size(); ++i) {
         locals[i + 1] = args[i];
+    }
+    // Apply optional parameter default values when caller omitted them
+    if ((mi.flags & METHOD_HAS_OPTIONAL) && !mi.options.empty()) {
+        const size_t total_params = mi.param_types.size();
+        const size_t first_opt = total_params >= mi.options.size() ? (total_params - mi.options.size()) : 0;
+        for (size_t k = 0; k < mi.options.size(); ++k) {
+            const size_t p_idx = first_opt + k;
+            if (p_idx >= args.size() && p_idx + 1 < locals.size()) {
+                locals[p_idx + 1] = resolve_const_value(abc, mi.options[k].val, mi.options[k].kind);
+            }
+        }
+    }
+    // Handle ...rest / arguments arrays
+    if (mi.flags & METHOD_NEED_REST) {
+        const size_t rest_reg = mi.param_types.size() + 1;
+        std::vector<Avm2Value> rest_items;
+        for (size_t i = mi.param_types.size(); i < args.size(); ++i) rest_items.push_back(args[i]);
+        if (rest_reg < locals.size()) locals[rest_reg] = Avm2Value::make_object(create_array(std::move(rest_items)));
+    } else if (mi.flags & METHOD_NEED_ARGUMENTS) {
+        const size_t args_reg = mi.param_types.size() + 1;
+        if (args_reg < locals.size()) locals[args_reg] = Avm2Value::make_object(create_array(args));
     }
 
     std::vector<Avm2Value> stack;
@@ -958,9 +1599,23 @@ Avm2Value Avm2VM::execute_method(
         }
         return abc.multiname_name(idx);
     };
+    auto exc_matches = [&](const AbcExceptionInfo &ex, const Avm2Value &val) -> bool {
+        if (ex.exc_type == 0) return true; // catch (*)
+        std::string et = abc.multiname_name(ex.exc_type);
+        if (et.empty() || et == "*" || et == "Object") return true;
+        auto target_cls = find_class(et);
+        if (!target_cls) return true;
+        if (val.type == Avm2ValueType::Object && val.obj && val.obj->cls) {
+            return val.obj->cls->is_subclass_of(target_cls.get());
+        }
+        if (et == "String" && val.type == Avm2ValueType::String) return true;
+        if ((et == "Number" || et == "int" || et == "uint") && val.is_numeric()) return true;
+        if (et == "Boolean" && val.type == Avm2ValueType::Bool) return true;
+        return false;
+    };
     auto try_catch = [&](size_t fail_ip) -> bool {
         for (const auto &ex : body.exceptions) {
-            if (fail_ip >= ex.from && fail_ip < ex.to) {
+            if (fail_ip >= ex.from && fail_ip < ex.to && exc_matches(ex, exception_val_)) {
                 stats_.exceptions_caught++;
                 stack.clear();
                 push(exception_val_);
@@ -1199,6 +1854,20 @@ Avm2Value Avm2VM::execute_method(
                 push(Avm2Value::make_string(abc.namespace_name(idx)));
                 break;
             }
+            case 0x1F: { // hasnext
+                const int32_t current_index = pop().to_int();
+                const Avm2Value object = pop();
+                int32_t next_index = 0;
+                if (object.type == Avm2ValueType::Object && object.obj && current_index >= 0) {
+                    const size_t property_count = object.obj->is_array
+                        ? object.obj->array_items.size() : object.obj->props.size();
+                    if (static_cast<size_t>(current_index) < property_count) {
+                        next_index = current_index + 1;
+                    }
+                }
+                push(Avm2Value::make_int(next_index));
+                break;
+            }
             case 0x32: { // hasnext2
                 uint32_t obj_reg = 0, idx_reg = 0;
                 read_u30(code, code_len, ip, obj_reg);
@@ -1345,7 +2014,12 @@ Avm2Value Avm2VM::execute_method(
                 Avm2Value obj = pop();
                 Avm2Value ctor = get_property(obj, nm);
                 if (ctor.type == Avm2ValueType::Undefined) {
-                    if (auto cls = find_class(nm)) ctor = Avm2Value::make_class(cls);
+                    if (auto cls = find_class(nm)) {
+                        ctor = Avm2Value::make_class(cls);
+                    } else {
+                        ensure_script_for_name(nm);
+                        if (auto cls2 = find_class(nm)) ctor = Avm2Value::make_class(cls2);
+                    }
                 }
                 if (ctor.type == Avm2ValueType::Class && ctor.cls) push(construct_class(ctor.cls, cargs));
                 else {
@@ -1413,9 +2087,23 @@ Avm2Value Avm2VM::execute_method(
                 push(Avm2Value::make_object(create_array(pop_args(count))));
                 break;
             }
-            case 0x57: // newactivation
-                push(Avm2Value::make_object(std::make_shared<Avm2Object>()));
+            case 0x57: { // newactivation
+                auto act = std::make_shared<Avm2Object>();
+                uint32_t max_slot = 0;
+                for (const auto &tr : body.traits) {
+                    if (tr.slot_id > max_slot) max_slot = tr.slot_id;
+                }
+                if (max_slot > 0) {
+                    act->slots.resize(max_slot + 1, Avm2Value::make_undefined());
+                    for (const auto &tr : body.traits) {
+                        if ((tr.kind == TRAIT_Slot || tr.kind == TRAIT_Const) && tr.slot_id < act->slots.size()) {
+                            act->slots[tr.slot_id] = resolve_const_value(abc, tr.vindex, tr.vkind);
+                        }
+                    }
+                }
+                push(Avm2Value::make_object(act));
                 break;
+            }
             case 0x58: { // newclass
                 uint32_t cidx = 0; read_u30(code, code_len, ip, cidx);
                 pop(); // base class on stack
@@ -1433,6 +2121,94 @@ Avm2Value Avm2VM::execute_method(
             case 0x5A: { // newcatch
                 uint32_t eidx = 0; read_u30(code, code_len, ip, eidx);
                 push(Avm2Value::make_object(std::make_shared<Avm2Object>()));
+                break;
+            }
+            case 0x59: { // getdescendants
+                uint32_t idx = 0; read_u30(code, code_len, ip, idx);
+                const std::string wanted_name = abc.multiname_name(idx);
+                Avm2Value source = pop();
+                std::vector<Avm2Value> sources;
+                if (source.type == Avm2ValueType::Object && source.obj) {
+                    if (source.obj->is_array) sources = source.obj->array_items;
+                    else sources.push_back(source);
+                }
+                std::vector<Avm2Value> matches;
+                auto local_name = [](const std::string &tag) {
+                    const size_t colon = tag.find_last_of(':');
+                    return colon == std::string::npos ? tag : tag.substr(colon + 1);
+                };
+                for (const Avm2Value &candidate : sources) {
+                    if (candidate.type != Avm2ValueType::Object || !candidate.obj ||
+                        !candidate.obj->cls ||
+                        (candidate.obj->cls->full_name != "XML" && candidate.obj->cls->full_name != "XMLList")) {
+                        continue;
+                    }
+                    const std::string &xml = candidate.obj->text;
+                    size_t pos = xml.find('<');
+                    bool skipped_root = false;
+                    while (pos != std::string::npos && pos < xml.size()) {
+                        size_t close = xml.find('>', pos + 1);
+                        if (close == std::string::npos) break;
+                        if (pos + 1 >= xml.size() || xml[pos + 1] == '/' || xml[pos + 1] == '!' || xml[pos + 1] == '?') {
+                            pos = xml.find('<', close + 1);
+                            continue;
+                        }
+                        size_t name_end = pos + 1;
+                        while (name_end < close && xml[name_end] != '/' &&
+                               !std::isspace(static_cast<unsigned char>(xml[name_end]))) ++name_end;
+                        const std::string tag_name = xml.substr(pos + 1, name_end - pos - 1);
+                        const bool self_closing = close > pos && xml[close - 1] == '/';
+                        if (!skipped_root) {
+                            skipped_root = true;
+                            pos = xml.find('<', close + 1);
+                            continue;
+                        }
+                        if (!self_closing && (wanted_name.empty() || wanted_name == "*" ||
+                            wanted_name == tag_name || wanted_name == local_name(tag_name))) {
+                            size_t scan = close + 1;
+                            int32_t depth = 1;
+                            size_t node_end = std::string::npos;
+                            while (scan < xml.size()) {
+                                const size_t next = xml.find('<', scan);
+                                if (next == std::string::npos) break;
+                                const size_t next_close = xml.find('>', next + 1);
+                                if (next_close == std::string::npos) break;
+                                bool closing_tag = next + 1 < xml.size() && xml[next + 1] == '/';
+                                size_t child_name_start = next + (closing_tag ? 2 : 1);
+                                size_t child_name_end = child_name_start;
+                                while (child_name_end < next_close && xml[child_name_end] != '/' &&
+                                       !std::isspace(static_cast<unsigned char>(xml[child_name_end]))) ++child_name_end;
+                                if (xml.compare(child_name_start, child_name_end - child_name_start, tag_name) == 0) {
+                                    if (closing_tag) --depth;
+                                    else if (next_close == next || xml[next_close - 1] != '/') ++depth;
+                                    if (depth == 0) { node_end = next_close + 1; break; }
+                                }
+                                scan = next_close + 1;
+                            }
+                            if (node_end != std::string::npos) {
+                                matches.push_back(construct_class(find_class("XML"), {
+                                    Avm2Value::make_string(xml.substr(pos, node_end - pos))
+                                }));
+                            }
+                        }
+                        pos = xml.find('<', close + 1);
+                    }
+                }
+                auto list = create_object(find_class("XMLList"));
+                list->is_array = true;
+                list->array_items = std::move(matches);
+                push(Avm2Value::make_object(list));
+                break;
+            }
+            case 0x78: { // checkfilter
+                Avm2Value value = pop();
+                if (value.type == Avm2ValueType::Object && value.obj && value.obj->cls &&
+                    (value.obj->cls->full_name == "XML" || value.obj->cls->full_name == "XMLList")) {
+                    push(value);
+                } else {
+                    record_compat("AVM2.checkfilter:non_xml");
+                    push(value);
+                }
                 break;
             }
             case 0x5D: // findpropstrict
@@ -1535,7 +2311,34 @@ Avm2Value Avm2VM::execute_method(
             case 0x75: case 0x84: push(Avm2Value::make_number(pop().to_number())); break; // convert_d / coerce_d
             case 0x76: case 0x81: push(Avm2Value::make_bool(pop().to_bool())); break; // convert_b / coerce_b
             case 0x77: case 0x89: break; // convert_o / coerce_o
-            case 0x80: { uint32_t u = 0; read_u30(code, code_len, ip, u); break; } // coerce
+            case 0x80: { // coerce
+                uint32_t idx = 0; read_u30(code, code_len, ip, idx);
+                const std::string tname = abc.multiname_name(idx);
+                Avm2Value val = pop();
+                if (val.is_null_or_undefined() || tname.empty() || tname == "*") {
+                    push(val);
+                } else if (tname == "String") {
+                    push(Avm2Value::make_string(val.to_string()));
+                } else if (tname == "Number") {
+                    push(Avm2Value::make_number(val.to_number()));
+                } else if (tname == "int") {
+                    push(Avm2Value::make_int(val.to_int()));
+                } else if (tname == "uint") {
+                    push(Avm2Value::make_uint(val.to_uint()));
+                } else if (tname == "Boolean") {
+                    push(Avm2Value::make_bool(val.to_bool()));
+                } else {
+                    auto target = resolve_class(tname);
+                    if (target && val.type == Avm2ValueType::Object && val.obj && val.obj->cls &&
+                        val.obj->cls->is_subclass_of(target.get())) {
+                        push(val);
+                    } else {
+                        record_compat("AVM2.coerce_type:" + tname);
+                        push(Avm2Value::make_null());
+                    }
+                }
+                break;
+            }
             case 0x82: break; // coerce_a
             case 0x86: { // astype
                 uint32_t idx = 0; read_u30(code, code_len, ip, idx);

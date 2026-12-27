@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "game": "13",
+  "source_swf": "13.swf",
+  "movie": {
+    "version": 9,
+    "fps": 24.0
+  },
+  "observed": {
+    "buttons": {
+      "define_button": 0,
+      "define_button2": 0,
+      "items_total": 0,
+      "items": []
+    },
+    "pointer_clip_events": 0,
+    "keyboard_clip_events": 0,
+    "keyboard_api_detected": false,
+    "mouse_instruction_detected": false,
+    "flash_key_codes": [],
+    "visible_text_total": 0,
+    "visible_text": [],
+    "script_strings": [],
+    "keyboard_keys": [],
+    "label_keys": [],
+    "detected_keys": [],
+    "detected_key_codes": []
+  },
+  "recommendation": {
+    "cursor": "touch",
+    "keys": {},
+    "action_key_codes": [],
+    "unmapped_keys": [],
+    "unmapped_key_codes": [],
+    "confidence": "low",
+    "rationale": [
+      "Aucune commande explicite n'a été détectée ; le profil reste une proposition prudente."
+    ],
+    "ini_snippet": "[input]\ncursor=touch\n\n"
+  },
+  "warnings": [
+    "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+    "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+    "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action.",
+    "Aucun bouton SWF ni événement de souris n'a été trouvé ; le curseur proposé est une valeur de repli."
+  ]
+}
