@@ -9,6 +9,8 @@
 #include "save_manager.hpp"
 #include "settings.hpp"
 
+#include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -40,6 +42,8 @@ constexpr int kScreenHeight = 240;
 constexpr int kPageCount = 5;
 constexpr std::size_t kMaxFavorites = 64;
 constexpr std::size_t kMaxGenres = 16;
+constexpr std::size_t kMaxGroup = 32;     // episodes d'une meme serie
+constexpr std::size_t kEpisodeSlots = 6;  // boutons d'episode visibles a la fois
 constexpr float kDepth = 0.5f;
 float gDepthOffset = 0.0f;
 constexpr const char* kHubVersion = HUB_VERSION;
@@ -52,6 +56,9 @@ constexpr const char* kCachedManifestPath = "sdmc:/3ds/FlashGamesHub/hub.json";
 constexpr const char* kSeenGamesPath = "sdmc:/3ds/FlashGamesHub/seen-games.txt";
 constexpr const char* kSeenGamesTempPath = "sdmc:/3ds/FlashGamesHub/seen-games.txt.tmp";
 constexpr const char* kSeenGamesBackupPath = "sdmc:/3ds/FlashGamesHub/seen-games.txt.bak";
+constexpr const char* kUiPrefsPath = "sdmc:/3ds/FlashGamesHub/ui.txt";
+constexpr const char* kUiPrefsTempPath = "sdmc:/3ds/FlashGamesHub/ui.txt.tmp";
+constexpr const char* kUiPrefsBackupPath = "sdmc:/3ds/FlashGamesHub/ui.txt.bak";
 
 enum Page : int {
     kPageStore = 0,
@@ -77,9 +84,22 @@ constexpr u32 kMutedDefault = C2D_Color32(184, 192, 216, 255);
 constexpr u32 kFaintDefault = C2D_Color32(137, 147, 177, 255);
 u32 kMuted = kMutedDefault;
 u32 kFaint = kFaintDefault;
-constexpr u32 kAccent = C2D_Color32(96, 100, 236, 255);        // fonds (texte blanc)
-constexpr u32 kAccentText = C2D_Color32(160, 170, 255, 255);   // texte et traits sur fond sombre
-constexpr u32 kAccentDim = C2D_Color32(45, 49, 100, 255);
+// Couleurs du theme choisi dans les reglages.
+u32 kAccent = C2D_Color32(96, 100, 236, 255);        // fonds (texte blanc)
+u32 kAccentText = C2D_Color32(160, 170, 255, 255);   // texte et traits sur fond sombre
+u32 kAccentDim = C2D_Color32(45, 49, 100, 255);
+struct Theme {
+    const char* name;
+    u32 accent, text, dim;
+};
+constexpr int kThemeCount = 5;
+constexpr Theme kThemes[kThemeCount] = {
+    {"Indigo", C2D_Color32(96, 100, 236, 255), C2D_Color32(160, 170, 255, 255), C2D_Color32(45, 49, 100, 255)},
+    {"Émeraude", C2D_Color32(30, 136, 94, 255), C2D_Color32(122, 224, 174, 255), C2D_Color32(26, 72, 60, 255)},
+    {"Framboise", C2D_Color32(194, 54, 110, 255), C2D_Color32(255, 148, 190, 255), C2D_Color32(84, 34, 64, 255)},
+    {"Mandarine", C2D_Color32(190, 92, 22, 255), C2D_Color32(255, 184, 108, 255), C2D_Color32(84, 52, 30, 255)},
+    {"Océan", C2D_Color32(22, 116, 178, 255), C2D_Color32(120, 204, 250, 255), C2D_Color32(24, 60, 92, 255)},
+};
 constexpr u32 kWhite = C2D_Color32(255, 255, 255, 255);
 constexpr u32 kGold = C2D_Color32(255, 201, 76, 255);
 constexpr u32 kOk = C2D_Color32(84, 205, 142, 255);
@@ -157,8 +177,20 @@ constexpr float kClearCacheX = 6.0f;
 constexpr float kClearCacheY = 172.0f;
 constexpr float kClearCacheW = 308.0f;
 constexpr float kClearCacheH = 30.0f;
-constexpr int kSettingsCount = 6;
-constexpr float kSettingsTop = 43.0f;
+// Reglages, regroupes par categorie (l'ordre de l'enum est celui de l'affichage).
+enum SettingId : int {
+    kSetLanguage = 0, kSetStartPage, kSetAutoCheck, kSetScreenSaver, kSetReset,  // General
+    kSetTheme, kSetContrast, kSetLargeText, kSetAnimations,                      // Affichage
+    kSetFormat, kSetSort, kSetPlayableOnly,                                      // Boutique
+    kSettingsCount,
+};
+constexpr int kCategoryCount = 3;
+constexpr int kCategoryFirst[kCategoryCount + 1] = {kSetLanguage, kSetTheme, kSetFormat, kSettingsCount};
+constexpr const char* kCategoryLabels[kCategoryCount] = {"Général", "Affichage", "Boutique"};
+constexpr float kCategoryX = 6.0f;
+constexpr float kCategoryW = 100.0f;
+constexpr float kCategoryPitch = 104.0f;
+constexpr float kSettingsTop = 70.0f;
 constexpr float kSettingsRowHeight = 27.0f;
 constexpr float kSegmentX = 196.0f;
 constexpr float kSegmentW = 110.0f;
@@ -191,6 +223,9 @@ char gStoreScreenshotSheetPath[256]{};
 char gPendingScreenshotCachePath[256]{};
 bool gScreenshotLoading = false;
 bool gScreenshotFailed = false;
+bool gScreenshotPaused = false;  // a relancer quand le reseau sera libre
+bool gScreensOff = false;        // retroeclairage eteint pendant un telechargement
+u64 gLastInputTime = 0;
 
 struct TileIconEntry {
     char source[256];
@@ -276,6 +311,8 @@ bool gConfirmReinstall = false;
 bool gConfirmReinstallOlderVersion = false;
 bool gConfirmReleaseNotes = false;
 bool gConfirmReleaseNotesQueued = false;
+bool gConfirmQuit = false;   // quitter pendant un telechargement
+bool gConfirmReset = false;  // reinitialiser les reglages
 bool gDeleteSavesOnUninstall = false;
 bool gStoreDetailOpen = false;
 std::size_t gStoreDetailGameIndex = GameCatalog::kMaxGames;
@@ -353,6 +390,18 @@ bool& gDefaultCiaFormat = gSettings.defaultCiaFormat;
 int& gStoreSortMode = gSettings.storeSortMode;
 bool& gHighContrast = gSettings.highContrast;
 bool& gLargeText = gSettings.largeText;
+
+// Reglages propres a l'interface, gardes dans ui.txt.
+struct UiPrefs {
+    int theme = 0;
+    bool animations = true;
+    bool playableOnly = false;
+    bool startOnLibrary = false;
+    int screenSaver = 0;  // index dans kScreenSaverSeconds
+};
+constexpr int kScreenSaverCount = 4;
+constexpr int kScreenSaverSeconds[kScreenSaverCount] = {0, 30, 60, 180};
+UiPrefs gPrefs{};
 
 // Les textes de l'interface sont ecrits en francais dans le code ; L() renvoie la
 // version anglaise quand la langue choisie est l'anglais.
@@ -638,6 +687,53 @@ constexpr Translation kTranslations[] = {
     {"Ordre des jeux dans la boutique.", "Order of the games in the store."},
     {"Rend les textes secondaires plus lisibles.", "Makes secondary text easier to read."},
     {"Agrandit les textes de l'interface.", "Makes interface text larger."},
+    {"Général", "General"},
+    {"Affichage", "Display"},
+    {"Émeraude", "Emerald"},
+    {"Framboise", "Raspberry"},
+    {"Mandarine", "Tangerine"},
+    {"Océan", "Ocean"},
+    {"Couleur du thème", "Theme colour"},
+    {"Change la couleur d'accent de l'application.", "Changes the accent colour of the app."},
+    {"Animations", "Animations"},
+    {"Glissements et transitions de l'interface.", "Interface slides and transitions."},
+    {"Page de démarrage", "Start page"},
+    {"Page affichée au lancement de l'application.", "Page shown when the app starts."},
+    {"Veille des écrans", "Screen timeout"},
+    {"Éteint les écrans pendant un téléchargement.", "Turns screens off during a download."},
+    {"Jeux affichés", "Shown games"},
+    {"Jouables : masque les jeux non installables ici.", "Playable: hides games you cannot install here."},
+    {"Jouables", "Playable"},
+    {"Réinitialiser les réglages", "Reset settings"},
+    {"Remet tout par défaut, sauf la langue.", "Restores defaults, except the language."},
+    {"Réglages réinitialisés", "Settings reset"},
+    {"Remettre les réglages par défaut ?", "Restore default settings?"},
+    {"Quitter l'application ?", "Quit the app?"},
+    {"Le téléchargement sera interrompu. Vous pourrez le reprendre.", "The download will stop. You can resume it later."},
+    {"La sauvegarde de ce jeu CIA peut être effacée. Continuer ?", "This CIA game's save data may be erased. Continue?"},
+    {"Captures en pause pendant le téléchargement", "Screenshots paused while downloading"},
+    {"Seuls les jeux jouables sont affichés.", "Only playable games are shown."},
+    {"Tout afficher", "Show all"},
+    {"+ %u autres", "+ %u more"},
+    {"Jeu retiré de la bibliothèque", "Game removed from library"},
+    {"Démarrage en cours...", "Starting..."},
+    {"Initialisation...", "Initialising..."},
+    {"Ouverture des données...", "Opening data..."},
+    {"Lecture des paramètres...", "Reading settings..."},
+    {"Lecture des favoris...", "Reading favorites..."},
+    {"Lecture de la bibliothèque...", "Reading library..."},
+    {"Lecture du manifeste Hub...", "Reading Hub manifest..."},
+    {"Vérification du catalogue SD...", "Checking SD catalog..."},
+    {"Vérification du catalogue intégré...", "Checking built-in catalog..."},
+    {"Lecture de l'historique...", "Reading history..."},
+    {"Calcul du stockage...", "Measuring storage..."},
+    {"Vérification des jeux installés...", "Checking installed games..."},
+    {"Refusé, jeu conservé", "Rejected, game kept"},
+    {"Démarrage refusé", "Install start refused"},
+    {"Écriture CIA échouée", "CIA write failed"},
+    {"Écriture CIA invalide", "Invalid CIA write"},
+    {"CIA refusé", "CIA rejected"},
+    {"Désinstallation échouée", "Uninstall failed"},
 };
 
 constexpr std::size_t kTranslationIndexCapacity = 512;
@@ -683,6 +779,17 @@ const char* L(const char* fr) {
         slot = (slot + 1) & (kTranslationIndexCapacity - 1);
     }
     return fr;
+}
+
+// Les erreurs CIA portent un code : "Libelle (0x1234ABCD)". On traduit le libelle.
+const char* localizedFailure(const char* reason) {
+    const char* code = std::strstr(reason, " (0x");
+    if (!code) return L(reason);
+    char base[96];
+    std::snprintf(base, sizeof(base), "%.*s", static_cast<int>(code - reason), reason);
+    static char translated[128];
+    std::snprintf(translated, sizeof(translated), "%s%s", L(base), code);
+    return translated;
 }
 
 const char* localizedGenre(const char* genre) {
@@ -1443,6 +1550,50 @@ bool saveSettings() {
     return saveHubSettings(gSettings);
 }
 
+void applyAppearance() {
+    const Theme& theme = kThemes[gPrefs.theme];
+    kAccent = theme.accent;
+    kAccentText = theme.text;
+    kAccentDim = theme.dim;
+    kMuted = gHighContrast ? kText : kMutedDefault;
+    kFaint = gHighContrast ? kText : kFaintDefault;
+}
+
+void loadUiPrefs() {
+    FILE* file = openSavedPreference(kUiPrefsPath, kUiPrefsBackupPath);
+    if (!file) return;
+    char line[64];
+    while (std::fgets(line, sizeof(line), file)) {
+        int value = 0;
+        if (std::sscanf(line, "theme=%d", &value) == 1) {
+            if (value >= 0 && value < kThemeCount) gPrefs.theme = value;
+        } else if (std::sscanf(line, "animations=%d", &value) == 1) {
+            gPrefs.animations = value != 0;
+        } else if (std::sscanf(line, "playable_only=%d", &value) == 1) {
+            gPrefs.playableOnly = value != 0;
+        } else if (std::sscanf(line, "start_library=%d", &value) == 1) {
+            gPrefs.startOnLibrary = value != 0;
+        } else if (std::sscanf(line, "screen_saver=%d", &value) == 1) {
+            if (value >= 0 && value < kScreenSaverCount) gPrefs.screenSaver = value;
+        }
+    }
+    std::fclose(file);
+}
+
+bool saveUiPrefs() {
+    mkdir("sdmc:/3ds", 0777);
+    mkdir(kDataDirectory, 0777);
+    FILE* file = std::fopen(kUiPrefsTempPath, "wb");
+    if (!file) return false;
+    bool ok = std::fprintf(file, "theme=%d\nanimations=%d\nplayable_only=%d\nstart_library=%d\nscreen_saver=%d\n",
+                           gPrefs.theme, gPrefs.animations ? 1 : 0, gPrefs.playableOnly ? 1 : 0,
+                           gPrefs.startOnLibrary ? 1 : 0, gPrefs.screenSaver) >= 0;
+    if (std::fclose(file) != 0) ok = false;
+    if (ok) ok = replaceSavedPreference(kUiPrefsTempPath, kUiPrefsPath, kUiPrefsBackupPath);
+    if (!ok) std::remove(kUiPrefsTempPath);
+    return ok;
+}
+
 void setLanguage(int language) {
     if (gLang == language) return;
     gLang = language;
@@ -1495,7 +1646,17 @@ bool containsText(const char* text, const char* query) {
     return false;
 }
 
+bool supportsCurrentModel(const CatalogGame& game);
+bool hasPackageFormat(const CatalogGame* game, const char* format);
+
+// Installable sur cette console.
+bool isPlayable(const CatalogGame& game) {
+    return (game.status == GameStatus::Available || game.status == GameStatus::Development) &&
+           supportsCurrentModel(game) && (hasPackageFormat(&game, "3dsx") || hasPackageFormat(&game, "cia"));
+}
+
 bool matchesFilters(const CatalogGame& game) {
+    if (gPrefs.playableOnly && gConsoleModelKnown && !isPlayable(game)) return false;
     if (gFavoritesOnly && !isFavorite(game.id)) return false;
     if (gGenreFilterIndex > 0 && std::strcmp(game.genre, gGenres[gGenreFilterIndex - 1]) != 0) return false;
     // Chaque mot doit apparaitre dans au moins un champ.
@@ -1585,6 +1746,16 @@ std::size_t statusSortOrder(GameStatus status) {
     return 5;
 }
 
+// Comparaison sans tenir compte de la casse ni des accents.
+int compareNames(const char* left, const char* right) {
+    while (*left && *right) {
+        const unsigned char a = static_cast<unsigned char>(foldNext(left));
+        const unsigned char b = static_cast<unsigned char>(foldNext(right));
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return *left ? 1 : (*right ? -1 : 0);
+}
+
 void sortCatalogIndicesByStatus(std::size_t* indices, std::size_t count) {
     for (std::size_t i = 1; i < count; ++i) {
         const std::size_t current = indices[i];
@@ -1593,7 +1764,7 @@ void sortCatalogIndicesByStatus(std::size_t* indices, std::size_t count) {
             const CatalogGame& left = gCatalog.games[current];
             const CatalogGame& right = gCatalog.games[indices[position - 1]];
             bool before = false;
-            if (gStoreSortMode == 1) before = std::strcmp(left.name, right.name) < 0;
+            if (gStoreSortMode == 1) before = compareNames(left.name, right.name) < 0;
             else if (gStoreSortMode == 2) before = left.sizeBytes > right.sizeBytes;
             else if (gStoreSortMode == 3) {
                 if (left.addedAt != right.addedAt) before = left.addedAt > right.addedAt;
@@ -1684,7 +1855,22 @@ std::size_t groupMembers(std::size_t position, std::size_t* out, std::size_t cap
         if (!duplicate) out[count++] = i;
     }
     sortCatalogIndicesByStatus(out, count);
+    // Dans une serie, l'ordre des episodes passe avant le tri de la boutique.
+    std::stable_sort(out, out + count, [](std::size_t a, std::size_t b) {
+        const unsigned left = gCatalog.games[a].episode ? gCatalog.games[a].episode : 0xFFFFu;
+        const unsigned right = gCatalog.games[b].episode ? gCatalog.games[b].episode : 0xFFFFu;
+        return left < right;
+    });
     return count;
+}
+
+// Premier episode affiche sur les boutons de la fiche : suit la selection.
+std::size_t episodeWindowStart(const std::size_t* members, std::size_t count) {
+    if (count <= kEpisodeSlots) return 0;
+    std::size_t selected = 0;
+    while (selected < count && members[selected] != gStoreDetailGameIndex) ++selected;
+    const std::size_t start = selected < count && selected > 2 ? selected - 2 : 0;
+    return start > count - kEpisodeSlots ? count - kEpisodeSlots : start;
 }
 
 const CatalogGame* selectedStoreGame() {
@@ -1701,8 +1887,8 @@ void requestStoreScreenshot();
 
 bool openSelectedStoreDetail() {
     if (!gCatalogLoaded || gStoreSel >= gFilteredCount) return false;
-    std::size_t members[6]{};
-    const std::size_t count = groupMembers(gStoreSel, members, 6);
+    std::size_t members[kMaxGroup]{};
+    const std::size_t count = groupMembers(gStoreSel, members, kMaxGroup);
     if (count == 0) return false;
     gStoreDetailGameIndex = members[0];
     gStoreCiaFormat = gDefaultCiaFormat;
@@ -1729,6 +1915,7 @@ void closeStoreDetail() {
     gStoreScreenshotIndex = 0;
     gScreenshotLoading = false;
     gScreenshotFailed = false;
+    gScreenshotPaused = false;
     gPendingScreenshotCachePath[0] = '\0';
     gStoreScreenshotSheetPath[0] = '\0';
     if (gStoreScreenshotSheet) {
@@ -1749,6 +1936,7 @@ void requestStoreScreenshot() {
     gPendingScreenshotCachePath[0] = '\0';
     gScreenshotLoading = false;
     gScreenshotFailed = false;
+    gScreenshotPaused = false;
     const CatalogGame* game = activeStoreGame();
     if (!gStoreDetailOpen || !game) return;
     const char* mediaPath = nullptr;
@@ -1794,6 +1982,8 @@ void requestStoreScreenshot() {
         gScreenshotLoading = true;
     } else {
         gScreenshotFailed = true;
+        gScreenshotPaused = getGamePackageState() != GamePackageState::Idle ||
+                            getCatalogUpdateState() == CatalogUpdateState::Downloading;
     }
 }
 
@@ -1855,8 +2045,8 @@ void toggleFavorite(const CatalogGame& game) { toggleFavoriteId(game.id); }
 
 bool groupIsFavorite(std::size_t position) {
     if (gFavoriteCount == 0) return false;  // evite un parcours du catalogue par ligne et par image
-    std::size_t members[16];
-    const std::size_t count = groupMembers(position, members, 16);
+    std::size_t members[kMaxGroup];
+    const std::size_t count = groupMembers(position, members, kMaxGroup);
     for (std::size_t i = 0; i < count; ++i) {
         if (isFavorite(gCatalog.games[members[i]].id)) return true;
     }
@@ -1865,8 +2055,8 @@ bool groupIsFavorite(std::size_t position) {
 
 // Un favori sur une ligne regroupee s'applique a tous les jeux du groupe.
 void toggleGroupFavorite(std::size_t position) {
-    std::size_t members[16];
-    const std::size_t count = groupMembers(position, members, 16);
+    std::size_t members[kMaxGroup];
+    const std::size_t count = groupMembers(position, members, kMaxGroup);
     bool any = false;
     for (std::size_t i = 0; i < count; ++i) {
         if (isFavorite(gCatalog.games[members[i]].id)) any = true;
@@ -2108,7 +2298,11 @@ bool enqueueSelectedStoreGame(bool releaseNotesConfirmed = false) {
                     ? "File de téléchargements pleine" : "Jeu déjà dans la file"));
         return false;
     }
-    startNextQueuedPackage();
+    if (!startNextQueuedPackage() && getGamePackageState() == GamePackageState::Idle &&
+        gDownloadQueueCount == 0) {
+        showToast(L("Téléchargement indisponible"));
+        return false;
+    }
     showToast(L("Jeu ajouté à la file"));
     return true;
 }
@@ -2267,12 +2461,27 @@ void uninstallSelectedGame() {
     std::snprintf(pendingPath, sizeof(pendingPath), "%s.remove", path);
     struct stat fileInfo{};
     const bool fileExists = stat(path, &fileInfo) == 0;
-    if (!fileExists) {
-        showToast(L("Aucun fichier de jeu trouvé"));
+    if (!fileExists && errno != ENOENT) {
+        showToast(L("Échec de la désinstallation"));
         return;
     }
     if (!exportGameSaves(installed.id)) {
         showToast(L("Exportation des sauvegardes échouée"));
+        return;
+    }
+    if (!fileExists) {
+        // Fichier supprime a la main : sans cela l'entree resterait bloquee dans la liste.
+        if (!unregisterInstalledGame(&gInstalledGames, installed.id)) {
+            restoreGameSaves(installed.id);
+            showToast(L("Échec de la désinstallation"));
+            return;
+        }
+        rmdir(gameDirectory);
+        if (gDeleteSavesOnUninstall) deleteGameSaveArchive(installed.id);
+        gDeleteSavesOnUninstall = false;
+        if (gLibrarySel >= gInstalledGames.count) gLibrarySel = gInstalledGames.count ? gInstalledGames.count - 1 : 0;
+        clampScroll(gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
+        showToast(L("Jeu retiré de la bibliothèque"));
         return;
     }
     std::remove(pendingPath);
@@ -2391,7 +2600,10 @@ void launchSelectedGame() {
         showToast(L("Fichier de jeu introuvable"));
         return;
     }
-    if (getGamePackageState() != GamePackageState::Idle) return;
+    if (getGamePackageState() != GamePackageState::Idle) {
+        showToast(L("Téléchargement..."));
+        return;
+    }
     if (!setHomebrewLoaderTarget(path)) {
         showToast(L("Chargeur Homebrew indisponible"));
         return;
@@ -3067,8 +3279,8 @@ void drawGameDetail(const CatalogGame& game) {
 }
 
 void drawGroupDetail(std::size_t position) {
-    std::size_t members[6];
-    const std::size_t count = groupMembers(position, members, 6);
+    std::size_t members[kMaxGroup];
+    const std::size_t count = groupMembers(position, members, kMaxGroup);
     if (count == 0) return;
     const CatalogGame& first = gCatalog.games[members[0]];
     const bool mixed = gGroupMixed[position];
@@ -3089,7 +3301,13 @@ void drawGroupDetail(std::size_t position) {
                   first.genre[0] ? "  ·  " : "", localizedGenre(first.genre));
     drawFitted(meta, columnX, 64, 248, kSmall, kAccentText);
 
-    for (std::size_t i = 0; i < count; ++i) {
+    const std::size_t shown = count > kEpisodeSlots ? kEpisodeSlots - 1 : count;
+    if (count > shown) {
+        char more[32];
+        std::snprintf(more, sizeof(more), L("+ %u autres"), static_cast<unsigned>(count - shown));
+        drawText(more, columnX + 6, 86.0f + static_cast<float>(shown) * 21.0f + 2.0f, kSmall, kMuted);
+    }
+    for (std::size_t i = 0; i < shown; ++i) {
         const CatalogGame& game = gCatalog.games[members[i]];
         const float y = 86.0f + static_cast<float>(i) * 21.0f;
         fillRound(columnX, y, 248, 19, kSurface, 5.0f);
@@ -3129,6 +3347,8 @@ void drawTopScreenshot(const CatalogGame& game) {
     } else if (gScreenshotLoading) {
         drawSpinner(191, 122);
         drawCentered(L("Chargement de la capture..."), 200, 140, kSmall, kMuted);
+    } else if (gScreenshotPaused) {
+        drawCentered(L("Captures en pause pendant le téléchargement"), 200, 128, kSmall, kMuted);
     } else {
         drawCentered(L("Capture indisponible"), 200, 128, kBody, kMuted);
     }
@@ -3328,37 +3548,62 @@ struct SettingInfo {
 };
 constexpr SettingInfo kSettingInfo[kSettingsCount] = {
     {"Langue", "Choisissez la langue de l'interface."},
+    {"Page de démarrage", "Page affichée au lancement de l'application."},
     {"Vérification auto", "Cherche les nouveautés à chaque démarrage."},
-    {"Format par défaut", "Format proposé pour les nouveaux jeux."},
-    {"Tri boutique", "Ordre des jeux dans la boutique."},
+    {"Veille des écrans", "Éteint les écrans pendant un téléchargement."},
+    {"Réinitialiser les réglages", "Remet tout par défaut, sauf la langue."},
+    {"Couleur du thème", "Change la couleur d'accent de l'application."},
     {"Contraste élevé", "Rend les textes secondaires plus lisibles."},
     {"Texte agrandi", "Agrandit les textes de l'interface."},
+    {"Animations", "Glissements et transitions de l'interface."},
+    {"Format par défaut", "Format proposé pour les nouveaux jeux."},
+    {"Tri boutique", "Ordre des jeux dans la boutique."},
+    {"Jeux affichés", "Jouables : masque les jeux non installables ici."},
 };
+
+int settingCategory(int row) {
+    int category = 0;
+    while (category + 1 < kCategoryCount && row >= kCategoryFirst[category + 1]) ++category;
+    return category;
+}
 
 const char* settingValue(int row) {
     switch (row) {
-        case 0: return gLang == 0 ? "Français" : "English";
-        case 1: return gAutoCheckUpdates ? L("Activée") : L("Désactivée");
-        case 2: return gDefaultCiaFormat ? ".cia" : ".3dsx";
-        case 3: return gStoreSortMode == 1 ? L("Nom") : gStoreSortMode == 2 ? L("Taille") :
-                       gStoreSortMode == 3 ? L("Date") : L("Statut");
-        case 4: return gHighContrast ? L("Activée") : L("Désactivée");
-        default: return gLargeText ? L("Activée") : L("Désactivée");
+        case kSetLanguage: return gLang == 0 ? "Français" : "English";
+        case kSetStartPage: return gPrefs.startOnLibrary ? L("Jeux") : L("Boutique");
+        case kSetAutoCheck: return gAutoCheckUpdates ? L("Activée") : L("Désactivée");
+        case kSetScreenSaver: {
+            static const char* const delays[kScreenSaverCount] = {"", "30 s", "1 min", "3 min"};
+            return gPrefs.screenSaver == 0 ? L("Désactivée") : delays[gPrefs.screenSaver];
+        }
+        case kSetTheme: return L(kThemes[gPrefs.theme].name);
+        case kSetContrast: return gHighContrast ? L("Activée") : L("Désactivée");
+        case kSetLargeText: return gLargeText ? L("Activée") : L("Désactivée");
+        case kSetAnimations: return gPrefs.animations ? L("Activée") : L("Désactivée");
+        case kSetFormat: return gDefaultCiaFormat ? ".cia" : ".3dsx";
+        case kSetSort:
+            return gStoreSortMode == 1 ? L("Nom") : gStoreSortMode == 2 ? L("Taille") :
+                   gStoreSortMode == 3 ? L("Date") : L("Statut");
+        case kSetPlayableOnly: return gPrefs.playableOnly ? L("Jouables") : L("Tous");
+        default: return "";
     }
 }
 
 void drawTopSettings() {
     const SettingInfo& info = kSettingInfo[gSettingsSel];
     fillRound(14, 40, 372, 168, kSurface, 10.0f);
-    drawText(L("Réglages"), 28, 46, kSmall, kFaint);
+    drawText(L(kCategoryLabels[settingCategory(gSettingsSel)]), 28, 46, kSmall, kFaint);
     drawFitted(L(info.title), 28, 68, 344, kTitle, kText, true);
     drawWrapped(cachedWrap(gHelpWrap, L(info.help), 344, kSmall, 3), 28, 96, lineHeight(kSmall) + 3.0f,
                 kSmall, kMuted);
     const char* value = settingValue(gSettingsSel);
-    drawPill(28, 142, textWidth(value, kBody) + 28.0f, 24, kAccentDim);
-    drawMiddle(value, 42, 154, kBody, kText);
+    if (value[0]) {
+        drawPill(28, 142, textWidth(value, kBody) + 28.0f, 24, kAccentDim);
+        drawMiddle(value, 42, 154, kBody, kText);
+    }
     char line[64];
-    std::snprintf(line, sizeof(line), "Flash Games Hub  v%s", kHubVersion);
+    std::snprintf(line, sizeof(line), "Flash Games Hub  v%s%s", kHubVersion,
+                  !gConsoleModelKnown ? "" : gIsNew3DS ? "  ·  New 3DS" : "  ·  3DS");
     drawText(line, 28, 184, kSmall, kFaint);
 }
 
@@ -3378,9 +3623,7 @@ void drawTopScreen() {
                                       {dual ? "Y" : "SELECT", dual ? "Format" : "Favori"}};
                 drawTopFooter(hints, 4);
             } else {
-                const CatalogGame* selected = selectedStoreGame();
-                const bool dual = hasCiaPackage(selected) && hasPackageFormat(selected, "3dsx");
-                const Hint hints[] = {{"A", "Ouvrir"}, {"X", "Chercher"}, {"Y", dual ? "Format" : "Genre"},
+                const Hint hints[] = {{"A", "Ouvrir"}, {"X", "Chercher"}, {"Y", "Genre"},
                                       {"SELECT", "Favoris"}};
                 drawTopFooter(hints, 4);
             }
@@ -3477,7 +3720,7 @@ void drawBottomFooter(const char* idleText) {
         const float pillW = textWidth(fitted, kSmall) + 30.0f;
         // Apparition en glissant, disparition en fondu.
         const float fade = gToastFrames < 24 ? static_cast<float>(gToastFrames) / 24.0f : 1.0f;
-        const float rise = gToastFrames > 138 ? static_cast<float>(gToastFrames - 138) : 0.0f;
+        const float rise = gPrefs.animations && gToastFrames > 138 ? static_cast<float>(gToastFrames - 138) : 0.0f;
         drawPill(8, 213 + rise, pillW, 22, mixColor(kAccentDim, kBar, fade));
         drawDot(19, 224 + rise, 3.2f, mixColor(kAccentText, kBar, fade));
         drawMiddle(fitted, 27, 224 + rise, kSmall, mixColor(kText, kBar, fade));
@@ -3571,12 +3814,14 @@ void drawBottomStoreDetail() {
         drawFitted(line, 28, 73 - lineHeight(kSmall) / 2.0f, 276, kSmall, kMuted);
     }
 
-    std::size_t members[6]{};
-    const std::size_t count = gStoreSel < gFilteredCount ? groupMembers(gStoreSel, members, 6) : 0;
+    std::size_t members[kMaxGroup]{};
+    const std::size_t count = gStoreSel < gFilteredCount ? groupMembers(gStoreSel, members, kMaxGroup) : 0;
     float descriptionY = 84.0f;
     if (count > 1) {
-        for (std::size_t i = 0; i < count; ++i) {
-            const float x = kEpisodeX + static_cast<float>(i) * kEpisodePitch;
+        const std::size_t start = episodeWindowStart(members, count);
+        for (std::size_t slot = 0; slot < kEpisodeSlots && start + slot < count; ++slot) {
+            const std::size_t i = start + slot;
+            const float x = kEpisodeX + static_cast<float>(slot) * kEpisodePitch;
             const CatalogGame& episode = gCatalog.games[members[i]];
             char episodeLabel[16];
             std::snprintf(episodeLabel, sizeof(episodeLabel), L("Ép. %u"),
@@ -3702,8 +3947,11 @@ void drawBottomStore() {
         return;
     }
     if (gFilteredCount == 0) {
-        drawPanelMessage(L("Aucun résultat"), L("Modifiez la recherche ou les filtres."));
-        drawButton(kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH, L("Réinitialiser"), true);
+        const bool hiddenBySetting = gPrefs.playableOnly && !filtersActive();
+        drawPanelMessage(L("Aucun résultat"), hiddenBySetting ? L("Seuls les jeux jouables sont affichés.")
+                                                              : L("Modifiez la recherche ou les filtres."));
+        drawButton(kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH,
+                   hiddenBySetting ? L("Tout afficher") : L("Réinitialiser"), true);
         drawBottomFooter(nullptr);
         return;
     }
@@ -3958,9 +4206,23 @@ void drawSegmented(float y, const char* left, const char* right, bool rightActiv
     drawLabelCentered(right, kSegmentX + half, y, half, 19, kSmall, rightActive ? kWhite : kMuted);
 }
 
+void drawSelector(float y, float cy, const char* value) {
+    drawPill(kSegmentX, y, kSegmentW, 19, kBg);
+    drawChevron(kSegmentX + 10, cy, -1, kMuted);
+    drawChevron(kSegmentX + kSegmentW - 10, cy, 1, kMuted);
+    drawLabelCentered(value, kSegmentX + 16, y, kSegmentW - 32, 19, kSmall, kText);
+}
+
 void drawBottomSettings() {
-    for (int row = 0; row < kSettingsCount; ++row) {
-        const float y = kSettingsTop + static_cast<float>(row) * kSettingsRowHeight;
+    const int category = settingCategory(gSettingsSel);
+    for (int i = 0; i < kCategoryCount; ++i) {
+        const float x = kCategoryX + static_cast<float>(i) * kCategoryPitch;
+        drawChip(x, kCategoryW, i == category);
+        drawLabelCentered(L(kCategoryLabels[i]), x, kChipY, kCategoryW, kChipHeight, kSmall,
+                          i == category ? kText : kMuted);
+    }
+    for (int row = kCategoryFirst[category]; row < kCategoryFirst[category + 1]; ++row) {
+        const float y = kSettingsTop + static_cast<float>(row - kCategoryFirst[category]) * kSettingsRowHeight;
         if (row == gSettingsSel) {
             fillRound(6, y, 308, kSettingsRowHeight - 2, kAccentText);
             fillRound(8, y + 1, 305, kSettingsRowHeight - 4, kSurface2, 6.0f);
@@ -3968,18 +4230,19 @@ void drawBottomSettings() {
             fillRound(6, y, 308, kSettingsRowHeight - 2, kSurface);
         }
         const float cy = y + (kSettingsRowHeight - 2) / 2.0f;
-        drawFitted(L(kSettingInfo[row].title), 16, cy - lineHeight(kSmall) / 2.0f, kSegmentX - 24.0f,
-                   kSmall, kText);
-        if (row == 0) drawSegmented(cy - 9.5f, "FR", "EN", gLang == 1);
-        else if (row == 1) drawSwitch(270, cy - 9, gAutoCheckUpdates);
-        else if (row == 2) drawSegmented(cy - 9.5f, ".3dsx", ".cia", gDefaultCiaFormat);
-        else if (row == 3) {
-            drawPill(kSegmentX, cy - 9.5f, kSegmentW, 19, kBg);
-            drawChevron(kSegmentX + 10, cy, -1, kMuted);
-            drawChevron(kSegmentX + kSegmentW - 10, cy, 1, kMuted);
-            drawLabelCentered(settingValue(3), kSegmentX + 16, cy - 9.5f, kSegmentW - 32, 19, kSmall, kText);
-        } else if (row == 4) drawSwitch(270, cy - 9, gHighContrast);
-        else drawSwitch(270, cy - 9, gLargeText);
+        const float titleWidth = row == kSetReset ? 280.0f : kSegmentX - 24.0f;
+        drawFitted(L(kSettingInfo[row].title), 16, cy - lineHeight(kSmall) / 2.0f, titleWidth, kSmall,
+                   row == kSetReset ? kBad : kText);
+        switch (row) {
+            case kSetLanguage: drawSegmented(cy - 9.5f, "FR", "EN", gLang == 1); break;
+            case kSetAutoCheck: drawSwitch(270, cy - 9, gAutoCheckUpdates); break;
+            case kSetContrast: drawSwitch(270, cy - 9, gHighContrast); break;
+            case kSetLargeText: drawSwitch(270, cy - 9, gLargeText); break;
+            case kSetAnimations: drawSwitch(270, cy - 9, gPrefs.animations); break;
+            case kSetFormat: drawSegmented(cy - 9.5f, ".3dsx", ".cia", gDefaultCiaFormat); break;
+            case kSetReset: drawChevron(300, cy, 1, kMuted); break;
+            default: drawSelector(cy - 9.5f, cy, settingValue(row)); break;
+        }
     }
     drawBottomFooter(nullptr);
 }
@@ -4010,12 +4273,16 @@ void drawModal(const char* title, const char* message, const char* cancelLabel, 
     drawModalButton(kModalConfirmX, "A", confirmLabel, confirmFill);
 }
 
+bool modalOpen() {
+    return gConfirmUninstall || gConfirmReinstall || gConfirmReleaseNotes || gConfirmQuit || gConfirmReset;
+}
+
 void drawBottomScreen() {
     C2D_TargetClear(gBottom, kBg);
     C2D_SceneBegin(gBottom);
     C2D_DrawRectangle(0, 0, kDepth, kBottomWidth, kScreenHeight, kBgTop, kBgTop, kBgBottom, kBgBottom);
     // Clavier en plein ecran (une confirmation reste prioritaire).
-    if (gSearchKeyboardOpen && !gConfirmUninstall && !gConfirmReinstall && !gConfirmReleaseNotes) {
+    if (gSearchKeyboardOpen && !modalOpen()) {
         drawSearchKeyboard();
         return;
     }
@@ -4044,14 +4311,24 @@ void drawBottomScreen() {
             drawCentered(L("Sauvegardes CIA gérées par le système"), 160, kModalToggleY + 6, kSmall, kMuted);
         }
     } else if (gConfirmReinstall) {
+        const CatalogGame* game = activeStoreGame();
+        const InstalledGame* installed = game ? findInstalledGame(game->id) : nullptr;
+        const bool cia = installed && std::strcmp(installed->format, "cia") == 0;
         drawModal(L("Réinstallation"),
-                  L(gConfirmReinstallOlderVersion ? "Catalogue plus ancien. Continuer ?" :
-                     "Voulez-vous réinstaller cette application ?"),
-                  L("Non"), L("Oui"));
+                  L(cia ? "La sauvegarde de ce jeu CIA peut être effacée. Continuer ?" :
+                    gConfirmReinstallOlderVersion ? "Catalogue plus ancien. Continuer ?" :
+                                                    "Voulez-vous réinstaller cette application ?"),
+                  L("Non"), L("Oui"), cia ? kBadFill : kAccent);
     } else if (gConfirmReleaseNotes) {
         const CatalogGame* game = activeStoreGame();
         drawModal(L("Notes de version"), game ? game->releaseNotes : "",
                   L("Annuler"), L("Mettre à jour"));
+    } else if (gConfirmQuit) {
+        drawModal(L("Quitter l'application ?"), L("Le téléchargement sera interrompu. Vous pourrez le reprendre."),
+                  L("Annuler"), L("Quitter"), kBadFill);
+    } else if (gConfirmReset) {
+        drawModal(L("Réinitialiser les réglages"), L("Remettre les réglages par défaut ?"),
+                  L("Annuler"), L("Réinitialiser"));
     }
 }
 
@@ -4080,35 +4357,75 @@ void goToPage(int page) {
 }
 
 // Modifie le reglage `row`. direction : -1 gauche, 1 droite, 0 bouton A / toucher.
+// Pour les interrupteurs : gauche = desactiver, droite = activer, 0 = inverser.
 void activateSetting(int row, int direction) {
-    if (row == 0) {
+    if (row == kSetLanguage) {
         setLanguage(direction < 0 ? 0 : direction > 0 ? 1 : (gLang == 0 ? 1 : 0));
         return;
     }
+    if (row == kSetReset) {
+        if (direction == 0) gConfirmReset = true;
+        return;
+    }
+    auto toggled = [direction](bool value) { return direction ? direction > 0 : !value; };
+    auto cycled = [direction](int value, int count) {
+        return (value + (direction < 0 ? count - 1 : 1)) % count;
+    };
+    bool uiPreference = true;  // enregistre dans ui.txt, sinon dans settings.txt
     switch (row) {
-        case 1: gAutoCheckUpdates = !gAutoCheckUpdates; break;
-        case 2:
-            gDefaultCiaFormat = direction ? direction > 0 : !gDefaultCiaFormat;
-            gStoreCiaFormat = gDefaultCiaFormat;
-            break;
-        case 3:
-            gStoreSortMode = (gStoreSortMode + (direction < 0 ? 3 : 1)) % 4;
+        case kSetStartPage: gPrefs.startOnLibrary = toggled(gPrefs.startOnLibrary); break;
+        case kSetScreenSaver: gPrefs.screenSaver = cycled(gPrefs.screenSaver, kScreenSaverCount); break;
+        case kSetTheme: gPrefs.theme = cycled(gPrefs.theme, kThemeCount); applyAppearance(); break;
+        case kSetAnimations: gPrefs.animations = toggled(gPrefs.animations); break;
+        case kSetPlayableOnly:
+            gPrefs.playableOnly = toggled(gPrefs.playableOnly);
             rebuildFilter();
             break;
-        case 4:
-            gHighContrast = !gHighContrast;
-            kMuted = gHighContrast ? kText : kMutedDefault;
-            kFaint = gHighContrast ? kText : kFaintDefault;
+        case kSetAutoCheck:
+            gAutoCheckUpdates = toggled(gAutoCheckUpdates);
+            uiPreference = false;
             break;
-        case 5:
-            gLargeText = !gLargeText;
+        case kSetFormat:
+            gDefaultCiaFormat = toggled(gDefaultCiaFormat);
+            gStoreCiaFormat = gDefaultCiaFormat;
+            uiPreference = false;
+            break;
+        case kSetSort:
+            gStoreSortMode = cycled(gStoreSortMode, 4);
+            rebuildFilter();
+            uiPreference = false;
+            break;
+        case kSetContrast:
+            gHighContrast = toggled(gHighContrast);
+            applyAppearance();
+            uiPreference = false;
+            break;
+        case kSetLargeText:
+            gLargeText = toggled(gLargeText);
             // Les retours a la ligne doivent etre recalcules avec la nouvelle taille.
             gDescriptionWrap.valid = gTopDescriptionWrap.valid = false;
             gModalWrap.valid = gNotesWrap.valid = gHelpWrap.valid = false;
+            uiPreference = false;
             break;
         default: return;
     }
-    showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+    const bool saved = uiPreference ? saveUiPrefs() : saveSettings();
+    showToast(saved ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+}
+
+void resetSettings() {
+    const int language = gLang;
+    gSettings = HubSettings{};
+    gLang = language;
+    gPrefs = UiPrefs{};
+    gStoreCiaFormat = gDefaultCiaFormat;
+    applyAppearance();
+    gDescriptionWrap.valid = gTopDescriptionWrap.valid = false;
+    gModalWrap.valid = gNotesWrap.valid = gHelpWrap.valid = false;
+    rebuildFilter();
+    const bool settingsSaved = saveSettings();
+    const bool prefsSaved = saveUiPrefs();
+    showToast(settingsSaved && prefsSaved ? L("Réglages réinitialisés") : L("Échec de l'écriture sur la carte SD"));
 }
 
 void moveSelection(int direction) {
@@ -4118,8 +4435,8 @@ void moveSelection(int direction) {
     }
     if (gCurrentPage == kPageStore && gStoreDetailOpen) {
         if (gStoreSel >= gFilteredCount || gGroupCount[gStoreSel] < 2) return;
-        std::size_t members[6]{};
-        const std::size_t count = groupMembers(gStoreSel, members, 6);
+        std::size_t members[kMaxGroup]{};
+        const std::size_t count = groupMembers(gStoreSel, members, kMaxGroup);
         if (count == 0) return;
         std::size_t current = 0;
         while (current < count && members[current] != gStoreDetailGameIndex) ++current;
@@ -4158,6 +4475,10 @@ bool inside(const touchPosition& touch, float x, float y, float width, float hei
 }
 
 void cancelConfirmation() {
+    if (gConfirmQuit || gConfirmReset) {
+        gConfirmQuit = gConfirmReset = false;
+        return;
+    }
     const bool uninstall = gConfirmUninstall;
     const bool releaseNotes = gConfirmReleaseNotes;
     gConfirmUninstall = false;
@@ -4171,6 +4492,18 @@ void cancelConfirmation() {
 }
 
 void acceptConfirmation() {
+    if (gConfirmQuit) {
+        gConfirmQuit = false;
+        // L'installation a pu commencer pendant que la fenetre etait ouverte.
+        if (getGamePackageState() == GamePackageState::Installing) showToast(L("Installation en cours..."));
+        else gQuit = true;
+        return;
+    }
+    if (gConfirmReset) {
+        gConfirmReset = false;
+        resetSettings();
+        return;
+    }
     const bool uninstall = gConfirmUninstall;
     const bool releaseNotes = gConfirmReleaseNotes;
     gConfirmUninstall = false;
@@ -4226,10 +4559,11 @@ void handleStoreTouch(const touchPosition& touch) {
             requestSelectedStoreDownload();
         } else if (gStoreSel < gFilteredCount && gGroupCount[gStoreSel] > 1 &&
                    inside(touch, kEpisodeX, kEpisodeY, 6 * kEpisodePitch, 20)) {
-            std::size_t members[6]{};
-            const std::size_t count = groupMembers(gStoreSel, members, 6);
-            const std::size_t episode = static_cast<std::size_t>((touch.px - kEpisodeX) / kEpisodePitch);
-            if (episode < count) {
+            std::size_t members[kMaxGroup]{};
+            const std::size_t count = groupMembers(gStoreSel, members, kMaxGroup);
+            const std::size_t slot = static_cast<std::size_t>((touch.px - kEpisodeX) / kEpisodePitch);
+            const std::size_t episode = episodeWindowStart(members, count) + slot;
+            if (slot < kEpisodeSlots && episode < count) {
                 gStoreDetailGameIndex = members[episode];
                 gStoreScreenshotIndex = 0;
                 requestStoreScreenshot();
@@ -4250,7 +4584,10 @@ void handleStoreTouch(const touchPosition& touch) {
     } else if (inside(touch, kRandomChipX, kChipY, kSmallChipW, kChipHeight)) {
         selectRandomStoreGame();
     } else if (gFilteredCount == 0) {
-        if (inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) resetFilters();
+        if (inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) {
+            if (gPrefs.playableOnly && !filtersActive()) activateSetting(kSetPlayableOnly, -1);
+            else resetFilters();
+        }
     } else if (filtersActive() && footerIsIdle() &&
                inside(touch, kResetX, kFooterButtonY, kResetW, kFooterButtonH)) {
         resetFilters();
@@ -4332,28 +4669,59 @@ void handleTouch(const touchPosition& touch) {
     } else if (gCurrentPage == kPageStorage) {
         if (inside(touch, kClearCacheX, kClearCacheY, kClearCacheW, kClearCacheH)) clearCatalogCache();
     } else if (gCurrentPage == kPageSettings) {
-        if (inside(touch, 6, kSettingsTop, 308, kSettingsCount * kSettingsRowHeight)) {
-            gSettingsSel = static_cast<int>((touch.py - kSettingsTop) / kSettingsRowHeight);
+        for (int i = 0; i < kCategoryCount; ++i) {
+            if (inside(touch, kCategoryX + static_cast<float>(i) * kCategoryPitch, kChipY, kCategoryW, kChipHeight)) {
+                gSettingsSel = kCategoryFirst[i];
+                return;
+            }
+        }
+        const int category = settingCategory(gSettingsSel);
+        const int rows = kCategoryFirst[category + 1] - kCategoryFirst[category];
+        if (inside(touch, 6, kSettingsTop, 308, static_cast<float>(rows) * kSettingsRowHeight)) {
+            gSettingsSel = kCategoryFirst[category] + static_cast<int>((touch.py - kSettingsTop) / kSettingsRowHeight);
             int direction = 0;
-            // Sur les selecteurs a deux choix, on vise directement la valeur touchee.
-            if ((gSettingsSel == 0 || gSettingsSel == 2) && touch.px >= kSegmentX)
-                direction = touch.px < kSegmentX + kSegmentW / 2.0f ? -1 : 1;
+            // Sur les selecteurs, on vise directement la moitie touchee.
+            const bool twoSided = gSettingsSel == kSetLanguage || gSettingsSel == kSetStartPage ||
+                                  gSettingsSel == kSetFormat || gSettingsSel == kSetPlayableOnly ||
+                                  gSettingsSel == kSetTheme || gSettingsSel == kSetSort ||
+                                  gSettingsSel == kSetScreenSaver;
+            if (twoSided && touch.px >= kSegmentX) direction = touch.px < kSegmentX + kSegmentW / 2.0f ? -1 : 1;
             activateSetting(gSettingsSel, direction);
         }
     }
+}
+
+// Retroeclairage des deux ecrans (economie de batterie pendant un telechargement).
+void setScreensOff(bool off) {
+    if (off == gScreensOff || R_FAILED(gspLcdInit())) return;
+    if (off) GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_BOTH);
+    else GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_BOTH);
+    gspLcdExit();
+    gScreensOff = off;
+}
+
+// Menu HOME, veille ou fermeture : toujours rendre les ecrans.
+void onAptEvent(APT_HookType type, void*) {
+    if (type == APTHOOK_ONSUSPEND || type == APTHOOK_ONSLEEP || type == APTHOOK_ONEXIT) setScreensOff(false);
 }
 
 void handleInput() {
     hidScanInput();
     const u32 down = hidKeysDown();
     const u32 held = hidKeysHeld();
+    if (down || held) gLastInputTime = osGetTime();
+    if (gScreensOff) {
+        // Le premier appui rallume seulement : il ne declenche aucune action.
+        if (down) setScreensOff(false);
+        return;
+    }
 
-    if (gSearchKeyboardOpen && !gConfirmUninstall && !gConfirmReinstall && !gConfirmReleaseNotes) {
+    if (gSearchKeyboardOpen && !modalOpen()) {
         handleSearchKeyboard(down);
         return;
     }
 
-    if (gConfirmUninstall || gConfirmReinstall || gConfirmReleaseNotes) {
+    if (modalOpen()) {
         if (gConfirmUninstall && selectedGameHasManagedSaves() && (down & KEY_Y)) {
             gDeleteSavesOnUninstall = !gDeleteSavesOnUninstall;
         } else if (down & KEY_A) acceptConfirmation();
@@ -4371,7 +4739,9 @@ void handleInput() {
     }
 
     if (down & KEY_START) {
-        if (getGamePackageState() == GamePackageState::Installing) showToast(L("Installation en cours..."));
+        const GamePackageState state = getGamePackageState();
+        if (state == GamePackageState::Installing) showToast(L("Installation en cours..."));
+        else if (state == GamePackageState::Downloading || state == GamePackageState::Verifying) gConfirmQuit = true;
         else gQuit = true;
         return;
     }
@@ -4427,16 +4797,12 @@ void handleInput() {
                 else if (!gCatalogLoaded && !gDownloading) refreshCatalog();
             }
             if (down & KEY_X) editStoreSearch();
-            if (down & KEY_Y) {
-                const CatalogGame* game = selectedStoreGame();
-                if (hasCiaPackage(game) && hasPackageFormat(game, "3dsx")) {
-                    gStoreCiaFormat = !gStoreCiaFormat;
-                    showToast(L(gStoreCiaFormat ? "Format .cia" : "Format .3dsx"));
-                } else {
-                    cycleGenreFilter();
-                }
+            // Le format se choisit dans la fiche (il y est remis a la valeur par defaut a l'ouverture).
+            if (down & KEY_Y) cycleGenreFilter();
+            if (down & KEY_B) {
+                if (gFilteredCount == 0 && gPrefs.playableOnly && !filtersActive()) activateSetting(kSetPlayableOnly, -1);
+                else resetFilters();
             }
-            if (down & KEY_B) resetFilters();
             if (down & KEY_SELECT) {
                 gFavoritesOnly = !gFavoritesOnly;
                 rebuildFilter();
@@ -4473,10 +4839,10 @@ void handleInput() {
         if (down & KEY_A) clearCatalogCache();
     } else if (gCurrentPage == kPageSettings) {
         if (down & KEY_A) activateSetting(gSettingsSel, 0);
-        // Raccourcis historiques conserves.
-        if (down & KEY_Y) activateSetting(1, 0);
-        if (down & KEY_X) activateSetting(2, 0);
-        if (down & KEY_SELECT) activateSetting(3, 0);
+        // Raccourcis historiques conserves ; la ligne concernee est affichee.
+        const int shortcut = (down & KEY_Y) ? kSetAutoCheck : (down & KEY_X) ? kSetFormat :
+                             (down & KEY_SELECT) ? kSetSort : -1;
+        if (shortcut >= 0) activateSetting(gSettingsSel = shortcut, 0);
     }
 
     if (down & KEY_TOUCH) {
@@ -4505,7 +4871,7 @@ void updateAnimation() {
                     gQuit = true;
                 }
             } else {
-                showToast(failureReason[0] ? L(failureReason) : L("Échec de la mise à jour du Hub"));
+                showToast(failureReason[0] ? localizedFailure(failureReason) : L("Échec de la mise à jour du Hub"));
             }
         } else if (packageResult.state == GamePackageState::Installed) {
             if (gQueuedPackageActive) {
@@ -4515,6 +4881,7 @@ void updateAnimation() {
             gInstalledGamesLoaded = loadInstalledGames();
             syncInstalledCiaGames();
             if (gInstalledGamesLoaded && gLibrarySel >= gInstalledGames.count) gLibrarySel = 0;
+            clampScroll(gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
             invalidateUpdateCache();
         } else {
             if (!packageResult.isHubUpdate && gQueuedPackageActive) {
@@ -4522,8 +4889,9 @@ void updateAnimation() {
                 gQueuedPackageActive = false;
             }
             if (!packageResult.isHubUpdate) {
-                showToast(failureReason[0] ? L(failureReason) : L("Échec de l'installation"));
+                showToast(failureReason[0] ? localizedFailure(failureReason) : L("Échec de l'installation"));
             }
+            syncInstalledCiaGames();  // une reinstallation ratee a pu retirer le titre
         }
         gCurrentGamePackageId[0] = '\0';
         const bool hadQueuedPackage = gDownloadQueueCount > 0;
@@ -4559,6 +4927,18 @@ void updateAnimation() {
         if (gStoreDetailOpen && !currentRequest) requestStoreScreenshot();
     }
     gDownloading = getCatalogUpdateState() == CatalogUpdateState::Downloading;
+    if (gScreenshotPaused && gStoreDetailOpen && !gDownloading &&
+        getGamePackageState() == GamePackageState::Idle) requestStoreScreenshot();
+    // Veille des ecrans : uniquement pendant un transfert, rallumes des qu'il se termine.
+    const bool transferring = getGamePackageState() != GamePackageState::Idle;
+    const int saverSeconds = kScreenSaverSeconds[gPrefs.screenSaver];
+    if (gScreensOff && !transferring) {
+        setScreensOff(false);
+        gLastInputTime = osGetTime();
+    } else if (!gScreensOff && transferring && saverSeconds > 0 && !modalOpen() &&
+               osGetTime() - gLastInputTime >= static_cast<u64>(saverSeconds) * 1000) {
+        setScreensOff(true);
+    }
     // Pendant l'ecriture d'un CIA, le bouton HOME est desactive : l'interrompre pourrait corrompre l'installation.
     const bool installingNow = getGamePackageState() == GamePackageState::Installing;
     if (installingNow != gHomeBlocked) {
@@ -4568,6 +4948,7 @@ void updateAnimation() {
     // Fermer la console pendant un telechargement couperait le Wi-Fi.
     aptSetSleepAllowed(getGamePackageState() == GamePackageState::Idle);
     auto smoothTo = [](float& current, float target, float speed) {
+        if (!gPrefs.animations) speed = 1.0f;
         current += (target - current) * speed;
         if (std::fabs(target - current) < 0.02f) current = target;
     };
@@ -4578,7 +4959,7 @@ void updateAnimation() {
         gPreviewAnim = 0.0f;
     }
     smoothTo(gPreviewAnim, 1.0f, 0.22f);
-    gTabIndicator += (target - gTabIndicator) * 0.35f;
+    gTabIndicator += (target - gTabIndicator) * (gPrefs.animations ? 0.35f : 1.0f);
     if (std::fabs(target - gTabIndicator) < 0.5f) gTabIndicator = target;
     smoothTo(gStoreScrollAnim, static_cast<float>(gStoreScroll), 0.30f);
     smoothTo(gLibraryScrollAnim, static_cast<float>(gLibraryScroll), 0.30f);
@@ -4683,10 +5064,10 @@ void drawStartupStatus(const char* status) {
     drawCentered("Flash Games Hub", 200, 116, kTitle, kText);
     drawPill(100, 152, 200, 6, kSurface2);
     drawPill(100, 152, 200.0f * step / kSteps, 6, kAccentText);
-    drawCentered(status, 200, 168, kSmall, kMuted);
+    drawCentered(L(status), 200, 168, kSmall, kMuted);
     C2D_TargetClear(gBottom, kBg);
     C2D_SceneBegin(gBottom);
-    drawCentered("Démarrage en cours...", 160, 112, kSmall, kMuted);
+    drawCentered(L("Démarrage en cours..."), 160, 112, kSmall, kMuted);
     C3D_FrameEnd(0);
     gspWaitForVBlank();
     // Le journal SD est volontairement desactive : une carte bloquee ne doit pas
@@ -4735,6 +5116,8 @@ int main() {
     drawStartupStatus("Ouverture des données...");
     drawStartupStatus("Lecture des paramètres...");
     loadSettings();
+    loadUiPrefs();
+    applyAppearance();
     gStoreCiaFormat = gDefaultCiaFormat;
     std::srand(static_cast<unsigned>(osGetTime()));
     drawStartupStatus("Lecture des favoris...");
@@ -4773,7 +5156,13 @@ int main() {
 
     drawStartupStatus("Vérification des jeux installés...");
     syncInstalledCiaGames();
-    bool initialCiaSyncPending = false;
+    if (gPrefs.startOnLibrary) {
+        goToPage(kPageLibrary);
+        gTabIndicator = static_cast<float>(kPageLibrary) * kTabWidth;
+    }
+    gLastInputTime = osGetTime();
+    aptHookCookie aptCookie;
+    aptHook(&aptCookie, onAptEvent, nullptr);
     while (aptMainLoop() && !gQuit) {
         applyDownloadedCatalog();
         handleInput();
@@ -4786,13 +5175,12 @@ int main() {
         drawTopScreen();
         drawBottomScreen();
         C3D_FrameEnd(0);
-        if (initialCiaSyncPending && gCurrentPage == kPageLibrary &&
-            getGamePackageState() == GamePackageState::Idle) {
-            initialCiaSyncPending = false;
-            syncInstalledCiaGames();
-        }
     }
 
+    setScreensOff(false);
+    aptUnhook(&aptCookie);
+    // Les nouveautes vues sont memorisees aussi quand on quitte depuis la boutique.
+    if (gCurrentPage == kPageStore) saveSeenGameIds();
     stopScreenshotCache();
     stopCatalogDownload();
     if (gHomeBlocked) aptSetHomeAllowed(true);

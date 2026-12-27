@@ -775,11 +775,110 @@ const char* formatCiaFailure(const char* label, Result result) {
     return gCiaFailureReason;
 }
 
-// Installe un .cia present sur la SD. libctru officiel : AM_TitleEntry et
-// AM_StartCiaInstall (AM remplace tout seul un titre deja installe, ce qui
-// permet les mises a jour sans desinstaller).
+bool titleIsOnSd(u64 titleId) {
+    AM_TitleEntry entry{};
+    u64 wanted = titleId;
+    return titleId != 0 && R_SUCCEEDED(AM_GetTitleInfo(MEDIATYPE_SD, 1, &wanted, &entry)) &&
+           entry.titleID == titleId;
+}
+
+// Copie le .cia dans AM. amResult recoit l'erreur renvoyee par le systeme (0 si
+// l'echec vient d'ailleurs : lecture du fichier, memoire...).
+bool streamCiaToAm(const char* path, const char** failure, Result* amResult) {
+    *amResult = 0;
+    Handle installHandle = 0;
+    Result result = AM_StartCiaInstall(MEDIATYPE_SD, &installHandle);
+    if (R_FAILED(result)) {
+        logHubResult("cia install start", result);
+        *amResult = result;
+        *failure = formatCiaFailure("Démarrage refusé", result);
+        return false;
+    }
+    FILE* input = std::fopen(path, "rb");
+    unsigned char* buffer = static_cast<unsigned char*>(memalign(0x1000, 0x10000));  // sur le tas : la pile du thread est petite
+    u64 offset = 0;
+    bool ok = input != nullptr && buffer != nullptr;
+    *failure = "Écriture de l'installation échouée";
+    if (!input) {
+        logHubEvent("cia install input open failed");
+        *failure = "Lecture du CIA impossible";
+    } else if (!buffer) {
+        logHubEvent("cia install buffer allocation failed");
+        *failure = "Mémoire insuffisante";
+    }
+    while (ok) {
+        const std::size_t count = std::fread(buffer, 1, 0x10000, input);
+        if (count == 0) {
+            if (std::ferror(input)) {
+                logHubEvent("cia install input read failed");
+                *failure = "Lecture du CIA impossible";
+                ok = false;
+            }
+            break;
+        }
+        std::size_t chunkOffset = 0;
+        while (chunkOffset < count) {
+            u32 written = 0;
+            const u32 remaining = static_cast<u32>(count - chunkOffset);
+            result = FSFILE_Write(installHandle, &written, offset, buffer + chunkOffset, remaining, 0);
+            if (R_FAILED(result)) {
+                logHubResult("cia install write", result);
+                *amResult = result;
+                *failure = formatCiaFailure("Écriture CIA échouée", result);
+                ok = false;
+                break;
+            }
+            if (written == 0) {
+                logHubEvent("cia install empty write");
+                std::snprintf(gCiaFailureReason, sizeof(gCiaFailureReason),
+                              "Écriture CIA vide (%llu)", static_cast<unsigned long long>(offset));
+                *failure = gCiaFailureReason;
+                ok = false;
+                break;
+            }
+            if (written > remaining) {
+                logHubEvent("cia install invalid write length");
+                *failure = "Écriture CIA invalide";
+                ok = false;
+                break;
+            }
+            chunkOffset += written;
+            offset += written;
+        }
+    }
+    std::free(buffer);
+    if (input && std::fclose(input) != 0) {
+        logHubEvent("cia install input close failed");
+        if (ok) *failure = "Lecture du CIA impossible";
+        ok = false;
+    }
+    if (ok) {
+        result = FSFILE_Flush(installHandle);
+        if (R_FAILED(result)) {
+            logHubResult("cia install flush", result);
+            *amResult = result;
+            *failure = formatCiaFailure("Finalisation du CIA échouée", result);
+            ok = false;
+        } else {
+            result = AM_FinishCiaInstall(installHandle);
+            if (R_FAILED(result)) {
+                logHubResult("cia install finish", result);
+                *amResult = result;
+                *failure = formatCiaFailure("CIA refusé", result);
+                ok = false;
+            }
+        }
+    }
+    if (!ok) AM_CancelCIAInstall(installHandle);
+    return ok;
+}
+
+// Installe un .cia present sur la SD. On installe d'abord PAR-DESSUS le titre
+// existant : ses sauvegardes sont conservees et, en cas d'echec, le jeu reste en
+// place. allowDelete (reinstallation confirmee par l'utilisateur) autorise, si le
+// systeme refuse, a supprimer le titre puis recommencer.
 bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitleId, const char** reason,
-                       bool reinstallExisting = false, u64 previousTitleId = 0) {
+                       bool allowDelete = false, u64 previousTitleId = 0) {
     *reason = "Installation impossible";
     if (!path || std::strncmp(path, "sdmc:/", 6) != 0 || !installedTitleId) return false;
     Result result = amInit();
@@ -806,131 +905,38 @@ bool installCiaPackage(const char* path, u64 expectedTitleId, u64* installedTitl
         return false;
     }
 
-    if (reinstallExisting) {
-        const u64 titlesToRemove[2] = {previousTitleId, ciaInfo.titleID};
-        for (int i = 0; i < 2; ++i) {
-            const u64 oldTitleId = titlesToRemove[i];
-            if (oldTitleId == 0 || oldTitleId == kHubTitleId) continue;
-            if (i == 1 && oldTitleId == previousTitleId) continue;
-            AM_TitleEntry existingInfo{};
-            u64 checkId = oldTitleId;
-            if (R_SUCCEEDED(AM_GetTitleInfo(MEDIATYPE_SD, 1, &checkId, &existingInfo)) &&
-                existingInfo.titleID == oldTitleId) {
-                const Result deleteResult = AM_DeleteTitle(MEDIATYPE_SD, oldTitleId);
-                if (R_FAILED(deleteResult)) {
-                    logHubResult("cia reinstall delete", deleteResult);
-                    amExit();
-                    *reason = formatCiaFailure("Désinstallation échouée", deleteResult);
-                    return false;
-                }
+    const bool alreadyInstalled = titleIsOnSd(ciaInfo.titleID);
+    const char* failure = "Installation impossible";
+    Result amResult = 0;
+    bool ok = streamCiaToAm(path, &failure, &amResult);
+    if (!ok && alreadyInstalled && R_FAILED(amResult)) {
+        if (allowDelete && ciaInfo.titleID != kHubTitleId) {
+            const Result deleteResult = AM_DeleteTitle(MEDIATYPE_SD, ciaInfo.titleID);
+            if (R_FAILED(deleteResult)) {
+                logHubResult("cia reinstall delete", deleteResult);
+                failure = formatCiaFailure("Désinstallation échouée", deleteResult);
+            } else {
+                ok = streamCiaToAm(path, &failure, &amResult);
             }
+        } else {
+            failure = formatCiaFailure("Refusé, jeu conservé", amResult);
         }
     }
 
-    Handle installHandle = 0;
-    result = AM_StartCiaInstall(MEDIATYPE_SD, &installHandle);
-    if (R_FAILED(result)) {
-        logHubResult("cia install start", result);
-        amExit();
-        *reason = formatCiaFailure("Démarrage refusé", result);
-        return false;
-    }
-    FILE* input = std::fopen(path, "rb");
-    unsigned char* buffer = static_cast<unsigned char*>(memalign(0x1000, 0x10000));  // sur le tas : la pile du thread est petite
-    u64 offset = 0;
-    bool ok = input != nullptr && buffer != nullptr;
-    const char* writeFailureReason = "Écriture de l'installation échouée";
-    if (!input) {
-        logHubEvent("cia install input open failed");
-        writeFailureReason = "Lecture du CIA impossible";
-    } else if (!buffer) {
-        logHubEvent("cia install buffer allocation failed");
-        writeFailureReason = "Mémoire insuffisante";
-    }
-    while (ok) {
-        const std::size_t count = std::fread(buffer, 1, 0x10000, input);
-        if (count == 0) {
-            if (std::ferror(input)) {
-                logHubEvent("cia install input read failed");
-                writeFailureReason = "Lecture du CIA impossible";
-                ok = false;
-            }
-            break;
-        }
-        std::size_t chunkOffset = 0;
-        while (chunkOffset < count) {
-            u32 written = 0;
-            const u32 remaining = static_cast<u32>(count - chunkOffset);
-            result = FSFILE_Write(installHandle, &written, offset, buffer + chunkOffset, remaining, 0);
-            if (R_FAILED(result)) {
-                logHubResult("cia install write", result);
-                writeFailureReason = formatCiaFailure("Écriture CIA échouée", result);
-                ok = false;
-                break;
-            }
-            if (written == 0) {
-                logHubEvent("cia install empty write");
-                std::snprintf(gCiaFailureReason, sizeof(gCiaFailureReason),
-                              "Écriture CIA vide (%llu)", static_cast<unsigned long long>(offset));
-                writeFailureReason = gCiaFailureReason;
-                ok = false;
-                break;
-            }
-            if (written > remaining) {
-                logHubEvent("cia install invalid write length");
-                writeFailureReason = "Écriture CIA invalide";
-                ok = false;
-                break;
-            }
-            chunkOffset += written;
-            offset += written;
-        }
-    }
-    std::free(buffer);
-    if (input && std::fclose(input) != 0) {
-        logHubEvent("cia install input close failed");
-        if (ok) writeFailureReason = "Lecture du CIA impossible";
+    if (ok && !titleIsOnSd(ciaInfo.titleID)) {
+        logHubEvent("cia install title verification failed");
+        failure = "Le système a refusé le CIA";
         ok = false;
     }
-    if (ok) {
-        result = FSFILE_Flush(installHandle);
-        if (R_FAILED(result)) {
-            logHubResult("cia install flush", result);
-            writeFailureReason = formatCiaFailure("Finalisation du CIA échouée", result);
-            ok = false;
-        } else {
-            result = AM_FinishCiaInstall(installHandle);
-            if (R_FAILED(result)) {
-                logHubResult("cia install finish", result);
-                writeFailureReason = formatCiaFailure("CIA refusé", result);
-                ok = false;
-            }
-        }
-    }
-    if (!ok) {
-        AM_CancelCIAInstall(installHandle);
-    }
-    AM_TitleEntry installedInfo{};
-    u64 verifiedTitleId = ciaInfo.titleID;
-    Result verifyResult = result;
-    bool installed = false;
-    if (ok && R_SUCCEEDED(result)) {
-        verifyResult = AM_GetTitleInfo(MEDIATYPE_SD, 1, &verifiedTitleId, &installedInfo);
-        installed = R_SUCCEEDED(verifyResult) && installedInfo.titleID == ciaInfo.titleID;
+    // Le jeu a change d'identifiant : retirer l'ancien seulement une fois le nouveau en place.
+    if (ok && previousTitleId && previousTitleId != ciaInfo.titleID && previousTitleId != kHubTitleId &&
+        titleIsOnSd(previousTitleId)) {
+        const Result deleteResult = AM_DeleteTitle(MEDIATYPE_SD, previousTitleId);
+        if (R_FAILED(deleteResult)) logHubResult("cia old title delete", deleteResult);
     }
     amExit();
-    if (!installed) {
-        if (ok) {
-            if (R_FAILED(verifyResult)) {
-                logHubResult("cia install verify", verifyResult);
-                *reason = formatCiaFailure("Vérification CIA échouée", verifyResult);
-            } else {
-                logHubEvent("cia install title verification failed");
-                *reason = "Le système a refusé le CIA";
-            }
-        } else {
-            *reason = writeFailureReason;
-        }
+    if (!ok) {
+        *reason = failure;
         return false;
     }
     *installedTitleId = ciaInfo.titleID;
@@ -1214,7 +1220,7 @@ void gamePackageWorker(void* userData) {
         setGamePackageState(GamePackageState::Installing);
         u64 titleId = 0;
         const u64 previousTitleId = isUpdate && installed ? installed->titleId : 0;
-        if (!installCiaPackage(temporaryPath, 0, &titleId, &reason, true, previousTitleId)) {
+        if (!installCiaPackage(temporaryPath, 0, &titleId, &reason, allowDowngrade, previousTitleId)) {
             std::remove(temporaryPath);
             return failPackage(game.id, reason);
         }
