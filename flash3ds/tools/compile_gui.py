@@ -313,8 +313,8 @@ class CompilerApp(tk.Tk):
                                           foreground="#ff8e8e")
         elif result.get("avm2"):
             self.swf_type_label.configure(
-                text=f"AVM2 / ActionScript 3 détecté (SWF {result['version']}) — non compatible.",
-                foreground="#ff9b82")
+                text=f"AVM2 / ActionScript 3 détecté (SWF {result['version']}) — support expérimental (avm2.bin).",
+                foreground="#ffd166")
         else:
             self.swf_type_label.configure(
                 text=f"AVM1 détecté (ActionScript 1/2, SWF {result['version']}).",
@@ -374,13 +374,10 @@ class CompilerApp(tk.Tk):
                 messagebox.showerror("SWF illisible", f"Le SWF est invalide :\n{info['error']}")
                 return
             if info.get("avm2"):
-                messagebox.showerror(
-                    "ActionScript 3 non compatible",
-                    "Ce fichier contient de l’AVM2 / ActionScript 3. "
-                    "Flash3DS convertit les films AVM1 (ActionScript 1/2) uniquement. "
-                    "La conversion est arrêtée avant toute écriture.",
+                self._append(
+                    "AVM2 / ActionScript 3 détecté : conversion en mode expérimental (export timeline.bin + avm2.bin).",
+                    "muted",
                 )
-                return
         self.running = True
         self.run_button.configure(state="disabled")
         self.progress.start(12)

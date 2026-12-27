@@ -1,4 +1,5 @@
 #include "runtime_internal.hpp"
+#include "avm2_vm.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,12 @@
 #include <utility>
 
 static int load_movie_impl(const char *path);
+static std::unique_ptr<f3d_avm2::Avm2VM> g_avm2_vm;
+static bool g_avm2_prev_pointer_down = false;
+static bool g_avm2_has_pointer_position = false;
+static double g_avm2_prev_pointer_x = 0.0;
+static double g_avm2_prev_pointer_y = 0.0;
+static uint8_t g_avm2_prev_key_down[256] = {};
 
 namespace {
 const uint32_t kMaxFrames = 100000;
@@ -13221,7 +13228,7 @@ int process_pending_frame()
             clip.removed = false;
             avm1_index_dynamic_clip(active.context_id);
         }
-        if (clip.playing && !clip.frame_action_pending && clip.total_frames &&
+        if (!g_avm2_vm && clip.playing && !clip.frame_action_pending && clip.total_frames &&
             (animation_tick || g_state.playing)) {
             if (animation_tick && (!g_state.playing || g_state.root_frame_held)) {
                 clip.current_frame = (clip.current_frame + 1) % clip.total_frames;
@@ -14629,6 +14636,154 @@ static int load_movie_impl(const char *path)
     g_state.movie_loaded = true;
     g_state.frame_actions_pending = true;
     g_state.root_frame_actions_pending = true;
+    g_avm2_vm.reset();
+    g_avm2_prev_pointer_down = false;
+    g_avm2_has_pointer_position = false;
+    g_avm2_prev_pointer_x = 0.0;
+    g_avm2_prev_pointer_y = 0.0;
+    std::memset(g_avm2_prev_key_down, 0, sizeof(g_avm2_prev_key_down));
+    {
+        std::string avm2_path = path;
+        const size_t slash = avm2_path.find_last_of("/\\");
+        avm2_path = (slash == std::string::npos ? "" : avm2_path.substr(0, slash + 1)) + "avm2.bin";
+        FILE *avm2_probe = f3d_platform_open(avm2_path.c_str(), "rb");
+        if (avm2_probe) {
+            fseek(avm2_probe, 0, SEEK_END);
+            long avm2_sz = ftell(avm2_probe);
+            fseek(avm2_probe, 0, SEEK_SET);
+            std::vector<uint8_t> avm2_buf(avm2_sz > 0 ? static_cast<size_t>(avm2_sz) : 0);
+            const size_t avm2_read = avm2_buf.empty() ? 0 : fread(avm2_buf.data(), 1, avm2_buf.size(), avm2_probe);
+            fclose(avm2_probe);
+            f3d_avm2::F3d2Package pkg;
+            std::string avm2_err;
+            if (avm2_read == avm2_buf.size() &&
+                f3d_avm2::load_f3d2_memory(avm2_buf.data(), avm2_buf.size(), pkg, avm2_err)) {
+                auto vm = std::make_unique<f3d_avm2::Avm2VM>();
+                vm->save_reader = [](const std::string &key, std::vector<uint8_t> &out) {
+                    out.resize(65536);
+                    size_t got = 0;
+                    if (f3d_save_read(key.c_str(), out.data(), out.size(), &got) == 0) {
+                        out.resize(got);
+                        return true;
+                    }
+                    out.clear();
+                    return false;
+                };
+                vm->save_writer = [](const std::string &key, const uint8_t *data, size_t len) {
+                    return f3d_save_write(key.c_str(), data, len) == 0;
+                };
+                vm->sound_player = [](uint16_t sound_id, uint16_t loops, uint8_t volume) -> uint32_t {
+                    static uint32_t s_next_avm2_sound_id = 0x80000000u;
+                    const uint32_t inst = s_next_avm2_sound_id++;
+                    f3d_platform_play_sound(sound_id, loops, 0, volume, inst, "", sound_id);
+                    return inst;
+                };
+                vm->sound_stopper = [](uint32_t instance_id) {
+                    f3d_platform_stop_sound_instance(instance_id);
+                };
+                vm->sound_stop_all = []() {
+                    f3d_platform_stop_sounds();
+                };
+                if (vm->load_package(pkg, avm2_err)) {
+                    vm->on_root_timeline_changed = [](uint32_t frame_1based, bool playing) {
+                        if (!g_state.frames.empty()) {
+                            const size_t idx = frame_1based > 0 ? static_cast<size_t>(frame_1based - 1) : 0;
+                            const uint32_t clamped = static_cast<uint32_t>(std::min(idx, g_state.frames.size() - 1));
+                            g_state.current_frame = clamped;
+                            if (g_state.has_v14_tree && !g_state.avm1_movieclips.empty()) {
+                                g_state.avm1_movieclips[0].playing = playing;
+                                avm1_set_movieclip_frame(0, clamped);
+                            }
+                        }
+                        g_state.playing = playing;
+                        g_state.root_frame_held = !playing;
+                        g_state.frame_actions_pending = false;
+                        g_state.root_frame_actions_pending = false;
+                    };
+                    // AS3 movies control their own timeline: stop auto-looping root frames (prevents flashing)
+                    g_state.playing = false;
+                    g_state.root_frame_held = true;
+                    g_state.current_frame = 0;
+                    if (!g_state.avm1_movieclips.empty()) {
+                        g_state.avm1_movieclips[0].playing = false;
+                        g_state.avm1_movieclips[0].current_frame = 0;
+                    }
+                    // Feed real SWF frame counts for all linked MovieClip symbols before running scripts
+                    for (const auto &sym : g_state.symbols) {
+                        if (!sym.frames.empty()) {
+                            vm->set_symbol_frame_count(sym.character_id, static_cast<uint32_t>(sym.frames.size()));
+                        }
+                    }
+                    vm->run_scripts(avm2_err);
+                    std::string doc_err;
+                    // The document class can install addedToStage handlers that
+                    // immediately look up timeline instances. Defer those events
+                    // until named SWF children have been attached below.
+                    auto avm2_root = vm->instantiate_document_class(doc_err, false);
+                    if (avm2_root) {
+                        avm2_root->total_frames = static_cast<uint32_t>(std::max<size_t>(1, g_state.frames.size()));
+                        std::vector<std::shared_ptr<f3d_avm2::Avm2Object>> context_objects(g_state.clip_contexts.size());
+                        if (!context_objects.empty()) context_objects[0] = avm2_root;
+                        if (!g_state.clip_contexts.empty()) {
+                            for (const F3DClipLabel &label : g_state.clip_contexts[0].labels)
+                                vm->set_frame_label(avm2_root, label.name, label.frame + 1);
+                        }
+                        const F3DFrame *initial_frame = g_state.frames.empty()
+                            ? nullptr : &g_state.frames[0];
+                        // Rebuild named timeline instances under their original MovieClip parents.
+                        for (size_t context_id = 1; context_id < g_state.clip_contexts.size(); ++context_id) {
+                            const auto &ctx = g_state.clip_contexts[context_id];
+                            if (ctx.parent_id >= context_objects.size()) continue;
+                            auto parent = context_objects[ctx.parent_id];
+                            if (!parent || ctx.name.empty()) continue;
+                            const F3DFrame::ActiveClip *active = nullptr;
+                            if (initial_frame) {
+                                for (const auto &candidate : initial_frame->active_clips) {
+                                    if (candidate.context_id == context_id) { active = &candidate; break; }
+                                }
+                            }
+                            double w = 100.0, h = 40.0;
+                            if (const F3DSymbol *sym = find_symbol(ctx.character_id)) {
+                                if (!sym->frames.empty() && !sym->frames[0].rectangles.empty()) {
+                                    w = static_cast<double>(sym->frames[0].rectangles[0].width);
+                                    h = static_cast<double>(sym->frames[0].rectangles[0].height);
+                                }
+                            } else if (const F3DGraphicDef *gd = v14_find_graphic(ctx.character_id)) {
+                                w = static_cast<double>(std::max<int32_t>(1, gd->x_max - gd->x_min));
+                                h = static_cast<double>(std::max<int32_t>(1, gd->y_max - gd->y_min));
+                            }
+                            auto child = vm->ensure_named_child(parent, ctx.name, ctx.character_id,
+                                active ? active->local_x : 0.0, active ? active->local_y : 0.0, w, h);
+                            context_objects[context_id] = child;
+                            if (child && active) {
+                                child->scale_x = active->local_xscale / 100.0;
+                                child->scale_y = active->local_yscale / 100.0;
+                                child->current_frame = std::min<uint32_t>(ctx.frame_count,
+                                    static_cast<uint32_t>(active->frame_index + 1));
+                            }
+                            for (const F3DClipLabel &label : ctx.labels)
+                                vm->set_frame_label(child, label.name, label.frame + 1);
+                        }
+                        vm->dispatch_event(avm2_root, "added");
+                        vm->dispatch_event(avm2_root, "addedToStage");
+                        for (size_t context_id = 1; context_id < context_objects.size(); ++context_id) {
+                            const auto &child = context_objects[context_id];
+                            if (!child) continue;
+                            vm->dispatch_event(child, "added");
+                            vm->dispatch_event(child, "addedToStage");
+                        }
+                        // Named timeline instances must exist before their initial
+                        // frame scripts run; AS3 commonly resolves those fields there.
+                        vm->run_frame_script(avm2_root);
+                        for (size_t context_id = 1; context_id < context_objects.size(); ++context_id) {
+                            vm->run_frame_script(context_objects[context_id]);
+                        }
+                    }
+                    g_avm2_vm = std::move(vm);
+                }
+            }
+        }
+    }
     {
         const size_t preload_frames = std::min<size_t>(30, g_state.frames.size());
         for (size_t f = 0; f < preload_frames; ++f) {
@@ -14934,6 +15089,9 @@ int dispatch_input_listeners()
 extern "C" const char *f3d_compat_report(void)
 {
     g_compat_report_text = build_compat_report();
+    if (g_avm2_vm) {
+        g_compat_report_text += g_avm2_vm->compat_report();
+    }
     return g_compat_report_text.c_str();
 }
 
@@ -16919,16 +17077,216 @@ static int run_impl(void)
         };
         draw_dynamic_tree(draw_dynamic_tree, 0);
         }
+        if (g_avm2_vm) {
+            static std::vector<f3d_avm2::Avm2VM::DisplayNode> avm2_nodes;
+            g_avm2_vm->collect_display_list(avm2_nodes);
+            auto transform_avm2_rect = [](F3DRect r, double x, double y,
+                                          double scale_x, double scale_y,
+                                          double rotation) {
+                const double a = rotation * (3.14159265358979323846 / 180.0);
+                const double c = std::cos(a), s = std::sin(a);
+                const double lx[4] = {r.x * scale_x, (r.x + r.width) * scale_x,
+                                      r.x * scale_x, (r.x + r.width) * scale_x};
+                const double ly[4] = {r.y * scale_y, r.y * scale_y,
+                                      (r.y + r.height) * scale_y, (r.y + r.height) * scale_y};
+                double min_x = std::numeric_limits<double>::infinity();
+                double min_y = std::numeric_limits<double>::infinity();
+                double max_x = -std::numeric_limits<double>::infinity();
+                double max_y = -std::numeric_limits<double>::infinity();
+                for (int i = 0; i < 4; ++i) {
+                    const double tx = x + lx[i] * c - ly[i] * s;
+                    const double ty = y + lx[i] * s + ly[i] * c;
+                    r.points[i * 2] = static_cast<float>(tx);
+                    r.points[i * 2 + 1] = static_cast<float>(ty);
+                    min_x = std::min(min_x, tx); min_y = std::min(min_y, ty);
+                    max_x = std::max(max_x, tx); max_y = std::max(max_y, ty);
+                }
+                r.x = static_cast<int32_t>(std::floor(min_x));
+                r.y = static_cast<int32_t>(std::floor(min_y));
+                r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
+                r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
+                r.is_polygon = std::abs(rotation) > 1e-6 ? 1 : 0;
+                return r;
+            };
+            for (const auto &node : avm2_nodes) {
+                if (node.symbol_id != 0) {
+                    const uint32_t alpha_u8 = static_cast<uint32_t>(
+                        std::max(0.0, std::min(1.0, node.alpha)) * 255.0);
+                    if (const F3DSymbol *sym = find_symbol(node.symbol_id)) {
+                        if (!sym->frames.empty()) {
+                            const size_t fi = node.current_frame > 0
+                                ? std::min<size_t>(node.current_frame - 1, sym->frames.size() - 1)
+                                : 0;
+                            for (const F3DRect &src : sym->frames[fi].rectangles) {
+                                F3DRect r = transform_avm2_rect(src, node.x, node.y,
+                                                               node.scale_x, node.scale_y, node.rotation);
+                                r.color = (r.color & 0xFFFFFF00u) | ((r.color & 0xFFu) * alpha_u8 / 255u);
+                                if (r.is_bitmap) {
+                                    f3d_platform_draw_bitmap(
+                                        r.bitmap_id, r.bitmap_format, &r,
+                                        bitmap_asset_root(r.bitmap_id),
+                                        bitmap_asset_file_id(r.bitmap_id));
+                                } else {
+                                    f3d_platform_draw_rect(&r);
+                                }
+                            }
+                        }
+                    } else if (const F3DGraphicDef *gd = v14_find_graphic(node.symbol_id)) {
+                        F3DRect r{};
+                        r.x = gd->x_min; r.y = gd->y_min;
+                        r.width = std::max<int32_t>(1, gd->x_max - gd->x_min);
+                        r.height = std::max<int32_t>(1, gd->y_max - gd->y_min);
+                        r.color = (gd->solid_color & 0xFFFFFF00u) | ((gd->solid_color & 0xFFu) * alpha_u8 / 255u);
+                        r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                        if (gd->is_bitmap) {
+                            r.is_bitmap = 1;
+                            r.bitmap_id = gd->bitmap_id;
+                            r.bitmap_format = gd->bitmap_format;
+                            f3d_platform_draw_bitmap(
+                                r.bitmap_id, r.bitmap_format, &r,
+                                bitmap_asset_root(r.bitmap_id),
+                                bitmap_asset_file_id(r.bitmap_id));
+                        } else {
+                            f3d_platform_draw_rect(&r);
+                        }
+                    }
+                }
+                for (const auto &g : node.gfx) {
+                    if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Rect ||
+                        g.kind == f3d_avm2::Avm2Object::GfxCommand::Circle) {
+                        F3DRect r{};
+                        r.x = static_cast<int32_t>(g.x);
+                        r.y = static_cast<int32_t>(g.y);
+                        r.width = static_cast<int32_t>(g.w);
+                        r.height = static_cast<int32_t>(g.h);
+                        r.color = g.color;
+                        r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                        if (r.width > 0 && r.height > 0) {
+                            f3d_platform_draw_rect(&r);
+                        }
+                    } else if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Line) {
+                        const double dx = g.w - g.x;
+                        const double dy = g.h - g.y;
+                        const double len = std::sqrt(dx * dx + dy * dy);
+                        if (len > 1e-4) {
+                            const double half_t = std::max(0.5, g.thickness * 0.5);
+                            const double nx = (-dy / len) * half_t;
+                            const double ny = (dx / len) * half_t;
+                            const double rad = node.rotation * (3.14159265358979323846 / 180.0);
+                            const double c = std::cos(rad), s = std::sin(rad);
+                            const double lx[4] = {g.x + nx, g.w + nx, g.w - nx, g.x - nx};
+                            const double ly[4] = {g.y + ny, g.h + ny, g.h - ny, g.y - ny};
+                            F3DRect r{};
+                            double min_x = std::numeric_limits<double>::infinity();
+                            double min_y = std::numeric_limits<double>::infinity();
+                            double max_x = -std::numeric_limits<double>::infinity();
+                            double max_y = -std::numeric_limits<double>::infinity();
+                            for (int i = 0; i < 4; ++i) {
+                                const double sx = lx[i] * node.scale_x;
+                                const double sy = ly[i] * node.scale_y;
+                                const double tx = node.x + sx * c - sy * s;
+                                const double ty = node.y + sx * s + sy * c;
+                                r.points[i * 2] = static_cast<float>(tx);
+                                r.points[i * 2 + 1] = static_cast<float>(ty);
+                                min_x = std::min(min_x, tx); min_y = std::min(min_y, ty);
+                                max_x = std::max(max_x, tx); max_y = std::max(max_y, ty);
+                            }
+                            r.x = static_cast<int32_t>(std::floor(min_x));
+                            r.y = static_cast<int32_t>(std::floor(min_y));
+                            r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
+                            r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
+                            r.is_polygon = 1;
+                            r.color = g.color;
+                            f3d_platform_draw_rect(&r);
+                        }
+                    } else if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Polygon && g.points.size() == 4) {
+                        const double rad = node.rotation * (3.14159265358979323846 / 180.0);
+                        const double c = std::cos(rad), s = std::sin(rad);
+                        F3DRect r{};
+                        double min_x = std::numeric_limits<double>::infinity();
+                        double min_y = std::numeric_limits<double>::infinity();
+                        double max_x = -std::numeric_limits<double>::infinity();
+                        double max_y = -std::numeric_limits<double>::infinity();
+                        for (int i = 0; i < 4; ++i) {
+                            const double sx = g.points[i].first * node.scale_x;
+                            const double sy = g.points[i].second * node.scale_y;
+                            const double tx = node.x + sx * c - sy * s;
+                            const double ty = node.y + sx * s + sy * c;
+                            r.points[i * 2] = static_cast<float>(tx);
+                            r.points[i * 2 + 1] = static_cast<float>(ty);
+                            min_x = std::min(min_x, tx); min_y = std::min(min_y, ty);
+                            max_x = std::max(max_x, tx); max_y = std::max(max_y, ty);
+                        }
+                        r.x = static_cast<int32_t>(std::floor(min_x));
+                        r.y = static_cast<int32_t>(std::floor(min_y));
+                        r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
+                        r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
+                        r.is_polygon = 1;
+                        r.color = g.color;
+                        f3d_platform_draw_rect(&r);
+                    }
+                }
+                if (!node.text.empty()) {
+                    F3DTextDraw td{};
+                    td.x = static_cast<int32_t>(node.x);
+                    td.y = static_cast<int32_t>(node.y);
+                    td.width = 300;
+                    td.height = 30;
+                    td.font_height = 12.0f;
+                    td.color = 0xFFFFFFFFu;
+                    td.text = node.text.c_str();
+                    td.font_face = "Arial";
+                    f3d_platform_draw_text(&td);
+                }
+            }
+        }
         };
+        if (g_avm2_vm) {
+            const double px = static_cast<double>(g_state.input.pointer_x);
+            const double py = static_cast<double>(g_state.input.pointer_y);
+            const bool pdown = g_state.input.pointer_down != 0;
+            g_avm2_vm->set_pointer(px, py, pdown);
+            if (g_avm2_has_pointer_position &&
+                (px != g_avm2_prev_pointer_x || py != g_avm2_prev_pointer_y)) {
+                g_avm2_vm->dispatch_mouse_event("mouseMove", px, py);
+            }
+            g_avm2_prev_pointer_x = px;
+            g_avm2_prev_pointer_y = py;
+            g_avm2_has_pointer_position = true;
+            if (pdown && !g_avm2_prev_pointer_down) {
+                g_avm2_vm->dispatch_mouse_event("mouseDown", px, py);
+            } else if (!pdown && g_avm2_prev_pointer_down) {
+                g_avm2_vm->dispatch_mouse_event("mouseUp", px, py);
+                g_avm2_vm->dispatch_mouse_event("click", px, py);
+            }
+            g_avm2_prev_pointer_down = pdown;
+            for (uint32_t k = 0; k < 256; ++k) {
+                const uint8_t cur = g_state.input.key_down[k] ? 1 : 0;
+                if (cur && !g_avm2_prev_key_down[k]) {
+                    g_avm2_vm->dispatch_keyboard_event("keyDown", k);
+                } else if (!cur && g_avm2_prev_key_down[k]) {
+                    g_avm2_vm->dispatch_keyboard_event("keyUp", k);
+                }
+                g_avm2_prev_key_down[k] = cur;
+            }
+            g_avm2_vm->tick_timers(static_cast<double>(f3d_platform_milliseconds()));
+            g_avm2_vm->dispatch_enter_frame(static_cast<double>(f3d_platform_milliseconds()));
+        }
         render_scene();
         if (f3d_platform_begin_zoom_pass(frame.background_color)) {
             render_scene();
         }
         const uint32_t render_time =
             f3d_platform_milliseconds() - render_start;
+        const uint32_t log_instr = g_avm2_vm
+            ? static_cast<uint32_t>(std::min<uint64_t>(g_avm2_vm->stats().instructions_executed, UINT32_MAX))
+            : g_state.avm1_frame_instruction_count;
+        const uint32_t log_calls = g_avm2_vm
+            ? static_cast<uint32_t>(std::min<uint64_t>(g_avm2_vm->stats().calls_executed, UINT32_MAX))
+            : g_state.avm1_frame_script_call_count;
         f3d_platform_set_runtime_timings(
-            action_time, render_time, g_state.avm1_frame_instruction_count,
-            g_state.avm1_frame_script_call_count,
+            action_time, render_time, log_instr,
+            log_calls,
             g_state.avm1_frame_max_script_instructions,
             g_state.avm1_frame_max_script_context,
             g_state.avm1_frame_max_script_frame,

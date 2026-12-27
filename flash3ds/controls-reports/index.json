@@ -1,14 +1,52 @@
 {
   "source_folder": "C:\\Users\\dodo\\Desktop\\projet\\game swf",
-  "analyzed": 14,
+  "analyzed": 21,
   "errors": [],
   "games": [
     {
-      "game": "1",
-      "source": "1.swf",
-      "report": "1.json",
+      "game": "1-1",
+      "source": "1 (1).swf",
+      "report": "1-1.json",
       "button_assets": 249,
       "visible_text_items": 526,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "1-2",
+      "source": "1 (2).swf",
+      "report": "1-2.json",
+      "button_assets": 266,
+      "visible_text_items": 785,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "1-3",
+      "source": "1 (3).swf",
+      "report": "1-3.json",
+      "button_assets": 262,
+      "visible_text_items": 908,
       "pointer_events": 0,
       "keyboard_events": 0,
       "keyboard_keys": [],
@@ -29,18 +67,41 @@
       "button_assets": 10,
       "visible_text_items": 239,
       "pointer_events": 2,
-      "keyboard_events": 6262,
+      "keyboard_events": 0,
       "keyboard_keys": [
+        "A",
+        "B",
+        "C",
+        "D",
         "DOWN",
+        "E",
         "ESCAPE",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J",
+        "L",
         "LEFT",
+        "M",
+        "N",
+        "O",
+        "Q",
+        "R",
         "RIGHT",
+        "S",
         "SHIFT",
         "SPACE",
-        "UP"
+        "T",
+        "UP",
+        "W",
+        "X",
+        "Y",
+        "Z"
       ],
       "label_keys": [
         "DOWN",
+        "P",
         "UP"
       ],
       "cursor": "touch",
@@ -49,9 +110,24 @@
         "DPAD_DOWN": "DOWN",
         "DPAD_LEFT": "LEFT",
         "DPAD_RIGHT": "RIGHT",
+        "CIRCLE_UP": "W",
+        "CIRCLE_DOWN": "S",
+        "CIRCLE_LEFT": "A",
+        "CIRCLE_RIGHT": "D",
+        "START": "ESCAPE",
+        "SELECT": "P",
         "A": "SPACE",
-        "B": "ESCAPE",
-        "L": "SHIFT"
+        "B": "Z",
+        "X": "X",
+        "Y": "C",
+        "L": "B",
+        "R": "E",
+        "ZL": "F",
+        "ZR": "G",
+        "CSTICK_UP": "H",
+        "CSTICK_DOWN": "I",
+        "CSTICK_LEFT": "J",
+        "CSTICK_RIGHT": "L"
       },
       "confidence": "high",
       "warnings": [
@@ -66,11 +142,25 @@
       "button_assets": 42,
       "visible_text_items": 134,
       "pointer_events": 181,
-      "keyboard_events": 648,
+      "keyboard_events": 1,
       "keyboard_keys": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
         "ESCAPE",
+        "F",
+        "G",
+        "L",
+        "O",
+        "S",
         "SHIFT",
-        "SPACE"
+        "SPACE",
+        "U",
+        "V",
+        "X",
+        "Y"
       ],
       "label_keys": [
         "DOWN",
@@ -85,9 +175,22 @@
         "DPAD_DOWN": "DOWN",
         "DPAD_LEFT": "LEFT",
         "DPAD_RIGHT": "RIGHT",
+        "CIRCLE_DOWN": "S",
+        "CIRCLE_LEFT": "A",
+        "CIRCLE_RIGHT": "D",
+        "START": "ESCAPE",
         "A": "SPACE",
-        "B": "ESCAPE",
-        "L": "SHIFT"
+        "B": "X",
+        "X": "C",
+        "Y": "V",
+        "L": "B",
+        "R": "E",
+        "ZL": "F",
+        "ZR": "G",
+        "CSTICK_UP": "L",
+        "CSTICK_DOWN": "O",
+        "CSTICK_LEFT": "SHIFT",
+        "CSTICK_RIGHT": "U"
       },
       "confidence": "high",
       "warnings": [
@@ -101,12 +204,14 @@
       "report": "3-2.json",
       "button_assets": 53,
       "visible_text_items": 209,
-      "pointer_events": 187,
-      "keyboard_events": 835,
+      "pointer_events": 192,
+      "keyboard_events": 4,
       "keyboard_keys": [
         "ENTER",
         "SPACE",
-        "UP"
+        "UP",
+        "X",
+        "Y"
       ],
       "label_keys": [
         "DOWN",
@@ -121,7 +226,10 @@
         "DPAD_DOWN": "DOWN",
         "DPAD_LEFT": "LEFT",
         "DPAD_RIGHT": "RIGHT",
-        "A": "SPACE"
+        "START": "ENTER",
+        "A": "SPACE",
+        "B": "X",
+        "L": "Y"
       },
       "confidence": "high",
       "warnings": [
@@ -135,14 +243,25 @@
       "report": "3-3.json",
       "button_assets": 270,
       "visible_text_items": 281,
-      "pointer_events": 365,
-      "keyboard_events": 4124,
+      "pointer_events": 465,
+      "keyboard_events": 58,
       "keyboard_keys": [
+        "A",
+        "B",
+        "C",
+        "D",
         "DOWN",
+        "E",
         "ESCAPE",
+        "F",
+        "N",
+        "O",
+        "S",
         "SHIFT",
         "SPACE",
-        "UP"
+        "UP",
+        "X",
+        "Y"
       ],
       "label_keys": [
         "DOWN",
@@ -157,9 +276,20 @@
         "DPAD_DOWN": "DOWN",
         "DPAD_LEFT": "LEFT",
         "DPAD_RIGHT": "RIGHT",
+        "CIRCLE_DOWN": "S",
+        "CIRCLE_LEFT": "A",
+        "CIRCLE_RIGHT": "D",
+        "START": "ESCAPE",
         "A": "SPACE",
-        "B": "ESCAPE",
-        "L": "SHIFT"
+        "B": "X",
+        "X": "C",
+        "Y": "B",
+        "L": "E",
+        "R": "F",
+        "ZL": "N",
+        "ZR": "O",
+        "CSTICK_UP": "SHIFT",
+        "CSTICK_DOWN": "Y"
       },
       "confidence": "high",
       "warnings": [
@@ -173,13 +303,31 @@
       "report": "3-4.json",
       "button_assets": 296,
       "visible_text_items": 411,
-      "pointer_events": 904,
-      "keyboard_events": 5599,
+      "pointer_events": 1026,
+      "keyboard_events": 17,
       "keyboard_keys": [
+        "A",
+        "C",
         "ESCAPE",
+        "F",
+        "H",
+        "I",
+        "J",
+        "K",
+        "L",
         "LEFT",
+        "N",
+        "P",
+        "Q",
+        "R",
+        "S",
         "SPACE",
-        "UP"
+        "T",
+        "UP",
+        "V",
+        "X",
+        "Y",
+        "Z"
       ],
       "label_keys": [
         "LEFT",
@@ -191,8 +339,22 @@
         "DPAD_UP": "UP",
         "DPAD_LEFT": "LEFT",
         "DPAD_RIGHT": "RIGHT",
+        "CIRCLE_DOWN": "S",
+        "CIRCLE_LEFT": "A",
+        "START": "ESCAPE",
+        "SELECT": "P",
         "A": "SPACE",
-        "B": "ESCAPE"
+        "B": "Z",
+        "X": "X",
+        "Y": "C",
+        "L": "F",
+        "R": "H",
+        "ZL": "I",
+        "ZR": "J",
+        "CSTICK_UP": "K",
+        "CSTICK_DOWN": "L",
+        "CSTICK_LEFT": "N",
+        "CSTICK_RIGHT": "Q"
       },
       "confidence": "high",
       "warnings": [
@@ -207,14 +369,34 @@
       "button_assets": 65,
       "visible_text_items": 21,
       "pointer_events": 0,
-      "keyboard_events": 13,
-      "keyboard_keys": [],
+      "keyboard_events": 0,
+      "keyboard_keys": [
+        "A",
+        "B",
+        "C",
+        "F",
+        "G",
+        "H",
+        "X",
+        "Y"
+      ],
       "label_keys": [
+        "P",
         "SPACE"
       ],
       "cursor": "touch",
       "mapping": {
-        "A": "SPACE"
+        "DPAD_LEFT": "A",
+        "CIRCLE_LEFT": "A",
+        "START": "P",
+        "A": "SPACE",
+        "B": "X",
+        "X": "C",
+        "Y": "B",
+        "L": "F",
+        "R": "G",
+        "ZL": "H",
+        "ZR": "Y"
       },
       "confidence": "high",
       "warnings": [
@@ -269,14 +451,32 @@
       "pointer_events": 0,
       "keyboard_events": 0,
       "keyboard_keys": [
+        "A",
+        "B",
         "CONTROL",
-        "SHIFT"
+        "F",
+        "H",
+        "I",
+        "SHIFT",
+        "W",
+        "X",
+        "Y"
       ],
       "label_keys": [],
       "cursor": "touch",
       "mapping": {
-        "A": "SHIFT",
-        "R": "CONTROL"
+        "DPAD_UP": "W",
+        "DPAD_LEFT": "A",
+        "CIRCLE_UP": "W",
+        "CIRCLE_LEFT": "A",
+        "A": "X",
+        "B": "B",
+        "X": "SHIFT",
+        "Y": "CONTROL",
+        "L": "F",
+        "R": "H",
+        "ZL": "I",
+        "ZR": "Y"
       },
       "confidence": "medium",
       "warnings": [
@@ -294,14 +494,52 @@
       "pointer_events": 0,
       "keyboard_events": 0,
       "keyboard_keys": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
         "ESCAPE",
-        "LEFT"
+        "F",
+        "G",
+        "H",
+        "I",
+        "K",
+        "L",
+        "LEFT",
+        "M",
+        "N",
+        "O",
+        "P",
+        "R",
+        "S",
+        "T",
+        "V",
+        "X",
+        "Y",
+        "Z"
       ],
       "label_keys": [],
       "cursor": "touch",
       "mapping": {
         "DPAD_LEFT": "LEFT",
-        "B": "ESCAPE"
+        "CIRCLE_DOWN": "S",
+        "CIRCLE_LEFT": "A",
+        "CIRCLE_RIGHT": "D",
+        "START": "ESCAPE",
+        "SELECT": "P",
+        "A": "Z",
+        "B": "X",
+        "X": "C",
+        "Y": "V",
+        "L": "B",
+        "R": "E",
+        "ZL": "F",
+        "ZR": "G",
+        "CSTICK_UP": "H",
+        "CSTICK_DOWN": "I",
+        "CSTICK_LEFT": "K",
+        "CSTICK_RIGHT": "L"
       },
       "confidence": "medium",
       "warnings": [
@@ -324,7 +562,7 @@
       "label_keys": [],
       "cursor": "touch",
       "mapping": {
-        "B": "ESCAPE"
+        "START": "ESCAPE"
       },
       "confidence": "medium",
       "warnings": [
@@ -357,17 +595,37 @@
       "report": "10.json",
       "button_assets": 126,
       "visible_text_items": 147,
-      "pointer_events": 93,
-      "keyboard_events": 3689,
+      "pointer_events": 102,
+      "keyboard_events": 0,
       "keyboard_keys": [
+        "A",
+        "B",
         "CONTROL",
         "DOWN",
+        "E",
         "ESCAPE",
+        "F",
+        "G",
+        "H",
+        "I",
+        "L",
         "LEFT",
+        "M",
+        "O",
+        "P",
+        "Q",
+        "R",
         "RIGHT",
+        "S",
         "SHIFT",
         "SPACE",
-        "UP"
+        "T",
+        "U",
+        "UP",
+        "V",
+        "W",
+        "X",
+        "Y"
       ],
       "label_keys": [
         "ENTER"
@@ -378,15 +636,129 @@
         "DPAD_DOWN": "DOWN",
         "DPAD_LEFT": "LEFT",
         "DPAD_RIGHT": "RIGHT",
+        "CIRCLE_UP": "W",
+        "CIRCLE_DOWN": "S",
+        "CIRCLE_LEFT": "A",
+        "START": "ESCAPE",
+        "SELECT": "P",
         "A": "SPACE",
-        "B": "ESCAPE",
-        "L": "SHIFT",
-        "R": "CONTROL"
+        "B": "X",
+        "X": "V",
+        "Y": "B",
+        "L": "CONTROL",
+        "R": "E",
+        "ZL": "F",
+        "ZR": "G",
+        "CSTICK_UP": "H",
+        "CSTICK_DOWN": "I",
+        "CSTICK_LEFT": "L",
+        "CSTICK_RIGHT": "M"
       },
       "confidence": "high",
       "warnings": [
         "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
         "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "11",
+      "source": "11.swf",
+      "report": "11.json",
+      "button_assets": 2,
+      "visible_text_items": 91,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [
+        "P",
+        "SPACE"
+      ],
+      "cursor": "touch",
+      "mapping": {
+        "START": "P",
+        "A": "SPACE"
+      },
+      "confidence": "high",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées."
+      ]
+    },
+    {
+      "game": "12",
+      "source": "12.swf",
+      "report": "12.json",
+      "button_assets": 140,
+      "visible_text_items": 33,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "13",
+      "source": "13.swf",
+      "report": "13.json",
+      "button_assets": 0,
+      "visible_text_items": 0,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "low",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action.",
+        "Aucun bouton SWF ni événement de souris n'a été trouvé ; le curseur proposé est une valeur de repli."
+      ]
+    },
+    {
+      "game": "14",
+      "source": "14.swf",
+      "report": "14.json",
+      "button_assets": 193,
+      "visible_text_items": 48,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
+      ]
+    },
+    {
+      "game": "15",
+      "source": "15.swf",
+      "report": "15.json",
+      "button_assets": 27,
+      "visible_text_items": 85,
+      "pointer_events": 0,
+      "keyboard_events": 0,
+      "keyboard_keys": [],
+      "label_keys": [],
+      "cursor": "touch",
+      "mapping": {},
+      "confidence": "medium",
+      "warnings": [
+        "Détection statique : un texte de bouton peut être dessiné en image et ne pas apparaître dans les chaînes SWF.",
+        "Vérifiez le mappage en jeu : les commandes calculées ou chargées depuis un fichier externe peuvent ne pas être détectées.",
+        "Aucune touche précise n'a pu être déduite ; les boutons SWF ne révèlent pas toujours leur action."
       ]
     }
   ]

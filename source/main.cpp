@@ -63,72 +63,118 @@ enum Page : int {
 
 constexpr const char* kTabLabels[kPageCount] = {"Boutique", "Jeux", "Màj", "Stockage", "Réglages"};
 
-// Palette : un fond sombre neutre, une seule couleur d'accent, des couleurs
-// d'etat reservees aux statuts.
-constexpr u32 kBg = C2D_Color32(13, 17, 28, 255);
-constexpr u32 kBgTop = C2D_Color32(24, 33, 56, 255);
-constexpr u32 kBgBottom = C2D_Color32(10, 13, 22, 255);
-constexpr u32 kShadow = C2D_Color32(7, 8, 11, 255);
-constexpr u32 kSurface = C2D_Color32(28, 36, 56, 255);
-constexpr u32 kSurface2 = C2D_Color32(39, 44, 62, 255);
-constexpr u32 kBorder = C2D_Color32(70, 84, 118, 255);
-constexpr u32 kText = C2D_Color32(246, 248, 252, 255);
-constexpr u32 kMutedDefault = C2D_Color32(196, 204, 222, 255);
-constexpr u32 kFaintDefault = C2D_Color32(158, 168, 192, 255);
+// Palette : fond ardoise, une couleur d'accent, des couleurs reservees aux statuts.
+constexpr u32 kBg = C2D_Color32(13, 15, 23, 255);
+constexpr u32 kBgTop = C2D_Color32(19, 22, 34, 255);
+constexpr u32 kBgBottom = C2D_Color32(12, 14, 22, 255);
+constexpr u32 kBar = C2D_Color32(23, 26, 40, 255);
+constexpr u32 kShadow = C2D_Color32(6, 7, 11, 255);
+constexpr u32 kSurface = C2D_Color32(29, 33, 50, 255);
+constexpr u32 kSurface2 = C2D_Color32(44, 50, 74, 255);
+constexpr u32 kBorder = C2D_Color32(62, 70, 101, 255);
+constexpr u32 kText = C2D_Color32(244, 246, 253, 255);
+constexpr u32 kMutedDefault = C2D_Color32(184, 192, 216, 255);
+constexpr u32 kFaintDefault = C2D_Color32(137, 147, 177, 255);
 u32 kMuted = kMutedDefault;
 u32 kFaint = kFaintDefault;
-constexpr u32 kAccent = C2D_Color32(82, 168, 255, 255);
-constexpr u32 kAccentDim = C2D_Color32(28, 52, 88, 255);
-constexpr u32 kOnAccent = C2D_Color32(8, 18, 32, 255);
-constexpr u32 kWhite = C2D_Color32(255, 255, 255, 235);
-constexpr u32 kOk = C2D_Color32(96, 198, 132, 255);
-constexpr u32 kWarn = C2D_Color32(240, 186, 78, 255);
-constexpr u32 kInfo = C2D_Color32(116, 156, 240, 255);
-constexpr u32 kBad = C2D_Color32(228, 100, 100, 255);
-constexpr u32 kOther = C2D_Color32(92, 100, 128, 255);
+constexpr u32 kAccent = C2D_Color32(96, 100, 236, 255);        // fonds (texte blanc)
+constexpr u32 kAccentText = C2D_Color32(160, 170, 255, 255);   // texte et traits sur fond sombre
+constexpr u32 kAccentDim = C2D_Color32(45, 49, 100, 255);
+constexpr u32 kWhite = C2D_Color32(255, 255, 255, 255);
+constexpr u32 kGold = C2D_Color32(255, 201, 76, 255);
+constexpr u32 kOk = C2D_Color32(84, 205, 142, 255);
+constexpr u32 kWarn = C2D_Color32(244, 188, 78, 255);
+constexpr u32 kInfo = C2D_Color32(92, 184, 244, 255);
+constexpr u32 kBad = C2D_Color32(244, 112, 118, 255);
+constexpr u32 kBadFill = C2D_Color32(196, 60, 74, 255);
+constexpr u32 kOther = C2D_Color32(96, 104, 134, 255);
 
 constexpr u32 kTilePalette[6] = {
-    C2D_Color32(206, 108, 84, 255), C2D_Color32(86, 142, 206, 255), C2D_Color32(92, 166, 126, 255),
-    C2D_Color32(164, 122, 196, 255), C2D_Color32(204, 160, 80, 255), C2D_Color32(80, 160, 170, 255),
+    C2D_Color32(214, 100, 86, 255), C2D_Color32(66, 130, 214, 255), C2D_Color32(56, 154, 116, 255),
+    C2D_Color32(150, 102, 204, 255), C2D_Color32(204, 138, 52, 255), C2D_Color32(42, 148, 168, 255),
 };
 
-// Mise en page de l'ecran du bas.
-constexpr float kTabBarHeight = 32.0f;
+// La police n'existe qu'en trois tailles natives : on n'en utilise pas d'autres.
+constexpr float kSmall = 0.38f;
+constexpr float kBody = 0.48f;
+constexpr float kTitle = 0.62f;
+
+// Mise en page de l'ecran du bas. Les memes constantes servent au dessin et au tactile.
+constexpr float kTabBarHeight = 38.0f;
 constexpr float kTabWidth = 64.0f;
 constexpr float kFooterY = 208.0f;
-constexpr float kChipY = 40.0f;
+constexpr float kChipY = 43.0f;
 constexpr float kChipHeight = 22.0f;
+constexpr float kGenreChipX = 6.0f;
+constexpr float kGenreChipW = 94.0f;
+constexpr float kSearchChipX = 104.0f;
+constexpr float kSearchChipW = 114.0f;
+constexpr float kFavChipX = 222.0f;
+constexpr float kRandomChipX = 270.0f;
+constexpr float kSmallChipW = 44.0f;
+constexpr float kRowVisibleHeight = 31.0f;
 constexpr float kStoreListTop = 70.0f;
-constexpr float kStoreRowHeight = 27.0f;
-constexpr std::size_t kStoreRows = 5;
-constexpr float kStoreDetailBackX = 16.0f;
-constexpr float kStoreDetailFormatX = 76.0f;
-constexpr float kStoreDetailDownloadX = 166.0f;
-constexpr float kStoreDetailButtonY = 174.0f;
-constexpr float kStoreDetailButtonH = 26.0f;
-constexpr float kLibraryListTop = 70.0f;
-constexpr float kLibraryRowHeight = 27.0f;
-constexpr std::size_t kLibraryRows = 5;
-constexpr float kFavoriteHitX = 274.0f;
-constexpr float kPanelButtonX = 95.0f;
-constexpr float kPanelButtonY = 142.0f;
-constexpr float kPanelButtonW = 130.0f;
-constexpr float kPanelButtonH = 26.0f;
-constexpr float kRefreshButtonX = 10.0f;
-constexpr float kRefreshButtonY = 164.0f;
-constexpr float kRefreshButtonW = 300.0f;
-constexpr float kRefreshButtonH = 32.0f;
-constexpr float kGameUpdateButtonX = 166.0f;
-constexpr float kGameUpdateButtonW = 144.0f;
-constexpr float kLangFrX = 22.0f;
-constexpr float kLangEnX = 162.0f;
-constexpr float kLangY = 62.0f;
-constexpr float kLangW = 128.0f;
-constexpr float kLangH = 18.0f;
-constexpr float kClearCacheX = 10.0f;
-constexpr float kClearCacheY = 174.0f;
-constexpr float kClearCacheW = 300.0f;
-constexpr float kClearCacheH = 26.0f;
+constexpr float kStoreRowHeight = 34.0f;
+constexpr std::size_t kStoreRows = 4;
+constexpr float kLibraryListTop = 72.0f;
+constexpr float kLibraryRowHeight = 34.0f;
+constexpr std::size_t kLibraryRows = 4;
+constexpr float kFavoriteHitX = 278.0f;
+constexpr float kDetailButtonY = 172.0f;
+constexpr float kDetailButtonH = 30.0f;
+constexpr float kDetailBackX = 6.0f;
+constexpr float kDetailBackW = 40.0f;
+constexpr float kDetailFormatX = 50.0f;
+constexpr float kDetailFormatW = 58.0f;
+constexpr float kDetailQueueW = 66.0f;
+constexpr float kEpisodeX = 14.0f;
+constexpr float kEpisodeY = 84.0f;
+constexpr float kEpisodePitch = 49.0f;
+constexpr float kPagerY = 143.0f;
+constexpr float kFooterButtonY = 212.0f;
+constexpr float kFooterButtonH = 24.0f;
+constexpr float kResetX = 200.0f;
+constexpr float kResetW = 114.0f;
+constexpr float kRemoveX = 100.0f;
+constexpr float kRemoveW = 108.0f;
+constexpr float kLaunchX = 214.0f;
+constexpr float kLaunchW = 100.0f;
+constexpr float kPanelButtonX = 80.0f;
+constexpr float kPanelButtonY = 148.0f;
+constexpr float kPanelButtonW = 160.0f;
+constexpr float kPanelButtonH = 28.0f;
+constexpr float kRefreshButtonX = 6.0f;
+constexpr float kRefreshButtonY = 171.0f;
+constexpr float kRefreshButtonW = 130.0f;
+constexpr float kRefreshButtonH = 31.0f;
+constexpr float kGameUpdateButtonX = 142.0f;
+constexpr float kGameUpdateButtonW = 172.0f;
+constexpr float kHubButtonX = 206.0f;
+constexpr float kHubButtonY = 58.0f;
+constexpr float kHubButtonW = 100.0f;
+constexpr float kHubButtonH = 32.0f;
+constexpr float kClearCacheX = 6.0f;
+constexpr float kClearCacheY = 172.0f;
+constexpr float kClearCacheW = 308.0f;
+constexpr float kClearCacheH = 30.0f;
+constexpr int kSettingsCount = 6;
+constexpr float kSettingsTop = 43.0f;
+constexpr float kSettingsRowHeight = 27.0f;
+constexpr float kSegmentX = 196.0f;
+constexpr float kSegmentW = 110.0f;
+constexpr float kModalButtonY = 164.0f;
+constexpr float kModalButtonH = 30.0f;
+constexpr float kModalButtonW = 136.0f;
+constexpr float kModalCancelX = 20.0f;
+constexpr float kModalConfirmX = 164.0f;
+constexpr float kModalToggleX = 30.0f;
+constexpr float kModalToggleY = 122.0f;
+constexpr float kModalToggleW = 260.0f;
+constexpr float kModalToggleH = 26.0f;
+constexpr float kCancelX = 244.0f;
+constexpr float kCancelY = 210.0f;
+constexpr float kCancelW = 68.0f;
+constexpr float kCancelH = 20.0f;
 
 // ---------------------------------------------------------------------------
 // Etat
@@ -236,6 +282,7 @@ std::size_t gStoreDetailGameIndex = GameCatalog::kMaxGames;
 std::size_t gStoreScreenshotIndex = 0;
 
 int gCurrentPage = kPageStore;
+int gSettingsSel = 0;  // ligne surlignee dans les reglages
 float gTabIndicator = 0.0f;
 float gStoreScrollAnim = 0.0f;
 float gLibraryScrollAnim = 0.0f;
@@ -575,6 +622,22 @@ constexpr Translation kTranslations[] = {
     {"Tampon de téléchargement indisponible", "Download buffer unavailable"},
     {"Buffer SD indisponible", "SD buffer unavailable"},
     {"Vérification SHA indisponible", "SHA verification unavailable"},
+    {"Installée", "Installed"},
+    {"Catalogue", "Catalog"},
+    {"Dernière partie", "Last played"},
+    {"Jamais", "Never"},
+    {"disponibles", "available"},
+    {"%u jeu(x)", "%u game(s)"},
+    {"Ouvrir", "Open"},
+    {"Choisir", "Select"},
+    {"Modifier", "Change"},
+    {"+ File", "+ Queue"},
+    {"Capture %u / %u", "Screenshot %u / %u"},
+    {"Cherche les nouveautés à chaque démarrage.", "Looks for new content at every start."},
+    {"Format proposé pour les nouveaux jeux.", "Format offered for new games."},
+    {"Ordre des jeux dans la boutique.", "Order of the games in the store."},
+    {"Rend les textes secondaires plus lisibles.", "Makes secondary text easier to read."},
+    {"Agrandit les textes de l'interface.", "Makes interface text larger."},
 };
 
 constexpr std::size_t kTranslationIndexCapacity = 512;
@@ -653,6 +716,7 @@ WrapCache gDescriptionWrap{};
 WrapCache gTopDescriptionWrap{};
 WrapCache gModalWrap{};
 WrapCache gNotesWrap{};
+WrapCache gHelpWrap{};
 
 // Les petites tailles et les positions fractionnaires rendent le texte flou
 // (la police est une texture filtree). On impose une taille minimale lisible
@@ -662,9 +726,9 @@ WrapCache gNotesWrap{};
 // lineaire) et devient flou : on arrondit donc a un nombre entier de pixels.
 // Taille voulue en pixels (hauteur de ligne utilisee par la mise en page).
 int nominalPx(float scale) {
-    if (gLargeText) scale *= 1.12f;
-    const int px = static_cast<int>(scale * 30.0f + 0.5f);
-    return px < 13 ? 13 : px;
+    int px = static_cast<int>(scale * 30.0f + 0.5f);
+    if (px < 13) px = 13;
+    return gLargeText ? px + 2 : px;
 }
 
 // Choisit la police et renvoie l'echelle qui l'affiche pixel pour pixel.
@@ -684,9 +748,8 @@ void drawRect(float x, float y, float width, float height, u32 color) {
     C2D_DrawRectSolid(x, y, kDepth + gDepthOffset, width, height, color);
 }
 
-// Rectangle aux coins legerement arrondis.
-void fillRound(float x, float y, float width, float height, u32 color) {
-    float r = 7.0f;
+// Rectangle aux coins arrondis.
+void fillRound(float x, float y, float width, float height, u32 color, float r = 7.0f) {
     if (r > width / 2.0f) r = width / 2.0f;
     if (r > height / 2.0f) r = height / 2.0f;
     drawRect(x + r, y, width - 2 * r, height, color);
@@ -699,35 +762,22 @@ void fillRound(float x, float y, float width, float height, u32 color) {
     C2D_DrawCircleSolid(x + width - r, y + height - r, z, r, color);
 }
 
-// Les surfaces recoivent automatiquement ombre et lisere.
-void drawCard(float x, float y, float width, float height, u32 color) {
-    if (color != kSurface) {
-        fillRound(x, y, width, height, color);
-        return;
-    }
-    fillRound(x, y, width, height, kBorder);
-    fillRound(x + 1, y + 1, width - 2, height - 2, color);
-}
-
-void drawCardOutlined(float x, float y, float width, float height, u32 fill, u32 border) {
-    fillRound(x, y + 3, width, height, kShadow);
-    fillRound(x, y, width, height, border);
-    fillRound(x + 1, y + 1, width - 2, height - 2, fill);
-}
-
 void drawPill(float x, float y, float width, float height, u32 color) {
-    const float radius = height / 2.0f;
-    drawRect(x + radius, y, width - height, height, color);
-    C2D_DrawCircleSolid(x + radius, y + radius, kDepth + gDepthOffset, radius, color);
-    C2D_DrawCircleSolid(x + width - radius, y + radius, kDepth + gDepthOffset, radius, color);
+    const float radius = std::min(height, width) / 2.0f;
+    fillRound(x, y, width, height, color, radius);
 }
 
-// Applique un facteur d'opacité (0..1) à une couleur C2D_Color32.
-u32 withAlpha(u32 color, float factor) {
-    if (factor < 0.0f) factor = 0.0f;
-    if (factor > 1.0f) factor = 1.0f;
-    const u32 alpha = static_cast<u32>(static_cast<float>(color >> 24) * factor);
-    return (color & 0x00FFFFFFu) | (alpha << 24);
+// Melange opaque de deux couleurs (t = part de la premiere).
+u32 mixColor(u32 front, u32 back, float t) {
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    u32 result = 0xFF000000u;
+    for (int shift = 0; shift < 24; shift += 8) {
+        const float a = static_cast<float>((front >> shift) & 0xFF);
+        const float b = static_cast<float>((back >> shift) & 0xFF);
+        result |= static_cast<u32>(b + (a - b) * t + 0.5f) << shift;
+    }
+    return result;
 }
 
 void copyBoundedText(char* output, std::size_t capacity, const char* input) {
@@ -1887,7 +1937,7 @@ void drawSearchKeyboard() {
         const bool pressed = k.value == gFlashKey && static_cast<unsigned>(gFrame) < gFlashUntil;
         const bool special = k.value == '\b' || k.value == '\f';
         const u32 fill = pressed || k.value == '\n' ? kAccent : special ? kAccentDim : kSurface2;
-        const u32 ink = pressed || k.value == '\n' ? kOnAccent : kText;
+        const u32 ink = kWhite;
         const float y = k.y + (pressed ? 2.0f : 0.0f);
         if (!pressed) fillRound(k.x, k.y + 3, k.w, k.h, kShadow);
         fillRound(k.x, y, k.w, k.h, fill);
@@ -2427,7 +2477,7 @@ void hubStatus(const char** text, u32* color) {
         *color = kText;
     } else if (hubUpdateAvailable()) {
         *text = L("Nouvelle version disponible");
-        *color = kAccent;
+        *color = kAccentText;
     } else {
         *text = L("Hub à jour");
         *color = kOk;
@@ -2574,68 +2624,205 @@ void refreshCatalog() {
 // Composants graphiques
 // ---------------------------------------------------------------------------
 
+// Texte centre verticalement sur la ligne `centerY`.
+void drawMiddle(const char* value, float x, float centerY, float scale, u32 color) {
+    drawText(value, x, centerY - lineHeight(scale) / 2.0f, scale, color);
+}
+
+// Texte coupe avec "..." pour ne jamais depasser `maxWidth`.
+void drawFitted(const char* value, float x, float y, float maxWidth, float scale, u32 color, bool bold = false) {
+    char fitted[160];
+    fitText(value, maxWidth, scale, fitted, sizeof(fitted));
+    if (bold) drawBold(fitted, x, y, scale, color);
+    else drawText(fitted, x, y, scale, color);
+}
+
+void drawTriangle(float x0, float y0, float x1, float y1, float x2, float y2, u32 color) {
+    C2D_DrawTriangle(x0, y0, color, x1, y1, color, x2, y2, color, kDepth);
+}
+
+void drawLine(float x0, float y0, float x1, float y1, float thickness, u32 color) {
+    C2D_DrawLine(x0, y0, color, x1, y1, color, thickness, kDepth);
+}
+
+void drawDot(float x, float y, float radius, u32 color) { C2D_DrawCircleSolid(x, y, kDepth, radius, color); }
+
+// --- Icones dessinees en formes simples (aucune image a charger) ------------
+
+void drawStar(float cx, float cy, float radius, u32 color) {
+    float px[10];
+    float py[10];
+    for (int i = 0; i < 10; ++i) {
+        const float angle = -1.5708f + static_cast<float>(i) * 0.62832f;
+        const float r = (i % 2 == 0) ? radius : radius * 0.48f;
+        px[i] = cx + std::cos(angle) * r;
+        py[i] = cy + std::sin(angle) * r;
+    }
+    for (int i = 0; i < 10; ++i) drawTriangle(cx, cy, px[i], py[i], px[(i + 1) % 10], py[(i + 1) % 10], color);
+}
+
+void drawFavoriteMarker(float x, float y, bool favorite, u32 rowColor) {
+    drawStar(x, y, 7.0f, favorite ? kGold : kBorder);
+    if (!favorite) drawStar(x, y + 0.3f, 4.2f, rowColor);
+}
+
+void drawSearchIcon(float cx, float cy, u32 color, u32 background) {
+    drawDot(cx - 1, cy - 1, 4.5f, color);
+    drawDot(cx - 1, cy - 1, 2.8f, background);
+    drawLine(cx + 1.5f, cy + 1.5f, cx + 5, cy + 5, 2.0f, color);
+}
+
+void drawDiceIcon(float cx, float cy, u32 color, u32 background) {
+    fillRound(cx - 7, cy - 7, 14, 14, color, 3.0f);
+    drawDot(cx - 3.2f, cy - 3.2f, 1.5f, background);
+    drawDot(cx, cy, 1.5f, background);
+    drawDot(cx + 3.2f, cy + 3.2f, 1.5f, background);
+}
+
+void drawChevron(float cx, float cy, int direction, u32 color) {  // -1 gauche, 1 droite
+    const float d = static_cast<float>(direction) * 2.5f;
+    drawLine(cx - d, cy - 4.5f, cx + d, cy, 2.0f, color);
+    drawLine(cx + d, cy, cx - d, cy + 4.5f, 2.0f, color);
+}
+
+void drawCheck(float cx, float cy, float size, u32 color) {
+    drawLine(cx - size, cy, cx - size * 0.3f, cy + size * 0.65f, 2.0f, color);
+    drawLine(cx - size * 0.3f, cy + size * 0.65f, cx + size, cy - size * 0.65f, 2.0f, color);
+}
+
+void drawTabIcon(int page, float cx, float cy, u32 color, u32 background) {
+    switch (page) {
+        case kPageStore:  // sac
+            drawDot(cx, cy - 2.5f, 4.5f, color);
+            drawDot(cx, cy - 2.5f, 2.8f, background);
+            fillRound(cx - 7, cy - 2, 14, 9, color, 2.0f);
+            break;
+        case kPageLibrary:  // manette
+            fillRound(cx - 9, cy - 5, 18, 11, color, 5.0f);
+            drawRect(cx - 6.5f, cy - 0.5f, 5, 2, background);
+            drawRect(cx - 5, cy - 2, 2, 5, background);
+            drawDot(cx + 3.5f, cy + 1.5f, 1.4f, background);
+            drawDot(cx + 6.0f, cy - 1.0f, 1.4f, background);
+            break;
+        case kPageUpdates:  // telechargement
+            drawRect(cx - 2, cy - 7, 4, 6, color);
+            drawTriangle(cx - 6, cy - 1.5f, cx + 6, cy - 1.5f, cx, cy + 4, color);
+            drawRect(cx - 7, cy + 5, 14, 2, color);
+            break;
+        case kPageStorage:  // carte SD
+            drawRect(cx - 6, cy - 7, 8, 14, color);
+            drawRect(cx + 2, cy - 3, 4, 10, color);
+            drawTriangle(cx + 2, cy - 7, cx + 6, cy - 3, cx + 2, cy - 3, color);
+            for (int i = 0; i < 3; ++i) drawRect(cx - 4 + i * 3.0f, cy - 5, 1.5f, 4, background);
+            break;
+        default:  // curseurs de reglage
+            for (int i = 0; i < 3; ++i) {
+                const float y = cy - 5 + i * 5.0f;
+                drawRect(cx - 7, y - 0.5f, 14, 1.5f, color);
+                drawDot(cx + (i == 1 ? 3.0f : -3.0f), y, 2.4f, color);
+            }
+            break;
+    }
+}
+
+void drawLogo(float x, float y, float size) {
+    fillRound(x, y, size, size, kAccent, size * 0.3f);
+    drawTriangle(x + size * 0.36f, y + size * 0.27f, x + size * 0.36f, y + size * 0.73f,
+                 x + size * 0.76f, y + size * 0.50f, kWhite);
+}
+
 void drawSpinner(float x, float y) {
     const float phase = static_cast<float>(gFrame) * 0.22f;
     for (unsigned i = 0; i < 3; ++i) {
         const float wave = std::sin(phase - static_cast<float>(i) * 0.9f);
-        const float offsetY = -wave * 2.2f;
-        const u32 color = wave > 0.35f ? kAccent : (wave > -0.25f ? kText : kFaint);
-        C2D_DrawCircleSolid(x + static_cast<float>(i) * 9.0f, y + offsetY, kDepth, 2.6f, color);
+        const u32 color = wave > 0.35f ? kAccentText : (wave > -0.25f ? kText : kFaint);
+        drawDot(x + static_cast<float>(i) * 9.0f, y - wave * 2.2f, 2.6f, color);
     }
 }
 
-void drawDotLabel(float x, float y, u32 dot, const char* label, float scale, u32 color) {
-    C2D_DrawCircleSolid(x + 3.5f, y + lineHeight(scale) / 2.0f, kDepth, 3.2f, dot);
-    drawText(label, x + 12.0f, y, scale, color);
+// --- Elements d'interface ----------------------------------------------------
+
+// Pastille teintee : la couleur porte le statut, le texte le dit en toutes lettres.
+void drawBadge(float x, float y, float width, const char* label, u32 color) {
+    drawPill(x, y, width, 20, mixColor(color, kBgTop, 0.22f));
+    char fitted[96];
+    fitText(label, width - 24.0f, kSmall, fitted, sizeof(fitted));
+    const float start = x + (width - (11.0f + textWidth(fitted, kSmall))) / 2.0f;
+    drawDot(start + 3.0f, y + 10.0f, 3.0f, color);
+    drawMiddle(fitted, start + 11.0f, y + 10.0f, kSmall, kText);
 }
 
-void drawStatusPill(float x, float y, float width, const char* label, u32 dot) {
-    drawPill(x, y, width, 20, kSurface2);
-    const float textScale = 0.33f;
-    const float contentWidth = 12.0f + textWidth(label, textScale);
-    const float start = x + (width - contentWidth) / 2.0f;
-    C2D_DrawCircleSolid(start + 3.5f, y + 10.0f, kDepth, 3.2f, dot);
-    drawText(label, start + 12.0f, y + (20.0f - lineHeight(textScale)) / 2.0f, textScale, kText);
+void drawLabelCentered(const char* label, float x, float y, float width, float height, float scale, u32 color) {
+    char fitted[96];
+    fitText(label, width - 8.0f, scale, fitted, sizeof(fitted));
+    drawCentered(fitted, x + width / 2.0f, y + (height - lineHeight(scale)) / 2.0f, scale, color);
 }
 
-void drawButton(float x, float y, float width, float height, const char* label, bool enabled) {
-    fillRound(x, y + 3, width, height, kShadow);
-    fillRound(x, y, width, height, enabled ? kAccent : kSurface2);
-    const float scale = 0.42f;
-    drawCentered(label, x + width / 2.0f, y + (height - lineHeight(scale)) / 2.0f, scale,
-                 enabled ? kOnAccent : kFaint);
+// Bouton principal (plein).
+void drawButton(float x, float y, float width, float height, const char* label, bool enabled,
+                u32 fill = kAccent) {
+    fillRound(x, y + 2, width, height, kShadow);
+    fillRound(x, y, width, height, enabled ? fill : kSurface2);
+    drawLabelCentered(label, x, y, width, height, kSmall, enabled ? kWhite : kFaint);
 }
 
-void drawChip(float x, float y, float width, const char* label, bool active, bool strong) {
-    const u32 fill = strong ? kAccent : (active ? kAccentDim : kSurface2);
-    const u32 color = strong ? kOnAccent : (active ? kAccent : kMuted);
-    drawPill(x, y + 2, width, kChipHeight, kShadow);
-    drawPill(x, y, width, kChipHeight, active || strong ? kAccent : kBorder);
-    drawPill(x + 1, y + 1, width - 2, kChipHeight - 2, fill);
-    char fitted[64];
-    fitText(label, width - 16.0f, 0.34f, fitted, sizeof(fitted));
-    drawCentered(fitted, x + width / 2.0f, y + (kChipHeight - lineHeight(0.34f)) / 2.0f, 0.34f, color);
+// Bouton secondaire (contour).
+void drawGhostButton(float x, float y, float width, float height, const char* label, u32 color = kText) {
+    fillRound(x, y + 2, width, height, kShadow);
+    fillRound(x, y, width, height, kBorder);
+    fillRound(x + 1, y + 1, width - 2, height - 2, kSurface2, 6.0f);
+    drawLabelCentered(label, x, y, width, height, kSmall, color);
+}
+
+// Puce de filtre : fond plein quand le filtre est actif.
+void drawChip(float x, float width, bool active) {
+    drawPill(x, kChipY, width, kChipHeight, active ? kAccent : kBorder);
+    drawPill(x + 1, kChipY + 1, width - 2, kChipHeight - 2, active ? kAccentDim : kSurface);
 }
 
 struct Hint {
-    const char* key;
+    const char* key;  // "A", "L R", "+" (croix directionnelle)...
     const char* label;
 };
 
-float drawHint(float x, float y, const Hint& hint) {
-    const float keyWidth = textWidth(hint.key, 0.30f) + 10.0f;
-    const char* label = L(hint.label);
-    drawCard(x, y, keyWidth, 14, kSurface2);
-    drawText(hint.key, x + 5.0f, y + 2.0f, 0.30f, kText);
-    drawText(label, x + keyWidth + 5.0f, y + 1.5f, 0.32f, kMuted);
-    return x + keyWidth + 5.0f + textWidth(label, 0.32f) + 14.0f;
+float hintKeyWidth(const Hint& hint) {
+    if (std::strlen(hint.key) == 1) return 15.0f;
+    return textWidth(hint.key, kSmall) + 9.0f;
+}
+
+// Legende des boutons de la console, repartie sur la largeur de l'ecran du haut.
+void drawHintBar(const Hint* hints, int count) {
+    float total = 0.0f;
+    for (int i = 0; i < count; ++i) total += hintKeyWidth(hints[i]) + 4.0f + textWidth(L(hints[i].label), kSmall);
+    float gap = count > 1 ? (384.0f - total) / static_cast<float>(count - 1) : 0.0f;
+    gap = gap > 16.0f ? 16.0f : (gap < 4.0f ? 4.0f : gap);
+    float x = 8.0f;
+    constexpr float cy = 227.0f;
+    for (int i = 0; i < count; ++i) {
+        const Hint& hint = hints[i];
+        const float keyWidth = hintKeyWidth(hint);
+        const char* label = L(hint.label);
+        const float labelWidth = textWidth(label, kSmall);
+        if (x + keyWidth + 4.0f + labelWidth > 398.0f) break;
+        if (std::strcmp(hint.key, "+") == 0) {
+            drawRect(x + 5, cy - 7, 5, 15, kText);
+            drawRect(x, cy - 2, 15, 5, kText);
+        } else {
+            if (std::strlen(hint.key) == 1) drawDot(x + 7.5f, cy, 7.5f, kText);
+            else drawPill(x, cy - 7.5f, keyWidth, 15, kText);
+            drawCentered(hint.key, x + keyWidth / 2.0f, cy - lineHeight(kSmall) / 2.0f, kSmall, kBar);
+        }
+        drawMiddle(label, x + keyWidth + 4.0f, cy, kSmall, kMuted);
+        x += keyWidth + 4.0f + labelWidth + gap;
+    }
 }
 
 void drawTile(float x, float y, float size, const char* id, const char* name) {
-    drawCard(x, y, size, size, tileColor(id));
+    fillRound(x, y, size, size, tileColor(id), size > 80.0f ? 10.0f : 6.0f);
+    if (size > 80.0f) drawDot(x + size / 2.0f, y + size / 2.0f, size * 0.22f, mixColor(kWhite, tileColor(id), 0.18f));
     char letter[8];
     tileInitial(name, letter);
-    const float scale = size > 80.0f ? 1.5f : 0.9f;
+    const float scale = size > 80.0f ? kTitle : kBody;
     drawCentered(letter, x + size / 2.0f, y + (size - lineHeight(scale)) / 2.0f, scale, kWhite);
 }
 
@@ -2715,21 +2902,17 @@ void freeTileIconCache() {
     gNextTileIconCacheEntry = 0;
 }
 
+
 // ---------------------------------------------------------------------------
 // Ecran du haut
 // ---------------------------------------------------------------------------
 
 void drawTopHeader() {
-    C2D_DrawRectangle(0, 0, kDepth, kTopWidth, 34, kSurface2, kSurface2, kSurface, kSurface);
-    drawRect(0, 34, kTopWidth, 1, kBorder);
-    C2D_DrawRectangle(0, 35, kDepth, kTopWidth, 2, kAccent, kAccentDim, kAccent, kAccentDim);
-    drawCard(16, 8, 18, 18, kAccent);
-    drawCentered("F", 25, 9.5f, 0.5f, kOnAccent);
-    drawBold("Flash Games Hub", 44, 9, 0.55f, kText);
+    drawRect(0, 0, kTopWidth, 31, kBar);
+    drawRect(0, 31, kTopWidth, 1, kBorder);
+    drawLogo(9, 6, 19);
+    drawBold("Flash Games Hub", 35, 15.5f - lineHeight(kBody) / 2.0f, kBody, kText);
 
-    const char* label = "";
-    u32 color = kFaint;
-    connectionStatus(&label, &color);
     // Batterie (0 a 5), relue toutes les 2 s environ.
     static u8 battery = 5;
     static u8 charging = 0;
@@ -2742,39 +2925,40 @@ void drawTopHeader() {
         }
         nextRead = gFrame + 120;
     }
-    drawRect(362, 11, 20, 11, kFaint);
-    drawRect(382, 14, 2, 5, kFaint);
-    drawRect(363, 12, 18, 9, kSurface);
-    drawRect(364, 13, 16.0f * (battery > 5 ? 5 : battery) / 5.0f, 7,
+    drawRect(369, 10, 20, 11, kMuted);
+    drawRect(389, 13, 2, 5, kMuted);
+    drawRect(370, 11, 18, 9, kBar);
+    drawRect(371, 12, 16.0f * (battery > 5 ? 5 : battery) / 5.0f, 7,
              charging ? kInfo : (battery <= 1 ? kBad : kOk));
     // Signal Wi-Fi (0 a 3).
     const u8 wifi = osGetWifiStrength();
     for (int i = 0; i < 3; ++i)
-        drawRect(345.0f + i * 4.0f, 19.0f - i * 3.0f, 3, 3.0f + i * 3.0f, i < wifi ? kText : kBorder);
+        drawRect(352.0f + i * 4.0f, 18.0f - i * 3.0f, 3, 3.0f + i * 3.0f, i < wifi ? kText : kBorder);
     char clock[8] = "";
     const std::time_t now = std::time(nullptr);
     if (const std::tm* t = std::localtime(&now))
         std::snprintf(clock, sizeof(clock), "%02d:%02d", t->tm_hour, t->tm_min);
-    drawRight(clock, 339, 11, 0.36f, kText);
+    drawRight(clock, 345, 15.5f - lineHeight(kSmall) / 2.0f, kSmall, kText);
 
-    const float scale = 0.30f;
-    const float right = 331.0f - textWidth(clock, 0.36f);
+    const char* label = "";
+    u32 color = kFaint;
+    connectionStatus(&label, &color);
+    const float right = 336.0f - textWidth(clock, kSmall);
     char fitted[64];
-    fitText(label, right - 200.0f, scale, fitted, sizeof(fitted));
-    const float width = textWidth(fitted, scale);
-    drawText(fitted, right - width, 12.0f, scale, kMuted);
-    C2D_DrawCircleSolid(right - width - 8.0f, 17.0f, kDepth, 3.4f, color);
+    fitText(label, right - 190.0f, kSmall, fitted, sizeof(fitted));
+    const float width = textWidth(fitted, kSmall);
+    drawMiddle(fitted, right - width, 15.5f, kSmall, kMuted);
+    drawDot(right - width - 7.0f, 16.0f, 3.2f, color);
 }
 
 void drawTopFooter(const Hint* hints, int count) {
-    drawRect(20, 216, 360, 1, kBorder);
+    drawRect(0, 214, kTopWidth, 26, kBar);
+    drawRect(0, 214, kTopWidth, 1, kBorder);
     const GamePackageState packageState = getGamePackageState();
     if (packageState == GamePackageState::Downloading) {
-        // Barre de progression sur l'ecran du haut (comme sur l'ecran du bas).
-        float fill = 360.0f * gProgressAnim;
-        if (fill > 360.0f) fill = 360.0f;
-        drawRect(20, 215, 360, 3, kSurface2);
-        if (fill > 0.5f) drawRect(20, 215, fill, 3, kAccent);
+        const float fill = 400.0f * (gProgressAnim > 1.0f ? 1.0f : gProgressAnim);
+        drawRect(0, 213, kTopWidth, 3, kSurface2);
+        if (fill > 0.5f) drawRect(0, 213, fill, 3, kAccentText);
     }
     if (packageState == GamePackageState::Downloading ||
         packageState == GamePackageState::Verifying ||
@@ -2792,51 +2976,63 @@ void drawTopFooter(const Hint* hints, int count) {
             getGamePackageProgress(&downloaded, &total);
             formatSize(gDownloadBytesPerSecond, speed, sizeof(speed));
             formatDuration(gEstimatedSecondsRemaining, remaining, sizeof(remaining));
-            std::snprintf(status, sizeof(status), L("Téléchargement %u %% · %s/s · reste %s"),
-                          total ? static_cast<unsigned>(downloaded * 100 / total) : 0u,
-                          speed, remaining);
+            const unsigned percent = total ? static_cast<unsigned>(downloaded * 100 / total) : 0u;
+            if (gDownloadBytesPerSecond > 0) {
+                std::snprintf(status, sizeof(status), L("Téléchargement %u %% · %s/s · reste %s"),
+                              percent, speed, remaining);
+            } else {
+                std::snprintf(status, sizeof(status), "%u %% · %s", percent, L("Calcul du débit..."));
+            }
         }
-        char fitted[160];
-        fitText(status, 350, 0.32f, fitted, sizeof(fitted));
-        drawText(fitted, 24, 222, 0.32f, kMuted);
+        drawSpinner(12, 227);
+        drawFitted(status, 40, 227 - lineHeight(kSmall) / 2.0f, 352, kSmall, kText);
         return;
     }
-    float x = 20.0f;
-    for (int i = 0; i < count; ++i) x = drawHint(x, 222, hints[i]);
+    drawHintBar(hints, count);
 }
 
 void drawTopMessage(const char* title, const char* message) {
-    // Pastille d'état au-dessus du message (état vide / erreur).
-    C2D_DrawCircleSolid(kTopWidth / 2.0f, 64, kDepth, 20, kSurface2);
-    C2D_DrawCircleSolid(kTopWidth / 2.0f, 64, kDepth, 17, kSurface);
-    C2D_DrawCircleSolid(kTopWidth / 2.0f - 9.0f, 64, kDepth, 2.6f, kFaint);
-    C2D_DrawCircleSolid(kTopWidth / 2.0f, 64, kDepth, 2.6f, kAccent);
-    C2D_DrawCircleSolid(kTopWidth / 2.0f + 9.0f, 64, kDepth, 2.6f, kFaint);
-    drawCentered(title, kTopWidth / 2.0f, 98, 0.6f, kText);
-    drawCentered(message, kTopWidth / 2.0f, 128, 0.38f, kMuted);
+    drawLogo(kTopWidth / 2.0f - 20, 52, 40);
+    drawCentered(title, kTopWidth / 2.0f, 106, kTitle, kText);
+    WrappedText wrapped{};
+    wrapText(message, 330.0f, kSmall, 2, &wrapped);
+    for (int i = 0; i < wrapped.count; ++i)
+        drawCentered(wrapped.lines[i], kTopWidth / 2.0f, 136.0f + i * 17.0f, kSmall, kMuted);
+}
+
+void formatGameDetails(const CatalogGame& game, const char* format, float x, float y) {
+    char values[3][32] = {"", "", ""};
+    if (game.version[0]) std::snprintf(values[0], sizeof(values[0]), "v%s", game.version);
+    std::snprintf(values[1], sizeof(values[1]), ".%s", format);
+    const u32 bytes = std::strcmp(format, "cia") == 0 ? game.ciaSizeBytes : game.sizeBytes;
+    if (bytes > 0) formatSize(bytes, values[2], sizeof(values[2]));
+    for (const auto& value : values) {
+        if (!value[0]) continue;
+        const float width = textWidth(value, kSmall) + 16.0f;
+        if (x + width > 392.0f) break;
+        drawPill(x, y, width, 19, kSurface2);
+        drawMiddle(value, x + 8, y + 9.5f, kSmall, kText);
+        x += width + 6.0f;
+    }
 }
 
 void drawGameDetail(const CatalogGame& game) {
-    constexpr float tile = 104.0f;
+    constexpr float tile = 112.0f;
     const float enterOffset = (1.0f - gPreviewAnim) * 14.0f;
-    const float tileX = 20.0f + enterOffset;
-    drawTile(tileX, 50, tile, game.id, game.name);
-    if (gStoreScreenshotSheet) {
-        const C2D_Image image = C2D_SpriteSheetGetImage(gStoreScreenshotSheet, 0);
-        if (image.subtex && image.subtex->width && image.subtex->height) {
-            const float scale = std::min(tile / image.subtex->width, tile / image.subtex->height);
-            C2D_DrawImageAt(image, tileX + (tile - image.subtex->width * scale) * 0.5f,
-                            50.0f + (tile - image.subtex->height * scale) * 0.5f,
-                            kDepth - gDepthOffset, nullptr, scale, scale);
-        }
+    const float tileX = 14.0f + enterOffset;
+    drawTile(tileX, 42, tile, game.id, game.name);
+    drawTileIcon(&game, tileX, 42, tile);
+    drawBadge(tileX, 162, tile, statusText(game.status), statusColor(game.status));
+    if (isFavorite(game.id)) {
+        const float width = textWidth(L("Favori"), kSmall) + 16.0f;
+        const float x = tileX + (tile - width) / 2.0f;
+        drawStar(x + 5, 196, 6.0f, kGold);
+        drawMiddle(L("Favori"), x + 16, 196, kSmall, kGold);
     }
-    drawStatusPill(tileX, 162, tile, statusText(game.status), statusColor(game.status));
 
     const float columnX = 138.0f + enterOffset;
-    constexpr float columnWidth = 242.0f;
-    char fitted[128];
-    fitText(game.name[0] ? game.name : game.id, columnWidth, 0.62f, fitted, sizeof(fitted));
-    drawBold(fitted, columnX, 47, 0.62f, kText);
+    constexpr float columnWidth = 248.0f;
+    drawFitted(game.name[0] ? game.name : game.id, columnX, 40, columnWidth, kTitle, kText, true);
 
     char meta[160];
     if (game.developer[0] && game.genre[0]) {
@@ -2844,36 +3040,30 @@ void drawGameDetail(const CatalogGame& game) {
     } else if (game.developer[0]) std::snprintf(meta, sizeof(meta), "%s", game.developer);
     else if (game.genre[0]) std::snprintf(meta, sizeof(meta), "%s", localizedGenre(game.genre));
     else std::snprintf(meta, sizeof(meta), "%s", L("Aucune information"));
-    fitText(meta, columnWidth, 0.36f, fitted, sizeof(fitted));
-    drawText(fitted, columnX, 75, 0.36f, kAccent);
+    drawFitted(meta, columnX, 64, columnWidth, kSmall, kAccentText);
 
-    const char* localizedDescription = gLang == 1 && game.descriptionEn[0] ? game.descriptionEn : game.description;
-    if (localizedDescription[0]) {
-        drawWrapped(cachedWrap(gTopDescriptionWrap, localizedDescription, columnWidth, 0.37f, 4), columnX, 97, 15.0f, 0.37f, kMuted);
+    const char* description = gLang == 1 && game.descriptionEn[0] ? game.descriptionEn : game.description;
+    if (description[0]) {
+        const int lines = gLargeText ? 3 : 4;
+        const float step = lineHeight(kSmall) + 2.0f;
+        drawWrapped(cachedWrap(gTopDescriptionWrap, description, columnWidth, kSmall, lines),
+                    columnX, 84, step, kSmall, kMuted);
     } else {
-        drawText(L("Aucune description."), columnX, 97, 0.37f, kFaint);
+        drawText(L("Aucune description."), columnX, 84, kSmall, kFaint);
     }
 
-    drawDotLabel(columnX, 160, compatibilityColor(game.compatibility3ds), "3DS", 0.33f, kMuted);
-    drawText(compatibilityText(game.compatibility3ds), columnX + 40, 160, 0.33f, kText);
-    drawDotLabel(columnX, 176, compatibilityColor(game.compatibilityNew3ds), "New 3DS", 0.33f, kMuted);
-    drawText(compatibilityText(game.compatibilityNew3ds), columnX + 66, 176, 0.33f, kText);
-
-    char details[128];
-    char size[24];
-    const char* selectedFormat = selectedStoreFormat(&game);
-    const u32 selectedBytes = std::strcmp(selectedFormat, "cia") == 0 ? game.ciaSizeBytes : game.sizeBytes;
-    std::snprintf(details, sizeof(details), "%s  ·  .%s", game.version[0] ? game.version : "", selectedFormat);
-    if (selectedBytes > 0) {
-        formatSize(selectedBytes, size, sizeof(size));
-        const std::size_t used = std::strlen(details);
-        std::snprintf(details + used, sizeof(details) - used, "  ·  %s", size);
+    // Compatibilite : la console utilisee est mise en avant.
+    const char* models[2] = {"3DS", "New 3DS"};
+    const char* values[2] = {game.compatibility3ds, game.compatibilityNew3ds};
+    for (int i = 0; i < 2; ++i) {
+        const float y = 150.0f + i * 16.0f;
+        const bool current = gConsoleModelKnown && gIsNew3DS == (i == 1);
+        char line[64];
+        std::snprintf(line, sizeof(line), "%s : %s", models[i], compatibilityText(values[i]));
+        drawDot(columnX + 3.5f, y + lineHeight(kSmall) / 2.0f, 3.2f, compatibilityColor(values[i]));
+        drawText(line, columnX + 12, y, kSmall, current ? kText : kFaint);
     }
-    drawText(details, columnX, 194, 0.33f, kMuted);
-    if (isFavorite(game.id)) {
-        C2D_DrawCircleSolid(380.0f - textWidth(L("Favori"), 0.33f) - 8.0f, 199.0f, kDepth, 3.4f, kAccent);
-        drawRight(L("Favori"), 380, 194, 0.33f, kAccent);
-    }
+    formatGameDetails(game, selectedStoreFormat(&game), columnX, 188);
 }
 
 void drawGroupDetail(std::size_t position) {
@@ -2886,30 +3076,61 @@ void drawGroupDetail(std::size_t position) {
     seriesKey(first, title, sizeof(title));
 
     const float enterOffset = (1.0f - gPreviewAnim) * 14.0f;
-    const float tileX = 20.0f + enterOffset;
-    drawTile(tileX, 50, 104.0f, first.id, title);
-    drawTileIcon(&first, tileX, 50, 104.0f);
-    drawStatusPill(tileX, 162, 104.0f, mixed ? L("Divers") : statusText(first.status),
-                   mixed ? kInfo : statusColor(first.status));
+    const float tileX = 14.0f + enterOffset;
+    drawTile(tileX, 42, 112.0f, first.id, title);
+    drawTileIcon(&first, tileX, 42, 112.0f);
+    drawBadge(tileX, 162, 112.0f, mixed ? L("Divers") : statusText(first.status),
+              mixed ? kInfo : statusColor(first.status));
 
     const float columnX = 138.0f + enterOffset;
-    char fitted[128];
-    fitText(title, 242, 0.62f, fitted, sizeof(fitted));
-    drawBold(fitted, columnX, 47, 0.62f, kText);
-
+    drawFitted(title, columnX, 40, 248, kTitle, kText, true);
     char meta[160];
-    std::snprintf(meta, sizeof(meta), "%s (%u)%s%s", L("Tous"), static_cast<unsigned>(gGroupCount[position]),
+    std::snprintf(meta, sizeof(meta), "%s (%u)%s%s", L("Épisodes"), static_cast<unsigned>(gGroupCount[position]),
                   first.genre[0] ? "  ·  " : "", localizedGenre(first.genre));
-    fitText(meta, 242, 0.36f, fitted, sizeof(fitted));
-    drawText(fitted, columnX, 75, 0.36f, kAccent);
+    drawFitted(meta, columnX, 64, 248, kSmall, kAccentText);
 
     for (std::size_t i = 0; i < count; ++i) {
         const CatalogGame& game = gCatalog.games[members[i]];
-        const float y = 100.0f + static_cast<float>(i) * 18.0f;
-        C2D_DrawCircleSolid(columnX + 3.5f, y + 7.0f, kDepth, 3.2f, statusColor(game.status));
-        fitText(game.name[0] ? game.name : game.id, 150, 0.37f, fitted, sizeof(fitted));
-        drawText(fitted, columnX + 12.0f, y, 0.37f, kText);
-        drawRight(statusText(game.status), 380, y, 0.37f, kMuted);
+        const float y = 86.0f + static_cast<float>(i) * 21.0f;
+        fillRound(columnX, y, 248, 19, kSurface, 5.0f);
+        drawDot(columnX + 9, y + 9.5f, 3.2f, statusColor(game.status));
+        const char* status = statusText(game.status);
+        char fitted[96];
+        fitText(game.name[0] ? game.name : game.id, 214.0f - textWidth(status, kSmall), kSmall, fitted, sizeof(fitted));
+        drawMiddle(fitted, columnX + 18, y + 9.5f, kSmall, kText);
+        drawRight(status, columnX + 241, y + 9.5f - lineHeight(kSmall) / 2.0f, kSmall, kMuted);
+    }
+}
+
+// Fiche ouverte : la capture d'ecran occupe tout le haut.
+void drawTopScreenshot(const CatalogGame& game) {
+    const bool several = game.screenshotCount > 1;
+    drawFitted(game.name, 14, 38, several ? 290.0f : 372.0f, kTitle, kText, true);
+    if (several) {
+        char countLabel[16];
+        std::snprintf(countLabel, sizeof(countLabel), "%u / %u", static_cast<unsigned>(gStoreScreenshotIndex + 1),
+                      static_cast<unsigned>(game.screenshotCount));
+        drawPill(314, 40, 72, 19, kSurface2);
+        drawChevron(323, 49.5f, -1, kText);
+        drawChevron(377, 49.5f, 1, kText);
+        drawCentered(countLabel, 350, 49.5f - lineHeight(kSmall) / 2.0f, kSmall, kText);
+    }
+    fillRound(14, 63, 372, 146, kSurface, 10.0f);
+    if (gStoreScreenshotSheet) {
+        const C2D_Image image = C2D_SpriteSheetGetImage(gStoreScreenshotSheet, 0);
+        if (image.subtex && image.subtex->width && image.subtex->height) {
+            const float scale = std::min(364.0f / image.subtex->width, 138.0f / image.subtex->height);
+            C2D_DrawImageAt(image, std::floor(200.0f - image.subtex->width * scale * 0.5f + 0.5f),
+                            std::floor(67.0f + (138.0f - image.subtex->height * scale) * 0.5f + 0.5f),
+                            kDepth, nullptr, scale, scale);
+        }
+    } else if (game.screenshotCount == 0 && !game.cover[0]) {
+        drawCentered(L("Aucune capture publiée"), 200, 128, kBody, kMuted);
+    } else if (gScreenshotLoading) {
+        drawSpinner(191, 122);
+        drawCentered(L("Chargement de la capture..."), 200, 140, kSmall, kMuted);
+    } else {
+        drawCentered(L("Capture indisponible"), 200, 128, kBody, kMuted);
     }
 }
 
@@ -2917,7 +3138,7 @@ void drawTopStore() {
     if (!gCatalogLoaded || gCatalog.count == 0) {
         if (gDownloading) {
             drawTopMessage(L("Chargement du catalogue"), L("Connexion en cours..."));
-            drawSpinner(191, 152);
+            drawSpinner(191, 180);
         }
         else if (getCatalogUpdateState() == CatalogUpdateState::CatalogTooLarge)
             drawTopMessage(L("Catalogue indisponible"), L("Le catalogue dépasse la limite de taille."));
@@ -2929,7 +3150,7 @@ void drawTopStore() {
             drawTopMessage(L("Catalogue indisponible"), L("Le catalogue distant est plus ancien; cache conservé."));
         else drawTopMessage(L("Catalogue indisponible"), L("Vérifiez la connexion Wi-Fi, puis actualisez."));
         if (!gDownloading && gCatalogDiagnostic[0])
-            drawCentered(gCatalogDiagnostic, kTopWidth / 2.0f, 150, 0.34f, kWarn);
+            drawCentered(gCatalogDiagnostic, kTopWidth / 2.0f, 180, kSmall, kWarn);
         return;
     }
     const CatalogGame* game = activeStoreGame();
@@ -2937,44 +3158,15 @@ void drawTopStore() {
         drawTopMessage(L("Aucun résultat"), L("Aucun jeu ne correspond à la recherche ou aux filtres."));
         return;
     }
-    if (gStoreDetailOpen) {
-        drawCardOutlined(20, 48, 360, 162, kSurface, kBorder);
-        char fitted[128];
-        fitText(game->name, 330, 0.56f, fitted, sizeof(fitted));
-        drawText(fitted, 34, 58, 0.56f, kText);
-        drawCard(34, 82, 332, 112, kSurface2);
-        if (gStoreScreenshotSheet) {
-            const C2D_Image image = C2D_SpriteSheetGetImage(gStoreScreenshotSheet, 0);
-            if (image.subtex && image.subtex->width && image.subtex->height) {
-                const float scale = std::min(324.0f / image.subtex->width, 104.0f / image.subtex->height);
-                C2D_DrawImageAt(image, std::floor(200.0f - image.subtex->width * scale * 0.5f + 0.5f),
-                                std::floor(86.0f + (104.0f - image.subtex->height * scale) * 0.5f + 0.5f),
-                                kDepth, nullptr, scale, scale);
-            }
-            if (game->screenshotCount > 1) {
-                char countLabel[16];
-                std::snprintf(countLabel, sizeof(countLabel), "< %u/%u >", static_cast<unsigned>(gStoreScreenshotIndex + 1),
-                              static_cast<unsigned>(game->screenshotCount));
-                drawPill(308, 174, 52, 14, kSurface);
-                drawCentered(countLabel, 334, 175.5f, 0.27f, kText);
-            }
-        } else if (game->screenshotCount == 0 && !game->cover[0]) {
-            drawCentered(L("Aucune capture publiée"), 200, 128, 0.38f, kMuted);
-        } else if (gScreenshotLoading) {
-            drawSpinner(191, 122);
-            drawCentered(L("Chargement de la capture..."), 200, 136, 0.36f, kMuted);
-        } else {
-            drawCentered(L("Capture indisponible"), 200, 128, 0.38f, kMuted);
-        }
-        return;
-    }
-    if (!gStoreDetailOpen && gGroupCount[gStoreSel] > 1) drawGroupDetail(gStoreSel);
+    if (gStoreDetailOpen) drawTopScreenshot(*game);
+    else if (gGroupCount[gStoreSel] > 1) drawGroupDetail(gStoreSel);
     else drawGameDetail(*game);
 }
 
-void drawKeyValue(float x, float y, const char* key, const char* value) {
-    drawText(key, x, y, 0.30f, kFaint);
-    drawText(value, x, y + 12, 0.42f, kText);
+void drawStatTile(float x, float y, float width, const char* key, const char* value, u32 valueColor = kText) {
+    fillRound(x, y, width, 44, kSurface);
+    drawFitted(key, x + 9, y + 4, width - 14, kSmall, kFaint);
+    drawFitted(value, x + 9, y + 22, width - 14, kBody, valueColor);
 }
 
 void drawTopLibrary() {
@@ -2987,72 +3179,85 @@ void drawTopLibrary() {
     const bool update = findGameUpdate(gLibrarySel, &current);
     const char* displayName = current && current->name[0] ? current->name : installed.id;
 
-    drawTile(20, 50, 104, installed.id, displayName);
-    drawTileIcon(current, 20, 50, 104);
-    drawStatusPill(20, 162, 104, update ? L("Mise à jour") : L("À jour"), update ? kAccent : kOk);
+    drawTile(14, 42, 112, installed.id, displayName);
+    drawTileIcon(current, 14, 42, 112);
+    drawBadge(14, 162, 112, update ? L("Mise à jour") : L("À jour"), update ? kAccentText : kOk);
 
-    constexpr float columnX = 138.0f;
-    char fitted[128];
-    fitText(displayName, 242, 0.62f, fitted, sizeof(fitted));
-    drawBold(fitted, columnX, 47, 0.62f, kText);
+    drawFitted(displayName, 138, 40, 248, kTitle, kText, true);
+    if (current && current->genre[0]) drawFitted(localizedGenre(current->genre), 138, 64, 248, kSmall, kAccentText);
 
     char size[24];
-    drawKeyValue(columnX, 86, L("VERSION INSTALLÉE"), installed.version);
-    drawKeyValue(columnX, 118, L("VERSION DU CATALOGUE"), current && current->version[0] ? current->version : L("Inconnue"));
     if (installed.sizeBytes > 0) formatSize(installed.sizeBytes, size, sizeof(size));
     else std::snprintf(size, sizeof(size), "-");
-    drawKeyValue(columnX, 150, L("TAILLE SUR LA CARTE SD"), size);
+    char played[24];
+    std::snprintf(played, sizeof(played), "%s", L("Jamais"));
+    if (installed.lastPlayed) {
+        const std::time_t stamp = static_cast<std::time_t>(installed.lastPlayed);
+        if (const std::tm* date = std::localtime(&stamp))
+            std::snprintf(played, sizeof(played), "%02d/%02d/%04d", gLang == 0 ? date->tm_mday : date->tm_mon + 1,
+                          gLang == 0 ? date->tm_mon + 1 : date->tm_mday, date->tm_year + 1900);
+    }
+    drawStatTile(138, 86, 120, L("Installée"), installed.version);
+    drawStatTile(266, 86, 120, L("Catalogue"), current && current->version[0] ? current->version : L("Inconnue"),
+                 update ? kAccentText : kText);
+    drawStatTile(138, 138, 120, L("Taille"), size);
+    drawStatTile(266, 138, 120, L("Dernière partie"), played);
     if (isFavorite(installed.id)) {
-        C2D_DrawCircleSolid(376, 197, kDepth, 3.5f, kAccent);
-        drawRight(L("Favori"), 368, 191, 0.32f, kAccent);
+        drawStar(143, 197, 6.0f, kGold);
+        drawMiddle(L("Favori"), 154, 197, kSmall, kGold);
     }
 }
 
 void drawTopUpdates() {
-    drawCardOutlined(20, 48, 252, 162, kSurface, kBorder);
-    drawText("FLASH GAMES HUB", 34, 58, 0.30f, kFaint);
-    drawBold(kHubVersion, 34, 70, 0.8f, kText);
+    fillRound(14, 40, 264, 168, kSurface, 10.0f);
+    drawText("Flash Games Hub", 26, 46, kSmall, kFaint);
+    char version[32];
+    std::snprintf(version, sizeof(version), "v%s", kHubVersion);
+    drawBold(version, 26, 63, kTitle, kText);
 
     const char* status = "";
     u32 color = kMuted;
     hubStatus(&status, &color);
-    drawStatusPill(34, 104, 150, status, color);
+    drawPill(26, 89, 240, 20, mixColor(color, kSurface, 0.22f));
+    drawDot(37, 99, 3.2f, color);
+    drawFitted(status, 45, 99 - lineHeight(kSmall) / 2.0f, 214, kSmall, kText);
 
+    float y = 115.0f;
     if (gHubManifestLoaded && gHubManifest.published) {
         char line[96];
         std::snprintf(line, sizeof(line), L("Dernière version  %s"), gHubManifest.latestVersion);
-        drawText(line, 34, 130, 0.34f, kText);
+        drawFitted(line, 26, y, 244, kSmall, kText);
         std::snprintf(line, sizeof(line), L("Minimum requis  %s"), gHubManifest.minimumSupportedVersion);
-        drawText(line, 34, 144, 0.34f, kMuted);
+        drawFitted(line, 26, y + 16, 244, kSmall, kFaint);
+        y += 36.0f;
     }
     if (gHubManifestLoaded && gHubManifest.releaseNotes[0]) {
-        drawWrapped(cachedWrap(gNotesWrap, gHubManifest.releaseNotes, 224, 0.32f, 3), 34, 164, 13.0f, 0.32f, kMuted);
+        const float step = lineHeight(kSmall) + 1.0f;
+        drawWrapped(cachedWrap(gNotesWrap, gHubManifest.releaseNotes, 240, kSmall, gLargeText ? 2 : 3),
+                    26, y, step, kSmall, kMuted);
     } else if (!gHubManifestLoaded) {
-        drawText(L("Connectez-vous pour vérifier les versions."), 34, 130, 0.34f, kMuted);
+        drawWrapped(cachedWrap(gNotesWrap, L("Connectez-vous pour vérifier les versions."), 240, kSmall, 3),
+                    26, y, lineHeight(kSmall) + 1.0f, kSmall, kMuted);
     }
 
-    drawCardOutlined(284, 48, 96, 162, kSurface, kBorder);
-    drawCentered(L("JEUX"), 332, 58, 0.30f, kFaint);
-    if (gInstalledGamesLoaded) {
-        const std::size_t updates = countGameUpdates();
+    fillRound(286, 40, 100, 168, kSurface, 10.0f);
+    drawCentered(L("Jeux"), 336, 46, kSmall, kFaint);
+    if (!gInstalledGamesLoaded) {
+        drawCentered("-", 336, 98, kTitle, kFaint);
+        drawCentered(L("Aucune donnée"), 336, 140, kSmall, kMuted);
+        return;
+    }
+    const std::size_t updates = countGameUpdates();
+    drawDot(336, 104, 29, updates ? kAccent : mixColor(kOk, kSurface, 0.25f));
+    if (updates) {
         char number[16];
         std::snprintf(number, sizeof(number), "%u", static_cast<unsigned>(updates));
-        drawCentered(number, 332, 88, 1.3f, updates ? kAccent : kText);
-        drawCentered(updates > 1 ? L("mises à jour") : L("mise à jour"), 332, 138, 0.33f, kMuted);
-        drawCentered(L("disponible"), 332, 152, 0.33f, kMuted);
+        drawCentered(number, 336, 104 - lineHeight(kTitle) / 2.0f, kTitle, kWhite);
+        drawCentered(updates > 1 ? L("mises à jour") : L("mise à jour"), 336, 146, kSmall, kText);
+        drawCentered(updates > 1 ? L("disponibles") : L("disponible"), 336, 162, kSmall, kMuted);
     } else {
-        drawCentered("-", 332, 88, 1.3f, kFaint);
-        drawCentered(L("Aucune donnée"), 332, 138, 0.33f, kMuted);
-    }
-    std::size_t updateIndex = InstalledGameList::kMaxGames;
-    const CatalogGame* updateGame = nullptr;
-    if (firstGameUpdate(&updateIndex, &updateGame) && updateGame) {
-        char updateLine[96];
-        std::snprintf(updateLine, sizeof(updateLine), "%.56s  %.11s -> %.11s", updateGame->name,
-                      gInstalledGames.games[updateIndex].version, updateGame->version);
-        char fitted[96];
-        fitText(updateLine, 238, 0.30f, fitted, sizeof(fitted));
-        drawText(fitted, 34, 190, 0.30f, kAccent);
+        drawCheck(336, 104, 11, kOk);
+        drawCentered(L("À jour"), 336, 146, kSmall, kText);
     }
 }
 
@@ -3061,33 +3266,33 @@ void drawTopStorage() {
         drawTopMessage(L("Carte SD indisponible"), L("Insérez une carte SD pour voir l'espace disponible."));
         return;
     }
-    drawCardOutlined(20, 48, 360, 162, kSurface, kBorder);
-    drawText(L("CARTE SD"), 36, 58, 0.30f, kFaint);
+    fillRound(14, 40, 372, 168, kSurface, 10.0f);
+    drawText(L("CARTE SD"), 28, 46, kSmall, kFaint);
 
     char value[32];
     formatSize(gStorageFreeBytes, value, sizeof(value));
-    drawBold(value, 36, 72, 0.95f, kText);
-    drawText(L("libres"), 40 + textWidth(value, 0.95f), 90, 0.38f, kMuted);
+    drawBold(value, 28, 66, kTitle, kText);
+    drawText(L("libres"), 34 + textWidth(value, kTitle), 69, kBody, kMuted);
 
     const u64 used = gStorageTotalBytes > gStorageFreeBytes ? gStorageTotalBytes - gStorageFreeBytes : 0;
     const unsigned percent = gStorageTotalBytes ? static_cast<unsigned>(used * 100 / gStorageTotalBytes) : 0;
     const float ratio = gStorageTotalBytes ? static_cast<float>(used) / static_cast<float>(gStorageTotalBytes) : 0.0f;
-    drawCard(36, 124, 328, 12, kSurface2);
+    drawPill(28, 96, 344, 14, kSurface2);
     if (ratio > 0.0f) {
-        float fill = 328.0f * ratio;
-        if (fill < 6.0f) fill = 6.0f;
+        float fill = 344.0f * ratio;
+        if (fill < 14.0f) fill = 14.0f;
         // Barre segmentée : jeux (accent), cache (bleu), reste de la carte (gris).
-        drawCard(36, 124, fill, 12, kOther);
+        drawPill(28, 96, fill, 14, kOther);
         if (gStorageTotalBytes) {
             auto segment = [&](u64 bytes) {
-                float w = 328.0f * static_cast<float>(bytes) / static_cast<float>(gStorageTotalBytes);
-                if (bytes > 0 && w < 6.0f) w = 6.0f;
+                float w = 344.0f * static_cast<float>(bytes) / static_cast<float>(gStorageTotalBytes);
+                if (bytes > 0 && w < 14.0f) w = 14.0f;
                 return w > fill ? fill : w;
             };
             const float cacheEnd = segment(gCachedInstalledBytes + gCachedCatalogDataBytes);
             const float gamesEnd = segment(gCachedInstalledBytes);
-            if (cacheEnd > 0.0f) drawCard(36, 124, cacheEnd, 12, kInfo);
-            if (gamesEnd > 0.0f) drawCard(36, 124, gamesEnd, 12, kAccent);
+            if (cacheEnd > 0.0f) drawPill(28, 96, cacheEnd, 14, kInfo);
+            if (gamesEnd > 0.0f) drawPill(28, 96, gamesEnd, 14, kAccent);
         }
     }
 
@@ -3097,35 +3302,64 @@ void drawTopStorage() {
     formatSize(used, usedText, sizeof(usedText));
     formatSize(gStorageTotalBytes, totalText, sizeof(totalText));
     std::snprintf(line, sizeof(line), L("%s utilisés (%u %%)"), usedText, percent);
-    drawText(line, 36, 144, 0.34f, percent >= 90 ? kBad : (percent >= 75 ? kWarn : kMuted));
+    drawText(line, 28, 116, kSmall, percent >= 90 ? kBad : (percent >= 75 ? kWarn : kMuted));
     std::snprintf(line, sizeof(line), L("Total %s"), totalText);
-    drawRight(line, 364, 144, 0.34f, kMuted);
+    drawRight(line, 372, 116, kSmall, kMuted);
+    drawRect(28, 142, 344, 1, kBorder);
 
-    {
-        const u64 known = gCachedInstalledBytes + gCachedCatalogDataBytes;
-        const u64 otherBytes = used > known ? used - known : 0;
-        const char* names[3] = {L("Jeux"), L("Cache"), L("Autre")};
-        const u64 sizes[3] = {gCachedInstalledBytes, gCachedCatalogDataBytes, otherBytes};
-        const u32 colors[3] = {kAccent, kInfo, kOther};
-        for (int i = 0; i < 3; ++i) {
-            const float lx = 36.0f + static_cast<float>(i) * 112.0f;
-            char sizeText[24];
-            formatSize(sizes[i], sizeText, sizeof(sizeText));
-            C2D_DrawCircleSolid(lx + 3.5f, 177.0f, kDepth, 3.4f, colors[i]);
-            drawText(names[i], lx + 12.0f, 171.0f, 0.32f, kMuted);
-            drawText(sizeText, lx + 12.0f, 186.0f, 0.38f, kText);
-        }
+    const u64 known = gCachedInstalledBytes + gCachedCatalogDataBytes;
+    const u64 otherBytes = used > known ? used - known : 0;
+    const char* names[3] = {L("Jeux"), L("Cache"), L("Autre")};
+    const u64 sizes[3] = {gCachedInstalledBytes, gCachedCatalogDataBytes, otherBytes};
+    const u32 colors[3] = {kAccent, kInfo, kOther};
+    for (int i = 0; i < 3; ++i) {
+        const float lx = 28.0f + static_cast<float>(i) * 118.0f;
+        char sizeText[24];
+        formatSize(sizes[i], sizeText, sizeof(sizeText));
+        drawDot(lx + 4.0f, 158.0f, 4.0f, colors[i]);
+        drawMiddle(names[i], lx + 13.0f, 158.0f, kSmall, kMuted);
+        drawBold(sizeText, lx + 13.0f, 170.0f, kBody, kText);
+    }
+}
+
+struct SettingInfo {
+    const char* title;
+    const char* help;
+};
+constexpr SettingInfo kSettingInfo[kSettingsCount] = {
+    {"Langue", "Choisissez la langue de l'interface."},
+    {"Vérification auto", "Cherche les nouveautés à chaque démarrage."},
+    {"Format par défaut", "Format proposé pour les nouveaux jeux."},
+    {"Tri boutique", "Ordre des jeux dans la boutique."},
+    {"Contraste élevé", "Rend les textes secondaires plus lisibles."},
+    {"Texte agrandi", "Agrandit les textes de l'interface."},
+};
+
+const char* settingValue(int row) {
+    switch (row) {
+        case 0: return gLang == 0 ? "Français" : "English";
+        case 1: return gAutoCheckUpdates ? L("Activée") : L("Désactivée");
+        case 2: return gDefaultCiaFormat ? ".cia" : ".3dsx";
+        case 3: return gStoreSortMode == 1 ? L("Nom") : gStoreSortMode == 2 ? L("Taille") :
+                       gStoreSortMode == 3 ? L("Date") : L("Statut");
+        case 4: return gHighContrast ? L("Activée") : L("Désactivée");
+        default: return gLargeText ? L("Activée") : L("Désactivée");
     }
 }
 
 void drawTopSettings() {
-    drawCardOutlined(20, 48, 360, 162, kSurface, kBorder);
-    drawText(L("LANGUE"), 36, 58, 0.30f, kFaint);
-    drawBold(gLang == 0 ? "Français" : "English", 36, 72, 0.8f, kText);
-    drawText(L("Appuyez sur A ou touchez un bouton pour changer."), 36, 112, 0.34f, kMuted);
+    const SettingInfo& info = kSettingInfo[gSettingsSel];
+    fillRound(14, 40, 372, 168, kSurface, 10.0f);
+    drawText(L("Réglages"), 28, 46, kSmall, kFaint);
+    drawFitted(L(info.title), 28, 68, 344, kTitle, kText, true);
+    drawWrapped(cachedWrap(gHelpWrap, L(info.help), 344, kSmall, 3), 28, 96, lineHeight(kSmall) + 3.0f,
+                kSmall, kMuted);
+    const char* value = settingValue(gSettingsSel);
+    drawPill(28, 142, textWidth(value, kBody) + 28.0f, 24, kAccentDim);
+    drawMiddle(value, 42, 154, kBody, kText);
     char line[64];
     std::snprintf(line, sizeof(line), "Flash Games Hub  v%s", kHubVersion);
-    drawText(line, 36, 184, 0.34f, kFaint);
+    drawText(line, 28, 184, kSmall, kFaint);
 }
 
 void drawTopScreen() {
@@ -3134,48 +3368,59 @@ void drawTopScreen() {
     C2D_DrawRectangle(0, 0, kDepth, kTopWidth, kScreenHeight, kBgTop, kBgTop, kBgBottom, kBgBottom);
     drawTopHeader();
 
-    static const Hint storeHints[] = {{"A", "Ouvrir la fiche"}, {"X", "Chercher"}, {"Y", "Genre"}, {"SELECT", "Favoris"}};
-    static const Hint storeFormatHints[] = {{"A", "Ouvrir la fiche"}, {"X", "Chercher"}, {"Y", "Format"}, {"SELECT", "Favoris"}};
-    static const Hint storeDetailHints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"X", "File"}, {"SELECT", "Favori"}};
-    static const Hint storeDetailFormatHints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"X", "File"}, {"Y", "Format"}};
-    static const Hint storeFavoriteHints[] = {{"A", "Favori"}, {"X", "Chercher"}, {"Y", "Genre"}, {"SELECT", "Favoris"}};
-    static const Hint libraryHints[] = {{"A", "Lancer"}, {"X", "Màj"}, {"Y", "Favori"}, {"B", "Désinstaller"}};
-    static const Hint updatesHints[] = {{"A", "Actualiser"}, {"L R", "Onglets"}, {"START", "Quitter"}};
-    static const Hint updatesHubHints[] = {{"A", "Màj Hub"}, {"X", "Actualiser"}, {"Y", "Tout màj"}, {"L R", "Onglets"}};
-    static const Hint updatesGameHints[] = {{"A", "Màj Jeux"}, {"X", "Actualiser"}, {"L R", "Onglets"}, {"START", "Quitter"}};
-    static const Hint storageHints[] = {{"A", "Vider le cache"}, {"L R", "Onglets"}, {"START", "Quitter"}};
-    static const Hint settingsHints[] = {{"A", "Langue"}, {"L R", "Onglets"}, {"START", "Quitter"}};
-
     switch (gCurrentPage) {
-        case kPageStore:
+        case kPageStore: {
             drawTopStore();
             if (gStoreDetailOpen) {
                 const CatalogGame* active = activeStoreGame();
-                const bool dual = hasCiaPackage(active) && hasPackageFormat(active, "3dsx");
-                drawTopFooter(dual ? storeDetailFormatHints : storeDetailHints, 4);
+                const bool dual = storeGameCanChooseFormat(active);
+                const Hint hints[] = {{"A", "Télécharger"}, {"B", "Retour"}, {"X", "File"},
+                                      {dual ? "Y" : "SELECT", dual ? "Format" : "Favori"}};
+                drawTopFooter(hints, 4);
             } else {
-                drawTopFooter(hasCiaPackage(selectedStoreGame()) ? storeFormatHints :
-                              (selectedStoreGame() && selectedStoreGame()->downloadUrl[0] ? storeHints : storeFavoriteHints), 4);
+                const CatalogGame* selected = selectedStoreGame();
+                const bool dual = hasCiaPackage(selected) && hasPackageFormat(selected, "3dsx");
+                const Hint hints[] = {{"A", "Ouvrir"}, {"X", "Chercher"}, {"Y", dual ? "Format" : "Genre"},
+                                      {"SELECT", "Favoris"}};
+                drawTopFooter(hints, 4);
             }
             break;
-        case kPageLibrary:
+        }
+        case kPageLibrary: {
             drawTopLibrary();
-            drawTopFooter(libraryHints, 4);
+            Hint hints[4];
+            int count = 0;
+            hints[count++] = {"A", "Lancer"};
+            if (findGameUpdate(gLibrarySel, nullptr)) hints[count++] = {"X", "Màj"};
+            hints[count++] = {"Y", "Favori"};
+            hints[count++] = {"SELECT", "Désinstaller"};
+            drawTopFooter(hints, count);
             break;
-        case kPageUpdates:
+        }
+        case kPageUpdates: {
             drawTopUpdates();
-            if (hubUpdateAvailable()) drawTopFooter(updatesHubHints, 4);
-            else if (firstGameUpdate(nullptr, nullptr)) drawTopFooter(updatesGameHints, 4);
-            else drawTopFooter(updatesHints, 3);
+            if (hubUpdateAvailable()) {
+                const Hint hints[] = {{"A", "Màj Hub"}, {"X", "Actualiser"}, {"Y", "Tout màj"}, {"L R", "Onglets"}};
+                drawTopFooter(hints, 4);
+            } else {
+                const Hint hints[] = {{"A", firstGameUpdate(nullptr, nullptr) ? "Màj Jeux" : "Actualiser"},
+                                      {"L R", "Onglets"}, {"START", "Quitter"}};
+                drawTopFooter(hints, 3);
+            }
             break;
-        case kPageSettings:
+        }
+        case kPageSettings: {
             drawTopSettings();
-            drawTopFooter(settingsHints, 3);
+            const Hint hints[] = {{"+", "Choisir"}, {"A", "Modifier"}, {"L R", "Onglets"}, {"START", "Quitter"}};
+            drawTopFooter(hints, 4);
             break;
-        default:
+        }
+        default: {
             drawTopStorage();
-            drawTopFooter(storageHints, 3);
+            const Hint hints[] = {{"A", "Vider le cache"}, {"L R", "Onglets"}, {"START", "Quitter"}};
+            drawTopFooter(hints, 3);
             break;
+        }
     }
 }
 
@@ -3184,144 +3429,124 @@ void drawTopScreen() {
 // ---------------------------------------------------------------------------
 
 void drawTabBar() {
-    drawRect(0, 0, kBottomWidth, kTabBarHeight, kSurface);
+    drawRect(0, 0, kBottomWidth, kTabBarHeight, kBar);
     drawRect(0, kTabBarHeight, kBottomWidth, 1, kBorder);
-    drawCard(gTabIndicator + 6.0f, 4.0f, kTabWidth - 12.0f, kTabBarHeight - 8.0f, kSurface2);
-    const float scale = 0.36f;
+    drawPill(gTabIndicator + 12.0f, 3.0f, kTabWidth - 24.0f, 19.0f, kAccentDim);
+    drawRect(gTabIndicator + 14.0f, kTabBarHeight - 2.0f, kTabWidth - 28.0f, 2, kAccentText);
     for (int i = 0; i < kPageCount; ++i) {
         const float x = static_cast<float>(i) * kTabWidth;
-        drawCentered(L(kTabLabels[i]), x + kTabWidth / 2.0f, (kTabBarHeight - lineHeight(scale)) / 2.0f - 1.0f, scale,
-                     i == gCurrentPage ? kText : kMuted);
+        const bool active = i == gCurrentPage;
+        drawTabIcon(i, x + kTabWidth / 2.0f, 12.5f, active ? kText : kFaint, active ? kAccentDim : kBar);
+        drawCentered(L(kTabLabels[i]), x + kTabWidth / 2.0f, 29.0f - lineHeight(kSmall) / 2.0f, kSmall,
+                     active ? kText : kMuted);
     }
-    drawRect(gTabIndicator + 14.0f, kTabBarHeight - 3.0f, kTabWidth - 28.0f, 3, kAccent);
-
     const unsigned pending = static_cast<unsigned>(countGameUpdates()) + (hubUpdateAvailable() ? 1u : 0u);
     if (pending > 0) {
-        const float bx = 2.0f * kTabWidth + kTabWidth - 11.0f;
-        C2D_DrawCircleSolid(bx, 9.0f, kDepth, 6.0f, kAccent);
+        const float bx = 2.0f * kTabWidth + kTabWidth - 16.0f;
+        drawDot(bx, 9.0f, 7.0f, kBad);
         char count[8];
         std::snprintf(count, sizeof(count), "%u", pending > 9 ? 9u : pending);
-        drawCentered(count, bx, 9.0f - lineHeight(0.28f) / 2.0f, 0.28f, kOnAccent);
+        drawCentered(count, bx, 9.0f - lineHeight(kSmall) / 2.0f, kSmall, kWhite);
     }
 }
 
+// Vrai quand le bas de l'ecran peut accueillir des boutons (ni message, ni transfert).
+bool footerIsIdle() {
+    const GamePackageState state = getGamePackageState();
+    return gToastFrames == 0 && !gDownloading && state != GamePackageState::Downloading &&
+           state != GamePackageState::Verifying && state != GamePackageState::Installing;
+}
+
+void drawBusyBar() {
+    drawPill(8, 232, 304, 5, kSurface2);
+    constexpr float segment = 80.0f;
+    const float position = std::fmod(static_cast<float>(gFrame) * 4.0f, 304.0f + segment) - segment;
+    const float from = position < 0.0f ? 0.0f : position;
+    const float to = position + segment > 304.0f ? 304.0f : position + segment;
+    if (to - from > 5.0f) drawPill(8 + from, 232, to - from, 5, kAccentText);
+}
+
 void drawBottomFooter(const char* idleText) {
+    drawRect(0, kFooterY, kBottomWidth, kScreenHeight - kFooterY, kBar);
     drawRect(0, kFooterY, kBottomWidth, 1, kBorder);
     const GamePackageState packageState = getGamePackageState();
     const bool packageDownloading = packageState == GamePackageState::Downloading;
     if (gToastFrames > 0) {
         char fitted[128];
-        fitText(gToast, 224.0f, 0.33f, fitted, sizeof(fitted));
-        const float pillW = textWidth(fitted, 0.33f) + 18.0f;
+        fitText(gToast, 280.0f, kSmall, fitted, sizeof(fitted));
+        const float pillW = textWidth(fitted, kSmall) + 30.0f;
         // Apparition en glissant, disparition en fondu.
         const float fade = gToastFrames < 24 ? static_cast<float>(gToastFrames) / 24.0f : 1.0f;
         const float rise = gToastFrames > 138 ? static_cast<float>(gToastFrames - 138) : 0.0f;
-        drawPill(10, 213 + rise, pillW, 20, withAlpha(kAccentDim, fade));
-        drawText(fitted, 19, 217 + rise, 0.33f, withAlpha(kAccent, fade));
-    } else if (gDownloading || packageDownloading || packageState == GamePackageState::Verifying ||
-               packageState == GamePackageState::Installing) {
-        drawSpinner(16, 223);
-        if (packageState == GamePackageState::Verifying) {
-            drawText(L("Vérification SHA-256..."), 34, 217, 0.34f, kMuted);
-            drawCard(12, 234, 296, 4, kSurface2);
-            const float segment = 80.0f;
-            const float position = std::fmod(static_cast<float>(gFrame) * 4.0f, 296.0f + segment) - segment;
-            const float from = position < 0.0f ? 0.0f : position;
-            const float to = position + segment > 296.0f ? 296.0f : position + segment;
-            if (to - from > 2.0f) drawCard(12 + from, 234, to - from, 4, kAccent);
-        } else if (packageState == GamePackageState::Installing) {
-            drawText(L("Installation CIA..."), 34, 217, 0.34f, kMuted);
-            drawCard(12, 234, 296, 4, kSurface2);
-            const float segment = 80.0f;
-            const float position = std::fmod(static_cast<float>(gFrame) * 4.0f, 296.0f + segment) - segment;
-            const float from = position < 0.0f ? 0.0f : position;
-            const float to = position + segment > 296.0f ? 296.0f : position + segment;
-            if (to - from > 2.0f) drawCard(12 + from, 234, to - from, 4, kAccent);
-        } else if (packageDownloading) {
-            u64 downloaded = 0;
-            u64 total = 0;
-            getGamePackageProgress(&downloaded, &total);
-            const u64 boundedDownloaded = total && downloaded > total ? total : downloaded;
-            const unsigned percent = total ? static_cast<unsigned>((boundedDownloaded * 100) / total) : 0;
-            char progress[160];
-            char fitted[128];
-            char speed[24];
-            char remaining[32];
-            formatSize(gDownloadBytesPerSecond, speed, sizeof(speed));
-            formatDuration(gEstimatedSecondsRemaining, remaining, sizeof(remaining));
-            char estimate[40];
-            if (gDownloadBytesPerSecond > 0 && gEstimatedSecondsRemaining > 0) {
-                std::snprintf(estimate, sizeof(estimate), L("Reste %s"), remaining);
-            } else {
-                std::snprintf(estimate, sizeof(estimate), "%s", L("Calcul du débit..."));
-            }
-            if (total > 0) {
-                char dlSize[24];
-                char totSize[24];
-                formatSize(downloaded, dlSize, sizeof(dlSize));
-                formatSize(total, totSize, sizeof(totSize));
-                if (gDownloadBytesPerSecond > 0) {
-                    std::snprintf(progress, sizeof(progress), "%u %% · %s / %s · %s/s · %s",
-                                  percent, dlSize, totSize, speed, estimate);
-                } else {
-                    std::snprintf(progress, sizeof(progress), "%u %% · %s / %s · %s",
-                                  percent, dlSize, totSize, estimate);
-                }
-            } else {
-                std::snprintf(progress, sizeof(progress), L("Téléchargement  %u %%"), percent);
-            }
-            if (gCurrentPage == kPageUpdates) {
-                std::snprintf(progress, sizeof(progress), "%u %% · %s", percent, L("B : annuler"));
-            }
-            fitText(progress, 222.0f, 0.29f, fitted, sizeof(fitted));
-            drawText(fitted, 34, 216, 0.29f, kMuted);
-            // Bouton d'annulation toujours accessible au toucher (le .part est conservé).
-            drawPill(262, 212, 48, 18, kSurface2);
-            drawCentered(L("Annuler"), 286, 212 + (18 - lineHeight(0.28f)) / 2.0f, 0.28f, kText);
-            drawCard(12, 234, 296, 4, kSurface2);
-            if (gProgressAnim > 0.005f) {
-                float fill = 296.0f * gProgressAnim;
-                if (fill < 6.0f) fill = 6.0f;
-                drawCard(12, 234, fill, 4, kAccent);
-            }
+        drawPill(8, 213 + rise, pillW, 22, mixColor(kAccentDim, kBar, fade));
+        drawDot(19, 224 + rise, 3.2f, mixColor(kAccentText, kBar, fade));
+        drawMiddle(fitted, 27, 224 + rise, kSmall, mixColor(kText, kBar, fade));
+    } else if (packageState == GamePackageState::Verifying) {
+        drawText(L("Vérification SHA-256..."), 10, 212, kSmall, kText);
+        drawBusyBar();
+    } else if (packageState == GamePackageState::Installing) {
+        drawText(L("Installation CIA..."), 10, 212, kSmall, kText);
+        drawBusyBar();
+    } else if (packageDownloading) {
+        u64 downloaded = 0;
+        u64 total = 0;
+        getGamePackageProgress(&downloaded, &total);
+        const u64 boundedDownloaded = total && downloaded > total ? total : downloaded;
+        const unsigned percent = total ? static_cast<unsigned>((boundedDownloaded * 100) / total) : 0;
+        char progress[160];
+        char speed[24];
+        char remaining[32];
+        formatSize(gDownloadBytesPerSecond, speed, sizeof(speed));
+        formatDuration(gEstimatedSecondsRemaining, remaining, sizeof(remaining));
+        char estimate[40];
+        if (gDownloadBytesPerSecond > 0 && gEstimatedSecondsRemaining > 0) {
+            std::snprintf(estimate, sizeof(estimate), L("Reste %s"), remaining);
         } else {
-            drawText(L("Synchronisation..."), 34, 217, 0.34f, kMuted);
+            std::snprintf(estimate, sizeof(estimate), "%s", L("Calcul du débit..."));
         }
+        if (gCurrentPage == kPageUpdates) {
+            std::snprintf(progress, sizeof(progress), "%u %% · %s", percent, L("B : annuler"));
+        } else if (gDownloadBytesPerSecond > 0) {
+            std::snprintf(progress, sizeof(progress), "%u %% · %s/s · %s", percent, speed, estimate);
+        } else {
+            std::snprintf(progress, sizeof(progress), "%u %% · %s", percent, estimate);
+        }
+        drawFitted(progress, 10, 212, kCancelX - 18.0f, kSmall, kText);
+        // Bouton d'annulation toujours accessible au toucher (le .part est conservé).
+        drawPill(kCancelX, kCancelY, kCancelW, kCancelH, kSurface2);
+        drawLabelCentered(L("Annuler"), kCancelX, kCancelY, kCancelW, kCancelH, kSmall, kText);
+        drawPill(8, 233, 304, 5, kSurface2);
+        if (gProgressAnim > 0.005f) {
+            float fill = 304.0f * gProgressAnim;
+            if (fill < 6.0f) fill = 6.0f;
+            drawPill(8, 233, fill, 5, kAccentText);
+        }
+    } else if (gDownloading) {
+        drawSpinner(16, 224);
+        drawMiddle(L("Synchronisation..."), 44, 224, kSmall, kMuted);
     } else if (idleText) {
-        drawText(idleText, 12, 219, 0.34f, kMuted);
+        drawMiddle(idleText, 10, 224, kSmall, kMuted);
     }
 }
 
 void drawScrollbar(float top, float height, std::size_t count, std::size_t rows, float scrollAnim) {
     if (count <= rows) return;
-    drawCard(309, top, 3, height, kSurface2);
+    drawPill(311, top, 4, height, kSurface2);
     float thumb = height * static_cast<float>(rows) / static_cast<float>(count);
     if (thumb < 14.0f) thumb = 14.0f;
-    const float travel = height - thumb;
     float ratio = scrollAnim / static_cast<float>(count - rows);
     if (ratio < 0.0f) ratio = 0.0f;
     if (ratio > 1.0f) ratio = 1.0f;
-    const float offset = travel * ratio;
-    drawCard(309, top + offset, 3, thumb, kMuted);
+    drawPill(311, top + (height - thumb) * ratio, 4, thumb, kFaint);
 }
 
 void drawPanelMessage(const char* title, const char* message) {
-    drawCardOutlined(10, 52, 300, 140, kSurface, kBorder);
-    drawPill(130, 62, 60, 5, kAccent);
-    drawCentered(title, 160, 76, 0.56f, kText);
+    fillRound(6, 71, 308, 133, kSurface, 10.0f);
+    drawCentered(title, 160, 82, kTitle, kText);
     WrappedText wrapped{};
-    wrapText(message, 276.0f, 0.42f, 3, &wrapped);
-    for (int i = 0; i < static_cast<int>(wrapped.count); ++i)
-        drawCentered(wrapped.lines[i], 160, 104 + i * 17, 0.42f, kMuted);
-}
-
-void drawFavoriteMarker(float x, float y, bool favorite, u32 rowColor) {
-    if (favorite) {
-        C2D_DrawCircleSolid(x, y, kDepth, 4.0f, kAccent);
-    } else {
-        C2D_DrawCircleSolid(x, y, kDepth, 4.0f, kFaint);
-        C2D_DrawCircleSolid(x, y, kDepth, 2.6f, rowColor);
-    }
+    wrapText(message, 280.0f, kSmall, 3, &wrapped);
+    for (int i = 0; i < wrapped.count; ++i)
+        drawCentered(wrapped.lines[i], 160, 110 + i * 17, kSmall, kMuted);
 }
 
 void drawBottomStoreDetail() {
@@ -3330,90 +3555,108 @@ void drawBottomStoreDetail() {
         drawBottomFooter(nullptr);
         return;
     }
-    drawCardOutlined(10, 42, 300, 164, kSurface, kBorder);
-    char fitted[128];
-    fitText(game->name, 194, 0.47f, fitted, sizeof(fitted));
-    drawText(fitted, 20, 49, 0.47f, kText);
-    drawRight(statusText(game->status), 278, 52, 0.30f, statusColor(game->status));
-    drawFavoriteMarker(292, 57, isFavorite(game->id), kSurface);
+    fillRound(6, 43, 308, 123, kSurface, 10.0f);
+    drawFitted(game->name, 16, 46, 254, kBody, kText, true);
+    drawFavoriteMarker(294, 56, isFavorite(game->id), kSurface);
+    drawDot(20, 73, 3.2f, statusColor(game->status));
+    {
+        const InstalledGame* owned = findInstalledGame(game->id);
+        const char* shownFormat = owned && owned->format[0] ? owned->format : selectedStoreFormat(game);
+        const u32 bytes = std::strcmp(shownFormat, "cia") == 0 ? game->ciaSizeBytes : game->sizeBytes;
+        char size[24] = "";
+        if (bytes > 0) formatSize(bytes, size, sizeof(size));
+        char line[128];
+        std::snprintf(line, sizeof(line), "%s%s%s%s%s", statusText(game->status),
+                      game->version[0] ? "  ·  v" : "", game->version, size[0] ? "  ·  " : "", size);
+        drawFitted(line, 28, 73 - lineHeight(kSmall) / 2.0f, 276, kSmall, kMuted);
+    }
 
     std::size_t members[6]{};
     const std::size_t count = gStoreSel < gFilteredCount ? groupMembers(gStoreSel, members, 6) : 0;
-    float descriptionY = 72.0f;
+    float descriptionY = 84.0f;
     if (count > 1) {
-        drawText(L("Épisodes"), 20, 68, 0.28f, kFaint);
-        const float chipWidth = 44.0f;
         for (std::size_t i = 0; i < count; ++i) {
-            const float x = 18.0f + static_cast<float>(i) * 48.0f;
+            const float x = kEpisodeX + static_cast<float>(i) * kEpisodePitch;
             const CatalogGame& episode = gCatalog.games[members[i]];
             char episodeLabel[16];
             std::snprintf(episodeLabel, sizeof(episodeLabel), L("Ép. %u"),
                           episode.episode ? episode.episode : static_cast<unsigned>(i + 1));
-            drawButton(x, 82, chipWidth, 20, episodeLabel, members[i] == gStoreDetailGameIndex);
+            const bool selected = members[i] == gStoreDetailGameIndex;
+            fillRound(x, kEpisodeY, kEpisodePitch - 4.0f, 20, selected ? kAccent : kSurface2, 6.0f);
+            drawLabelCentered(episodeLabel, x, kEpisodeY, kEpisodePitch - 4.0f, 20, kSmall,
+                              selected ? kWhite : kMuted);
         }
-        descriptionY = 106.0f;
+        descriptionY = 108.0f;
     }
 
+    const bool pager = game->screenshotCount > 1;
+    const float step = lineHeight(kSmall) + 1.0f;
+    const float bottom = pager ? kPagerY - 1.0f : 165.0f;
+    int lines = static_cast<int>((bottom - descriptionY) / step);
+    if (lines > 5) lines = 5;
     const char* localizedDescription = gLang == 1 && game->descriptionEn[0] ? game->descriptionEn : game->description;
     const char* description = localizedDescription[0] ? localizedDescription : L("Aucune description.");
-    const WrappedText& wrappedDescription =
-        cachedWrap(gDescriptionWrap, description, 272, 0.33f, count > 1 ? 2 : 3);
-    drawWrapped(wrappedDescription, 20, descriptionY, 11.5f, 0.33f, kMuted);
-    drawText(L("Captures d’écran"), 20, 130, 0.28f, kFaint);
-    drawCard(18, 141, 284, 24, kSurface2);
-    if (game->screenshotCount == 0 && !game->cover[0]) {
-        drawCentered(L("Aucune capture publiée"), 160, 149, 0.30f, kMuted);
-    } else if (gStoreScreenshotSheet) {
-        const C2D_Image image = C2D_SpriteSheetGetImage(gStoreScreenshotSheet, 0);
-        if (image.subtex && image.subtex->width && image.subtex->height) {
-            const float scale = std::min(280.0f / image.subtex->width, 22.0f / image.subtex->height);
-            C2D_DrawImageAt(image, 160.0f - image.subtex->width * scale * 0.5f,
-                            142.0f + (22.0f - image.subtex->height * scale) * 0.5f,
-                            kDepth, nullptr, scale, scale);
-        }
-        if (game->screenshotCount > 1) {
-            drawText("<", 24, 146, 0.38f, kText);
-            drawText(">", 288, 146, 0.38f, kText);
-            char countLabel[16];
-            std::snprintf(countLabel, sizeof(countLabel), "%u/%u", static_cast<unsigned>(gStoreScreenshotIndex + 1),
-                          static_cast<unsigned>(game->screenshotCount));
-            drawRight(countLabel, 282, 148, 0.25f, kText);
-        }
-    } else if (gScreenshotLoading) {
-        drawSpinner(151, 153);
-    } else if (gScreenshotFailed) {
-        drawCentered(L("Capture indisponible"), 160, 149, 0.30f, kMuted);
-    } else {
-        drawCentered(L("Capture indisponible"), 160, 149, 0.30f, kMuted);
+    drawWrapped(cachedWrap(gDescriptionWrap, description, 286, kSmall, lines), 16, descriptionY, step, kSmall, kMuted);
+
+    if (pager) {
+        char label[48];
+        std::snprintf(label, sizeof(label), L("Capture %u / %u"), static_cast<unsigned>(gStoreScreenshotIndex + 1),
+                      static_cast<unsigned>(game->screenshotCount));
+        fillRound(12, kPagerY, 296, 19, kSurface2, 6.0f);
+        drawChevron(26, kPagerY + 9.5f, -1, kText);
+        drawChevron(294, kPagerY + 9.5f, 1, kText);
+        drawLabelCentered(label, 40, kPagerY, 240, 19, kSmall, kText);
     }
 
-    drawButton(kStoreDetailBackX, kStoreDetailButtonY, 54, kStoreDetailButtonH, L("Retour"), true);
     const bool dualFormat = storeGameCanChooseFormat(game);
-    const float downloadX = dualFormat ? kStoreDetailDownloadX : kStoreDetailFormatX;
-    const float downloadWidth = dualFormat ? 136.0f : 226.0f;
-    if (dualFormat) {
-        drawButton(kStoreDetailFormatX, kStoreDetailButtonY, 84, kStoreDetailButtonH,
-                   L(gStoreCiaFormat ? "Format .cia" : "Format .3dsx"), true);
-    }
     const InstalledGame* installed = findInstalledGame(game->id);
     const char* format = installed && installed->format[0] ? installed->format : selectedStoreFormat(game);
-    const bool alreadyInstalled = storeGameAlreadyInstalled(game);
-    const bool hasUpdate = storeGameHasUpdate(game);
+    const bool cia = std::strcmp(format, "cia") == 0;
     const bool canInstall = storeGameCanInstall(game, format);
     const GamePackageState packageState = getGamePackageState();
+
+    fillRound(kDetailBackX, kDetailButtonY + 2, kDetailBackW, kDetailButtonH, kShadow);
+    fillRound(kDetailBackX, kDetailButtonY, kDetailBackW, kDetailButtonH, kSurface2);
+    drawChevron(kDetailBackX + kDetailBackW / 2.0f, kDetailButtonY + kDetailButtonH / 2.0f, -1, kText);
+    if (dualFormat) {
+        drawGhostButton(kDetailFormatX, kDetailButtonY, kDetailFormatW, kDetailButtonH,
+                        gStoreCiaFormat ? ".cia" : ".3dsx");
+    }
+    const float queueX = dualFormat ? kDetailFormatX + kDetailFormatW + 4.0f : kDetailFormatX;
+    drawGhostButton(queueX, kDetailButtonY, kDetailQueueW, kDetailButtonH, L("+ File"));
+
+    // Le libelle explique aussi pourquoi le bouton est grise.
+    const bool installable = game->status == GameStatus::Available || game->status == GameStatus::Development;
     const char* action = packageState == GamePackageState::Downloading ? L("Téléchargement...") :
                          packageState == GamePackageState::Installing ? L("Installation CIA...") :
-                         hasUpdate ? L("Mettre à jour") :
-                         alreadyInstalled ? L("Réinstaller") :
-                         game->status == GameStatus::Development && !canInstall ? L("En développement") :
-                         game->status == GameStatus::Finished ? L("Terminé") :
-                         (std::strcmp(format, "cia") == 0 ? L("Installer CIA") : L("Télécharger .3dsx"));
-    drawButton(downloadX, kStoreDetailButtonY, downloadWidth, kStoreDetailButtonH, action,
+                         storeGameHasUpdate(game) ? L("Mettre à jour") :
+                         storeGameAlreadyInstalled(game) ? L("Réinstaller") :
+                         !installable ? statusText(game->status) :
+                         gConsoleModelKnown && !supportsCurrentModel(*game)
+                             ? compatibilityText(gIsNew3DS ? game->compatibilityNew3ds : game->compatibility3ds) :
+                         cia ? L("Installer CIA") :
+                         dualFormat ? L("Télécharger") : L("Télécharger .3dsx");
+    const float actionX = queueX + kDetailQueueW + 4.0f;
+    drawButton(actionX, kDetailButtonY, 314.0f - actionX, kDetailButtonH, action,
                canInstall && packageState == GamePackageState::Idle);
+
     char queueLabel[48];
     std::snprintf(queueLabel, sizeof(queueLabel), L("File : %u paquet(s)"),
                   static_cast<unsigned>(gDownloadQueueCount));
     drawBottomFooter(queueLabel);
+}
+
+bool filtersActive() { return gSearchQuery[0] || gGenreFilterIndex > 0 || gFavoritesOnly; }
+
+void drawListRow(float y, bool selected) {
+    if (!selected) fillRound(6, y, 302, kRowVisibleHeight, kSurface);
+}
+
+void drawListHighlight(float top, float rowHeight) {
+    // Surbrillance unique qui glisse d'une ligne a l'autre (au lieu de sauter).
+    fillRound(6, top, 302, kRowVisibleHeight, kAccentText);
+    fillRound(8, top + 1, 299, kRowVisibleHeight - 2, kSurface2, 6.0f);
+    (void)rowHeight;
 }
 
 void drawBottomStore() {
@@ -3421,14 +3664,25 @@ void drawBottomStore() {
         drawBottomStoreDetail();
         return;
     }
+    const float chipCy = kChipY + kChipHeight / 2.0f;
     char label[96];
-    std::snprintf(label, sizeof(label), L("Genre : %s"),
-                  gGenreFilterIndex == 0 ? L("Tous") : localizedGenre(gGenres[gGenreFilterIndex - 1]));
-    drawChip(10, kChipY, 86, label, gGenreFilterIndex > 0, false);
-    fitText(gSearchQuery[0] ? gSearchQuery : L("Rechercher"), 91.0f, 0.34f, label, sizeof(label));
-    drawChip(100, kChipY, 91, label, gSearchQuery[0] != 0, false);
-    drawChip(195, kChipY, 54, L("Favoris"), false, gFavoritesOnly);
-    drawChip(253, kChipY, 57, L("Hasard"), false, true);
+
+    drawChip(kGenreChipX, kGenreChipW, gGenreFilterIndex > 0);
+    fitText(gGenreFilterIndex == 0 ? L("Genre") : localizedGenre(gGenres[gGenreFilterIndex - 1]),
+            kGenreChipW - 30.0f, kSmall, label, sizeof(label));
+    drawMiddle(label, kGenreChipX + 11, chipCy, kSmall, kText);
+    drawTriangle(kGenreChipX + kGenreChipW - 17, chipCy - 2, kGenreChipX + kGenreChipW - 9, chipCy - 2,
+                 kGenreChipX + kGenreChipW - 13, chipCy + 3, kMuted);
+
+    drawChip(kSearchChipX, kSearchChipW, gSearchQuery[0] != 0);
+    drawSearchIcon(kSearchChipX + 14, chipCy, kMuted, gSearchQuery[0] ? kAccentDim : kSurface);
+    fitText(gSearchQuery[0] ? gSearchQuery : L("Rechercher"), kSearchChipW - 32.0f, kSmall, label, sizeof(label));
+    drawMiddle(label, kSearchChipX + 25, chipCy, kSmall, gSearchQuery[0] ? kText : kMuted);
+
+    drawChip(kFavChipX, kSmallChipW, gFavoritesOnly);
+    drawStar(kFavChipX + kSmallChipW / 2.0f, chipCy, 7.5f, gFavoritesOnly ? kGold : kMuted);
+    drawChip(kRandomChipX, kSmallChipW, false);
+    drawDiceIcon(kRandomChipX + kSmallChipW / 2.0f, chipCy, kMuted, kSurface);
 
     if (!gCatalogLoaded || gCatalog.count == 0) {
         const CatalogUpdateState state = getCatalogUpdateState();
@@ -3442,11 +3696,8 @@ void drawBottomStore() {
                     ? L("Le catalogue distant est plus ancien; cache conservé.")
                 : L("Aucun catalogue valide n'est chargé.");
         drawPanelMessage(L("Catalogue indisponible"), message);
-        if (gDownloading) {
-            drawSpinner(150, 156);
-        } else {
-            drawButton(kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH, L("Réessayer"), true);
-        }
+        if (gDownloading) drawSpinner(150, 176);
+        else drawButton(kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH, L("Réessayer"), true);
         drawBottomFooter(nullptr);
         return;
     }
@@ -3458,13 +3709,12 @@ void drawBottomStore() {
     }
 
     for (std::size_t row = 0; row < kStoreRows && gStoreScroll + row < gFilteredCount; ++row)
-        drawCard(10, kStoreListTop + static_cast<float>(row) * kStoreRowHeight, 294, kStoreRowHeight - 3, kSurface);
+        drawListRow(kStoreListTop + static_cast<float>(row) * kStoreRowHeight, gStoreScroll + row == gStoreSel);
     {
-        // Surbrillance unique qui glisse d'une ligne a l'autre (au lieu de sauter).
         float highlight = gStoreSelAnim - static_cast<float>(gStoreScroll);
         if (highlight < 0.0f) highlight = 0.0f;
         if (highlight > static_cast<float>(kStoreRows - 1)) highlight = static_cast<float>(kStoreRows - 1);
-        drawCardOutlined(10, kStoreListTop + highlight * kStoreRowHeight, 294, kStoreRowHeight - 3, kSurface2, kBorder);
+        drawListHighlight(kStoreListTop + highlight * kStoreRowHeight, kStoreRowHeight);
     }
     for (std::size_t row = 0; row < kStoreRows; ++row) {
         const std::size_t position = gStoreScroll + row;
@@ -3472,54 +3722,56 @@ void drawBottomStore() {
         const CatalogGame& game = gCatalog.games[gFiltered[position]];
         const bool selected = position == gStoreSel;
         const float y = kStoreListTop + static_cast<float>(row) * kStoreRowHeight;
+        const float cy = y + kRowVisibleHeight / 2.0f;
         const u32 rowColor = selected ? kSurface2 : kSurface;
-        drawTileIcon(&game, 13, y + 2.0f, 20.0f);
 
-        char fitted[96];
         const std::size_t members = gGroupCount[position];
         char title[96];
         if (members > 1) seriesKey(game, title, sizeof(title));
         else std::snprintf(title, sizeof(title), "%s", game.name);
-        fitText(title, 150, 0.42f, fitted, sizeof(fitted));
-        drawText(fitted, 38, y + 2, 0.42f, selected ? kText : kMuted);
-        char sub[128];
-        if (members > 1) {
-            std::snprintf(sub, sizeof(sub), "%s (%u)  ·  %s", L("Tous"), static_cast<unsigned>(members),
-                          localizedGenre(game.genre));
-        } else {
-            if (isNewGame(game.id)) {
-                std::snprintf(sub, sizeof(sub), "%s · %s", L("Nouveau"), localizedGenre(game.genre));
-            } else {
-                std::snprintf(sub, sizeof(sub), "%s", localizedGenre(game.genre));
-            }
-        }
-        fitText(sub, 150, 0.30f, fitted, sizeof(fitted));
-        drawText(fitted, 38, y + 13, 0.30f, kFaint);
+        drawTile(10, y + 3, 25, game.id, title);
+        drawTileIcon(&game, 10, y + 3, 25.0f);
 
         const bool mixed = members > 1 && gGroupMixed[position];
         const bool isInstalled = members <= 1 && findInstalledGame(game.id) != nullptr;
         const bool hasUpdate = isInstalled && storeGameHasUpdate(&game);
         const char* status = mixed ? L("Divers") :
                              hasUpdate ? L("Mise à jour") :
-                             isInstalled ? L("Installé") : statusText(game.status);
-        const u32 statusDot = mixed ? kInfo : hasUpdate ? kAccent : isInstalled ? kOk : statusColor(game.status);
-        const float statusWidth = textWidth(status, 0.31f);
-        drawRight(status, 266, y + 7, 0.31f, kMuted);
-        C2D_DrawCircleSolid(266.0f - statusWidth - 8.0f, y + 12.5f, kDepth, 3.0f, statusDot);
-        drawFavoriteMarker(287, y + 12, groupIsFavorite(position), rowColor);
-        drawText("›", 297, y + 4, 0.42f, selected ? kAccent : kFaint);
+                             isInstalled ? L("Installé") :
+                             game.status == GameStatus::Available ? "" : statusText(game.status);
+        const float statusWidth = textWidth(status, kSmall);
+        constexpr float statusRight = 276.0f;
+        if (hasUpdate) {
+            drawPill(statusRight - statusWidth - 12.0f, cy - 9.0f, statusWidth + 16.0f, 18, kAccent);
+            drawMiddle(status, statusRight - statusWidth - 4.0f, cy, kSmall, kWhite);
+        } else if (status[0]) {
+            drawMiddle(status, statusRight - statusWidth, cy, kSmall, kMuted);
+            if (isInstalled) drawCheck(statusRight - statusWidth - 10.0f, cy, 4.5f, kOk);
+            else drawDot(statusRight - statusWidth - 8.0f, cy + 0.5f, 3.2f, mixed ? kInfo : statusColor(game.status));
+        }
+
+        const float textWidthLimit = statusRight - statusWidth - 18.0f - 41.0f;
+        drawFitted(title, 41, y + 2, textWidthLimit, kBody, kText);
+        char sub[128];
+        if (members > 1) {
+            std::snprintf(sub, sizeof(sub), "%s (%u)", L("Épisodes"), static_cast<unsigned>(members));
+        } else if (isNewGame(game.id)) {
+            std::snprintf(sub, sizeof(sub), "%s · %s", L("Nouveau"), localizedGenre(game.genre));
+        } else {
+            std::snprintf(sub, sizeof(sub), "%s", localizedGenre(game.genre));
+        }
+        drawFitted(sub, 41, y + 16, textWidthLimit, kSmall, selected ? kMuted : kFaint);
+        drawFavoriteMarker(293, cy, groupIsFavorite(position), rowColor);
     }
-    if (gFilteredCount > 0) {
-        float selRel = gStoreSelAnim - static_cast<float>(gStoreScroll);
-        if (selRel < 0.0f) selRel = 0.0f;
-        if (selRel > static_cast<float>(kStoreRows - 1)) selRel = static_cast<float>(kStoreRows - 1);
-        drawRect(11, kStoreListTop + selRel * kStoreRowHeight + 6.0f, 2.0f, kStoreRowHeight - 15.0f, kAccent);
-    }
-    drawScrollbar(kStoreListTop, static_cast<float>(kStoreRows) * kStoreRowHeight - 3.0f, gFilteredCount, kStoreRows, gStoreScrollAnim);
+    drawScrollbar(kStoreListTop, static_cast<float>(kStoreRows) * kStoreRowHeight - 3.0f, gFilteredCount, kStoreRows,
+                  gStoreScrollAnim);
 
     char count[48];
-    std::snprintf(count, sizeof(count), L("Jeu %u sur %u"), static_cast<unsigned>(gStoreSel + 1), static_cast<unsigned>(gFilteredCount));
+    std::snprintf(count, sizeof(count), L("Jeu %u sur %u"), static_cast<unsigned>(gStoreSel + 1),
+                  static_cast<unsigned>(gFilteredCount));
     drawBottomFooter(count);
+    if (filtersActive() && footerIsIdle())
+        drawGhostButton(kResetX, kFooterButtonY, kResetW, kFooterButtonH, L("Réinitialiser"));
 }
 
 std::size_t mostRecentlyPlayedIndex() {
@@ -3536,18 +3788,23 @@ std::size_t mostRecentlyPlayedIndex() {
 
 void drawBottomLibrary() {
     const std::size_t recent = mostRecentlyPlayedIndex();
-    drawCardOutlined(10, 42, 300, 24, kSurface, kBorder);
     if (recent < gInstalledGames.count) {
         const InstalledGame& game = gInstalledGames.games[recent];
         const CatalogGame* catalogGame = findCatalogGame(game.id);
+        fillRound(6, 43, 308, 25, kAccentDim);
+        drawDot(20, 55.5f, 8.5f, kAccent);
+        drawTriangle(17.5f, 51, 17.5f, 60, 25, 55.5f, kWhite);
+        const char* resume = L("Reprendre");
+        drawMiddle(resume, 34, 55.5f, kSmall, kAccentText);
+        const float nameX = 42.0f + textWidth(resume, kSmall);
         char label[96];
         fitText(catalogGame && catalogGame->name[0] ? catalogGame->name : game.id,
-                202.0f, 0.35f, label, sizeof(label));
-        drawText(L("Reprendre"), 18, 47, 0.31f, kAccent);
-        drawText(label, 92, 47, 0.35f, kText);
-        drawRight(L("Toucher"), 296, 47, 0.30f, kMuted);
+                292.0f - nameX, kSmall, label, sizeof(label));
+        drawMiddle(label, nameX, 55.5f, kSmall, kText);
+        drawChevron(302, 55.5f, 1, kText);
     } else {
-        drawText(L("Aucun jeu récemment joué"), 18, 47, 0.33f, kMuted);
+        fillRound(6, 43, 308, 25, kSurface);
+        drawMiddle(L("Aucun jeu récemment joué"), 16, 55.5f, kSmall, kFaint);
     }
     if (!gInstalledGamesLoaded || gInstalledGames.count == 0) {
         drawPanelMessage(L("Aucun jeu installé"), L("Les jeux installés apparaîtront ici."));
@@ -3556,13 +3813,12 @@ void drawBottomLibrary() {
         return;
     }
     for (std::size_t row = 0; row < kLibraryRows && gLibraryScroll + row < gInstalledGames.count; ++row)
-        drawCard(10, kLibraryListTop + static_cast<float>(row) * kLibraryRowHeight, 294, kLibraryRowHeight - 3, kSurface);
+        drawListRow(kLibraryListTop + static_cast<float>(row) * kLibraryRowHeight, gLibraryScroll + row == gLibrarySel);
     {
-        // Surbrillance unique qui glisse d'une ligne a l'autre (au lieu de sauter).
         float highlight = gLibrarySelAnim - static_cast<float>(gLibraryScroll);
         if (highlight < 0.0f) highlight = 0.0f;
         if (highlight > static_cast<float>(kLibraryRows - 1)) highlight = static_cast<float>(kLibraryRows - 1);
-        drawCardOutlined(10, kLibraryListTop + highlight * kLibraryRowHeight, 294, kLibraryRowHeight - 3, kSurface2, kBorder);
+        drawListHighlight(kLibraryListTop + highlight * kLibraryRowHeight, kLibraryRowHeight);
     }
     for (std::size_t row = 0; row < kLibraryRows; ++row) {
         const std::size_t index = gLibraryScroll + row;
@@ -3572,13 +3828,21 @@ void drawBottomLibrary() {
         const bool update = findGameUpdate(index, &current);
         const bool selected = index == gLibrarySel;
         const float y = kLibraryListTop + static_cast<float>(row) * kLibraryRowHeight;
+        const float cy = y + kRowVisibleHeight / 2.0f;
         const u32 rowColor = selected ? kSurface2 : kSurface;
-        drawTileIcon(current, 13, y + 2.0f, 20.0f);
+        const char* name = current && current->name[0] ? current->name : installed.id;
+        drawTile(10, y + 3, 25, installed.id, name);
+        drawTileIcon(current, 10, y + 3, 25.0f);
 
-        char fitted[96];
-        fitText(current && current->name[0] ? current->name : installed.id, 148, 0.42f, fitted, sizeof(fitted));
-        drawText(fitted, 38, y + 2, 0.42f, selected ? kText : kMuted);
+        const char* status = update ? L("Mise à jour") : L("À jour");
+        const float statusWidth = textWidth(status, kSmall);
+        constexpr float statusRight = 276.0f;
+        if (update) drawPill(statusRight - statusWidth - 12.0f, cy - 9.0f, statusWidth + 16.0f, 18, kAccent);
+        drawMiddle(status, statusRight - statusWidth - (update ? 4.0f : 0.0f), cy, kSmall,
+                   update ? kWhite : kFaint);
 
+        const float textWidthLimit = statusRight - statusWidth - 18.0f - 41.0f;
+        drawFitted(name, 41, y + 2, textWidthLimit, kBody, kText);
         char details[64];
         char size[24];
         if (installed.sizeBytes > 0) {
@@ -3587,158 +3851,163 @@ void drawBottomLibrary() {
         } else {
             std::snprintf(details, sizeof(details), "v%s", installed.version);
         }
-        fitText(details, 148, 0.30f, fitted, sizeof(fitted));
-        drawText(fitted, 38, y + 13, 0.30f, kFaint);
-
-        if (update) {
-            drawPill(200, y + 5, 74, 15, kAccentDim);
-            drawCentered(L("Mise à jour"), 237, y + 6.5f, 0.28f, kAccent);
-        } else {
-            drawRight(L("À jour"), 274, y + 7, 0.31f, kFaint);
-        }
-        drawFavoriteMarker(290, y + 12, isFavorite(installed.id), rowColor);
-    }
-    if (gInstalledGames.count > 0) {
-        float selRel = gLibrarySelAnim - static_cast<float>(gLibraryScroll);
-        if (selRel < 0.0f) selRel = 0.0f;
-        if (selRel > static_cast<float>(kLibraryRows - 1)) selRel = static_cast<float>(kLibraryRows - 1);
-        drawRect(11, kLibraryListTop + selRel * kLibraryRowHeight + 6.0f, 2.0f, kLibraryRowHeight - 15.0f, kAccent);
+        drawFitted(details, 41, y + 16, textWidthLimit, kSmall, selected ? kMuted : kFaint);
+        drawFavoriteMarker(293, cy, isFavorite(installed.id), rowColor);
     }
     drawScrollbar(kLibraryListTop, static_cast<float>(kLibraryRows) * kLibraryRowHeight - 3.0f, gInstalledGames.count,
                   kLibraryRows, gLibraryScrollAnim);
 
     char count[48];
-    std::snprintf(count, sizeof(count), L("%u jeu(x) installé(s)"), static_cast<unsigned>(gInstalledGames.count));
+    std::snprintf(count, sizeof(count), L("%u jeu(x)"), static_cast<unsigned>(gInstalledGames.count));
     drawBottomFooter(count);
+    if (footerIsIdle()) {
+        drawGhostButton(kRemoveX, kFooterButtonY, kRemoveW, kFooterButtonH, L("Désinstaller"), kBad);
+        drawButton(kLaunchX, kFooterButtonY, kLaunchW, kFooterButtonH, L("Lancer"), true);
+    }
 }
 
 void drawBottomUpdates() {
     const char* status = "";
     u32 statusTint = kMuted;
     hubStatus(&status, &statusTint);
+    const bool hubUpdate = hubUpdateAvailable();
+    const float textLimit = hubUpdate ? kHubButtonX - 24.0f : 290.0f;
 
-    drawCardOutlined(10, 42, 300, 64, kSurface, kBorder);
-    drawText("FLASH GAMES HUB", 22, 50, 0.28f, kFaint);
-    drawText(status, 22, 63, 0.46f, statusTint == kMuted ? kText : statusTint);
+    fillRound(6, 43, 308, 63, kSurface, 10.0f);
+    drawText("Flash Games Hub", 16, 46, kSmall, kFaint);
+    drawFitted(status, 16, 65, textLimit, kSmall, statusTint == kMuted ? kText : statusTint, true);
     char line[96];
     if (gHubManifestLoaded && gHubManifest.published) {
-        std::snprintf(line, sizeof(line), L("Installée %s  ·  Dernière %s"), kHubVersion, gHubManifest.latestVersion);
+        std::snprintf(line, sizeof(line), "v%s  \xE2\x80\xBA  v%s", kHubVersion, gHubManifest.latestVersion);
+        if (!hubUpdate) std::snprintf(line, sizeof(line), L("Installée %s"), kHubVersion);
     } else {
         std::snprintf(line, sizeof(line), L("Installée %s"), kHubVersion);
     }
-    char fitted[96];
-    fitText(line, hubUpdateAvailable() ? 174.0f : 276.0f, 0.32f, fitted, sizeof(fitted));
-    drawText(fitted, 22, 84, 0.32f, kMuted);
+    drawFitted(line, 16, 85, textLimit, kSmall, kMuted);
 
     const GamePackageState packageState = getGamePackageState();
-    if (hubUpdateAvailable()) {
-        drawButton(202, 56, 96, 34, L("Mettre à jour"), packageState == GamePackageState::Idle);
+    if (hubUpdate) {
+        drawButton(kHubButtonX, kHubButtonY, kHubButtonW, kHubButtonH, L("Mettre à jour"),
+                   packageState == GamePackageState::Idle);
     }
 
-    drawCardOutlined(10, 114, 300, 42, kSurface, kBorder);
-    drawText(L("JEUX INSTALLÉS"), 22, 121, 0.28f, kFaint);
+    fillRound(6, 111, 308, 54, kSurface, 10.0f);
+    drawText(L("Jeux installés"), 16, 113, kSmall, kFaint);
     if (!gInstalledGamesLoaded) {
-        drawText(L("Aucune donnée"), 22, 134, 0.40f, kMuted);
+        drawText(L("Aucune donnée"), 16, 130, kSmall, kMuted);
     } else {
         const std::size_t updates = countGameUpdates();
         if (updates == 0) std::snprintf(line, sizeof(line), "%s", L("Tout est à jour"));
         else std::snprintf(line, sizeof(line), L("%u mise(s) à jour disponible(s)"), static_cast<unsigned>(updates));
-        drawText(line, 22, 134, 0.40f, updates ? kAccent : kText);
+        drawFitted(line, 16, 130, 290, kSmall, updates ? kAccentText : kText, true);
     }
-
     std::size_t updateIndex = InstalledGameList::kMaxGames;
     const CatalogGame* updateGame = nullptr;
     if (firstGameUpdate(&updateIndex, &updateGame) && updateGame) {
         char updateLine[112];
-        std::snprintf(updateLine, sizeof(updateLine), "%.72s  %.11s -> %.11s", updateGame->name,
+        std::snprintf(updateLine, sizeof(updateLine), "%.72s  %.11s \xE2\x80\xBA %.11s", updateGame->name,
                       gInstalledGames.games[updateIndex].version, updateGame->version);
-        char fitted[112];
-        fitText(updateLine, 276, 0.30f, fitted, sizeof(fitted));
-        drawText(fitted, 22, 146, 0.30f, kMuted);
+        drawFitted(updateLine, 16, 147, 290, kSmall, kMuted);
     }
 
-    drawButton(kRefreshButtonX, kRefreshButtonY, 144.0f, kRefreshButtonH,
-               gDownloading ? L("Actualisation...") : L("Actualiser"), !gDownloading);
+    drawGhostButton(kRefreshButtonX, kRefreshButtonY, kRefreshButtonW, kRefreshButtonH,
+                    gDownloading ? L("Actualisation...") : L("Actualiser"), gDownloading ? kFaint : kText);
     const bool hasUpdate = firstGameUpdate(nullptr, nullptr);
-    const char* updateButtonLabel = packageState == GamePackageState::Downloading || packageState == GamePackageState::Installing ? L("Téléchargement...") :
-                                    hasUpdate ? (countGameUpdates() > 1 ? L("Tout mettre à jour") : L("Télécharger la mise à jour")) : L("Aucune mise à jour");
+    const char* updateButtonLabel =
+        packageState == GamePackageState::Downloading || packageState == GamePackageState::Installing
+            ? L("Téléchargement...")
+            : hasUpdate ? (countGameUpdates() > 1 ? L("Tout mettre à jour") : L("Mettre à jour"))
+                        : L("Aucune mise à jour");
     drawButton(kGameUpdateButtonX, kRefreshButtonY, kGameUpdateButtonW, kRefreshButtonH,
                updateButtonLabel, hasUpdate && packageState == GamePackageState::Idle);
     drawBottomFooter(nullptr);
 }
 
 void drawBottomStorage() {
-    drawCardOutlined(10, 42, 300, 164, kSurface, kBorder);
     if (!gStorageAvailable) {
-        drawCentered(L("Carte SD indisponible"), 160, 100, 0.5f, kText);
-        drawCentered(L("Les mesures s'afficheront ici."), 160, 126, 0.34f, kMuted);
+        drawPanelMessage(L("Carte SD indisponible"), L("Les mesures s'afficheront ici."));
         drawBottomFooter(nullptr);
         return;
     }
+    fillRound(6, 43, 308, 123, kSurface, 10.0f);
     const u64 used = gStorageTotalBytes > gStorageFreeBytes ? gStorageTotalBytes - gStorageFreeBytes : 0;
     const char* labels[5] = {L("Espace libre"), L("Espace utilisé"), L("Capacité totale"), L("Jeux installés"), L("Cache catalogue")};
-    u64 values[5] = {gStorageFreeBytes, used, gStorageTotalBytes, gCachedInstalledBytes, gCachedCatalogDataBytes};
+    const u64 values[5] = {gStorageFreeBytes, used, gStorageTotalBytes, gCachedInstalledBytes, gCachedCatalogDataBytes};
     for (int i = 0; i < 5; ++i) {
-        const float y = 47.0f + static_cast<float>(i) * 25.0f;
+        const float y = 46.0f + static_cast<float>(i) * 24.0f;
         char value[32];
         formatSize(values[i], value, sizeof(value));
-        drawText(labels[i], 24, y + 4, 0.34f, kMuted);
-        drawRight(value, 296, y + 3, 0.40f, kText);
-        if (i < 4) drawRect(24, y + 22, 272, 1, kBorder);
+        drawMiddle(labels[i], 16, y + 11, kSmall, kMuted);
+        drawRight(value, 304, y + 11 - lineHeight(kSmall) / 2.0f, kSmall, kText);
+        if (i < 4) drawRect(16, y + 22, 288, 1, kBorder);
     }
     drawButton(kClearCacheX, kClearCacheY, kClearCacheW, kClearCacheH, L("Vider le cache"), true);
     drawBottomFooter(nullptr);
 }
 
 void drawSwitch(float x, float y, bool on) {
-    constexpr float w = 38.0f;
-    constexpr float h = 18.0f;
-    drawPill(x, y, w, h, on ? kAccent : kBorder);
-    if (!on) drawPill(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, kSurface2);
-    C2D_DrawCircleSolid(on ? x + w - h / 2.0f : x + h / 2.0f, y + h / 2.0f, kDepth, 6.5f, on ? kWhite : kFaint);
+    drawPill(x, y, 36.0f, 18.0f, on ? kAccent : kBorder);
+    drawDot(on ? x + 27.0f : x + 9.0f, y + 9.0f, 7.0f, on ? kWhite : kMuted);
 }
 
-void drawSegmented(float x, float y, float width, float height, const char* left, const char* right,
-                   bool rightActive) {
-    drawPill(x, y, width, height, kSurface2);
-    const float half = width / 2.0f;
-    drawPill(x + 2.0f + (rightActive ? half - 2.0f : 0.0f), y + 2.0f, half - 2.0f, height - 4.0f, kAccent);
-    const float textY = y + (height - lineHeight(0.31f)) / 2.0f;
-    drawCentered(left, x + half / 2.0f, textY, 0.31f, rightActive ? kMuted : kOnAccent);
-    drawCentered(right, x + half + half / 2.0f, textY, 0.31f, rightActive ? kOnAccent : kMuted);
+void drawSegmented(float y, const char* left, const char* right, bool rightActive) {
+    drawPill(kSegmentX, y, kSegmentW, 19, kBg);
+    const float half = kSegmentW / 2.0f;
+    drawPill(kSegmentX + 1.0f + (rightActive ? half - 1.0f : 0.0f), y + 1.0f, half, 17, kAccent);
+    drawLabelCentered(left, kSegmentX, y, half, 19, kSmall, rightActive ? kMuted : kWhite);
+    drawLabelCentered(right, kSegmentX + half, y, half, 19, kSmall, rightActive ? kWhite : kMuted);
 }
 
 void drawBottomSettings() {
-    drawCardOutlined(10, 42, 300, 166, kSurface, kBorder);
-    drawText(L("LANGUE"), 22, 45, 0.30f, kFaint);
-    drawButton(kLangFrX, kLangY, kLangW, kLangH, "Français", gLang == 0);
-    drawButton(kLangEnX, kLangY, kLangW, kLangH, "English", gLang == 1);
-    const char* sort = gStoreSortMode == 1 ? L("Nom") :
-                       gStoreSortMode == 2 ? L("Taille") :
-                       gStoreSortMode == 3 ? L("Date") : L("Statut");
-    drawText(L("Vérification auto"), 22, 84, 0.31f, kMuted);
-    for (int divider = 0; divider < 4; ++divider) drawRect(22, 102.0f + 22.0f * divider, 276, 1, kBorder);
-    drawSwitch(260, 82.5f, gAutoCheckUpdates);
-    drawText(L("Format par défaut"), 22, 106, 0.31f, kMuted);
-    drawSegmented(190, 104, 108, 19, ".3dsx", ".cia", gDefaultCiaFormat);
-    drawText(L("Tri boutique"), 22, 128, 0.31f, kMuted);
-    drawPill(190, 125, 108, 19, kBorder);
-    drawPill(191, 126, 106, 17, gStoreSortMode != 0 ? kAccentDim : kSurface2);
-    drawCentered(sort, 244, 128, 0.31f, kText);
-    drawText(L("Contraste élevé"), 22, 150, 0.31f, kMuted);
-    drawSwitch(260, 148.5f, gHighContrast);
-    drawText(L("Texte agrandi"), 22, 172, 0.31f, kMuted);
-    drawSwitch(260, 170.5f, gLargeText);
+    for (int row = 0; row < kSettingsCount; ++row) {
+        const float y = kSettingsTop + static_cast<float>(row) * kSettingsRowHeight;
+        if (row == gSettingsSel) {
+            fillRound(6, y, 308, kSettingsRowHeight - 2, kAccentText);
+            fillRound(8, y + 1, 305, kSettingsRowHeight - 4, kSurface2, 6.0f);
+        } else {
+            fillRound(6, y, 308, kSettingsRowHeight - 2, kSurface);
+        }
+        const float cy = y + (kSettingsRowHeight - 2) / 2.0f;
+        drawFitted(L(kSettingInfo[row].title), 16, cy - lineHeight(kSmall) / 2.0f, kSegmentX - 24.0f,
+                   kSmall, kText);
+        if (row == 0) drawSegmented(cy - 9.5f, "FR", "EN", gLang == 1);
+        else if (row == 1) drawSwitch(270, cy - 9, gAutoCheckUpdates);
+        else if (row == 2) drawSegmented(cy - 9.5f, ".3dsx", ".cia", gDefaultCiaFormat);
+        else if (row == 3) {
+            drawPill(kSegmentX, cy - 9.5f, kSegmentW, 19, kBg);
+            drawChevron(kSegmentX + 10, cy, -1, kMuted);
+            drawChevron(kSegmentX + kSegmentW - 10, cy, 1, kMuted);
+            drawLabelCentered(settingValue(3), kSegmentX + 16, cy - 9.5f, kSegmentW - 32, 19, kSmall, kText);
+        } else if (row == 4) drawSwitch(270, cy - 9, gHighContrast);
+        else drawSwitch(270, cy - 9, gLargeText);
+    }
     drawBottomFooter(nullptr);
 }
 
-void drawModal(const char* title, const char* message, const char* cancelLabel, const char* confirmLabel) {
-    drawRect(0, 34, kBottomWidth, 174, C2D_Color32(0, 0, 0, 190));
-    drawCardOutlined(10, 50, 300, 150, kSurface, kBorder);
-    drawCentered(title, 160, 62, 0.43f, kText);
-    drawWrapped(cachedWrap(gModalWrap, message, 272, 0.32f, 4), 24, 84, 12.0f, 0.32f, kMuted);
-    drawButton(20, 156, 126, 28, cancelLabel, false);
-    drawButton(174, 156, 126, 28, confirmLabel, true);
+// Bouton de fenetre avec le bouton physique correspondant.
+void drawModalButton(float x, const char* key, const char* label, u32 fill) {
+    fillRound(x, kModalButtonY + 2, kModalButtonW, kModalButtonH, kShadow);
+    fillRound(x, kModalButtonY, kModalButtonW, kModalButtonH, fill);
+    const float cy = kModalButtonY + kModalButtonH / 2.0f;
+    char fitted[64];
+    fitText(label, kModalButtonW - 36.0f, kSmall, fitted, sizeof(fitted));
+    const float start = x + (kModalButtonW - (21.0f + textWidth(fitted, kSmall))) / 2.0f;
+    drawDot(start + 8, cy, 8, kWhite);
+    drawCentered(key, start + 8, cy - lineHeight(kSmall) / 2.0f, kSmall, kBar);
+    drawMiddle(fitted, start + 21, cy, kSmall, kWhite);
+}
+
+void drawModal(const char* title, const char* message, const char* cancelLabel, const char* confirmLabel,
+               u32 confirmFill = kAccent) {
+    drawRect(0, 0, kBottomWidth, kScreenHeight, C2D_Color32(0, 0, 0, 200));
+    fillRound(10, 46, 300, 158, kBorder, 11.0f);
+    fillRound(11, 47, 298, 156, kSurface, 10.0f);
+    drawFitted(title, 160.0f - std::min(280.0f, textWidth(title, kBody)) / 2.0f, 54, 280, kBody, kText, true);
+    const WrappedText& wrapped = cachedWrap(gModalWrap, message, 272, kSmall, gLargeText ? 2 : 4);
+    for (int i = 0; i < wrapped.count; ++i)
+        drawCentered(wrapped.lines[i], 160, 80 + i * (lineHeight(kSmall) + 3.0f), kSmall, kText);
+    drawModalButton(kModalCancelX, "B", cancelLabel, kSurface2);
+    drawModalButton(kModalConfirmX, "A", confirmLabel, confirmFill);
 }
 
 void drawBottomScreen() {
@@ -3759,13 +4028,20 @@ void drawBottomScreen() {
         default: drawBottomStorage(); break;
     }
     if (gConfirmUninstall) {
-        drawModal(L("Confirmer la désinstallation"), L("A pour confirmer la désinstallation"),
-                  L("Annuler"), L("Désinstaller"));
+        // On nomme le jeu : l'utilisateur sait exactement ce qu'il supprime.
+        const char* name = "";
+        if (gLibrarySel < gInstalledGames.count) {
+            const CatalogGame* game = findCatalogGame(gInstalledGames.games[gLibrarySel].id);
+            name = game && game->name[0] ? game->name : gInstalledGames.games[gLibrarySel].id;
+        }
+        drawModal(L("Confirmer la désinstallation"), name, L("Annuler"), L("Désinstaller"), kBadFill);
         if (selectedGameHasManagedSaves()) {
-            drawButton(70, 126, 180, 20, L(gDeleteSavesOnUninstall ? "Y : supprimer les sauvegardes" :
-                                          "Y : conserver les sauvegardes"), true);
+            drawGhostButton(kModalToggleX, kModalToggleY, kModalToggleW, kModalToggleH,
+                            L(gDeleteSavesOnUninstall ? "Y : supprimer les sauvegardes" :
+                                                        "Y : conserver les sauvegardes"),
+                            gDeleteSavesOnUninstall ? kBad : kText);
         } else {
-            drawCentered(L("Sauvegardes CIA gérées par le système"), 160, 130, 0.30f, kMuted);
+            drawCentered(L("Sauvegardes CIA gérées par le système"), 160, kModalToggleY + 6, kSmall, kMuted);
         }
     } else if (gConfirmReinstall) {
         drawModal(L("Réinstallation"),
@@ -3803,7 +4079,43 @@ void goToPage(int page) {
     if (gCurrentPage == kPageStorage) refreshStorageIfChanged();
 }
 
+// Modifie le reglage `row`. direction : -1 gauche, 1 droite, 0 bouton A / toucher.
+void activateSetting(int row, int direction) {
+    if (row == 0) {
+        setLanguage(direction < 0 ? 0 : direction > 0 ? 1 : (gLang == 0 ? 1 : 0));
+        return;
+    }
+    switch (row) {
+        case 1: gAutoCheckUpdates = !gAutoCheckUpdates; break;
+        case 2:
+            gDefaultCiaFormat = direction ? direction > 0 : !gDefaultCiaFormat;
+            gStoreCiaFormat = gDefaultCiaFormat;
+            break;
+        case 3:
+            gStoreSortMode = (gStoreSortMode + (direction < 0 ? 3 : 1)) % 4;
+            rebuildFilter();
+            break;
+        case 4:
+            gHighContrast = !gHighContrast;
+            kMuted = gHighContrast ? kText : kMutedDefault;
+            kFaint = gHighContrast ? kText : kFaintDefault;
+            break;
+        case 5:
+            gLargeText = !gLargeText;
+            // Les retours a la ligne doivent etre recalcules avec la nouvelle taille.
+            gDescriptionWrap.valid = gTopDescriptionWrap.valid = false;
+            gModalWrap.valid = gNotesWrap.valid = gHelpWrap.valid = false;
+            break;
+        default: return;
+    }
+    showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+}
+
 void moveSelection(int direction) {
+    if (gCurrentPage == kPageSettings) {
+        gSettingsSel = (gSettingsSel + kSettingsCount + (direction < 0 ? -1 : 1)) % kSettingsCount;
+        return;
+    }
     if (gCurrentPage == kPageStore && gStoreDetailOpen) {
         if (gStoreSel >= gFilteredCount || gGroupCount[gStoreSel] < 2) return;
         std::size_t members[6]{};
@@ -3835,7 +4147,8 @@ void jumpSelection(int direction) {
         else *sel = *sel + rows < count ? *sel + rows : count - 1;
         clampScroll(*sel, count, rows, scroll);
     };
-    if (gCurrentPage == kPageStore) jump(&gStoreSel, gFilteredCount, kStoreRows, &gStoreScroll);
+    if (gCurrentPage == kPageSettings) activateSetting(gSettingsSel, direction);
+    else if (gCurrentPage == kPageStore) jump(&gStoreSel, gFilteredCount, kStoreRows, &gStoreScroll);
     else if (gCurrentPage == kPageLibrary && gInstalledGamesLoaded)
         jump(&gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
 }
@@ -3898,46 +4211,49 @@ void handleStoreTouch(const touchPosition& touch) {
     if (gStoreDetailOpen) {
         const CatalogGame* game = activeStoreGame();
         const bool canChooseFormat = storeGameCanChooseFormat(game);
-        if (inside(touch, 0, kFooterY, kBottomWidth, kScreenHeight - kFooterY)) {
-            enqueueSelectedStoreGame();
-        } else if (game && inside(touch, 276, 44, 34, 24)) {
+        const float queueX = canChooseFormat ? kDetailFormatX + kDetailFormatW + 4.0f : kDetailFormatX;
+        const float actionX = queueX + kDetailQueueW + 4.0f;
+        if (game && inside(touch, 274, 43, 40, 26)) {
             toggleFavoriteId(game->id);
-        } else if (inside(touch, kStoreDetailBackX, kStoreDetailButtonY, 54, kStoreDetailButtonH)) {
+        } else if (inside(touch, kDetailBackX, kDetailButtonY, kDetailBackW, kDetailButtonH)) {
             closeStoreDetail();
-        } else if (inside(touch, kStoreDetailDownloadX, kStoreDetailButtonY, 136, kStoreDetailButtonH) ||
-                   (!canChooseFormat &&
-                    inside(touch, kStoreDetailFormatX, kStoreDetailButtonY, 226, kStoreDetailButtonH))) {
-            requestSelectedStoreDownload();
         } else if (canChooseFormat &&
-                   inside(touch, kStoreDetailFormatX, kStoreDetailButtonY, 84, kStoreDetailButtonH)) {
+                   inside(touch, kDetailFormatX, kDetailButtonY, kDetailFormatW, kDetailButtonH)) {
             gStoreCiaFormat = !gStoreCiaFormat;
+        } else if (inside(touch, queueX, kDetailButtonY, kDetailQueueW, kDetailButtonH)) {
+            enqueueSelectedStoreGame();
+        } else if (inside(touch, actionX, kDetailButtonY, 314.0f - actionX, kDetailButtonH)) {
+            requestSelectedStoreDownload();
         } else if (gStoreSel < gFilteredCount && gGroupCount[gStoreSel] > 1 &&
-                   inside(touch, 18, 82, 284, 20)) {
+                   inside(touch, kEpisodeX, kEpisodeY, 6 * kEpisodePitch, 20)) {
             std::size_t members[6]{};
             const std::size_t count = groupMembers(gStoreSel, members, 6);
-            const std::size_t episode = static_cast<std::size_t>((touch.px - 18) / 48);
-            if (episode < count && touch.px < 18.0f + static_cast<float>(count) * 48.0f) {
+            const std::size_t episode = static_cast<std::size_t>((touch.px - kEpisodeX) / kEpisodePitch);
+            if (episode < count) {
                 gStoreDetailGameIndex = members[episode];
                 gStoreScreenshotIndex = 0;
                 requestStoreScreenshot();
             }
-        } else if (game && game->screenshotCount > 1 && inside(touch, 18, 141, 284, 24)) {
+        } else if (game && game->screenshotCount > 1 && inside(touch, 12, kPagerY, 296, 22)) {
             gStoreScreenshotIndex = (gStoreScreenshotIndex + (touch.px < 160 ? game->screenshotCount - 1 : 1)) % game->screenshotCount;
             requestStoreScreenshot();
         }
         return;
     }
-    if (inside(touch, 10, kChipY, 86, kChipHeight)) {
+    if (inside(touch, kGenreChipX, kChipY, kGenreChipW, kChipHeight)) {
         cycleGenreFilter();
-    } else if (inside(touch, 100, kChipY, 91, kChipHeight)) {
+    } else if (inside(touch, kSearchChipX, kChipY, kSearchChipW, kChipHeight)) {
         editStoreSearch();
-    } else if (inside(touch, 195, kChipY, 54, kChipHeight)) {
+    } else if (inside(touch, kFavChipX, kChipY, kSmallChipW, kChipHeight)) {
         gFavoritesOnly = !gFavoritesOnly;
         rebuildFilter();
-    } else if (inside(touch, 253, kChipY, 57, kChipHeight)) {
+    } else if (inside(touch, kRandomChipX, kChipY, kSmallChipW, kChipHeight)) {
         selectRandomStoreGame();
     } else if (gFilteredCount == 0) {
         if (inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) resetFilters();
+    } else if (filtersActive() && footerIsIdle() &&
+               inside(touch, kResetX, kFooterButtonY, kResetW, kFooterButtonH)) {
+        resetFilters();
     } else if (inside(touch, 0, kStoreListTop, kBottomWidth, static_cast<float>(kStoreRows) * kStoreRowHeight)) {
         const std::size_t row = static_cast<std::size_t>((touch.py - kStoreListTop) / kStoreRowHeight);
         const std::size_t position = gStoreScroll + row;
@@ -3949,12 +4265,26 @@ void handleStoreTouch(const touchPosition& touch) {
     }
 }
 
+void requestUninstall() {
+    if (!gInstalledGamesLoaded || gLibrarySel >= gInstalledGames.count) return;
+    if (getGamePackageState() != GamePackageState::Idle) showToast(L("Téléchargement..."));
+    else gConfirmUninstall = true;
+}
+
 void handleLibraryTouch(const touchPosition& touch) {
     if (!gInstalledGamesLoaded || gInstalledGames.count == 0) {
         if (inside(touch, kPanelButtonX, kPanelButtonY, kPanelButtonW, kPanelButtonH)) goToPage(kPageStore);
         return;
     }
-    if (inside(touch, 10, 42, 300, 24)) {
+    if (footerIsIdle() && inside(touch, kRemoveX, kFooterButtonY, kRemoveW, kFooterButtonH)) {
+        requestUninstall();
+        return;
+    }
+    if (footerIsIdle() && inside(touch, kLaunchX, kFooterButtonY, kLaunchW, kFooterButtonH)) {
+        launchSelectedGame();
+        return;
+    }
+    if (inside(touch, 6, 43, 308, 27)) {
         const std::size_t recent = mostRecentlyPlayedIndex();
         if (recent < gInstalledGames.count) {
             gLibrarySel = recent;
@@ -3981,7 +4311,7 @@ void handleLibraryTouch(const touchPosition& touch) {
 
 void handleTouch(const touchPosition& touch) {
     if (gToastFrames == 0 && getGamePackageState() == GamePackageState::Downloading &&
-        inside(touch, 262, 212, 48, 18)) {
+        inside(touch, kCancelX, kCancelY, kCancelW, kCancelH)) {
         cancelCurrentDownload();
         return;
     }
@@ -3992,9 +4322,9 @@ void handleTouch(const touchPosition& touch) {
     if (gCurrentPage == kPageStore) handleStoreTouch(touch);
     else if (gCurrentPage == kPageLibrary) handleLibraryTouch(touch);
     else if (gCurrentPage == kPageUpdates) {
-        if (hubUpdateAvailable() && inside(touch, 202, 56, 96, 34)) {
+        if (hubUpdateAvailable() && inside(touch, kHubButtonX, kHubButtonY, kHubButtonW, kHubButtonH)) {
             requestHubUpdate();
-        } else if (inside(touch, kRefreshButtonX, kRefreshButtonY, 144.0f, kRefreshButtonH)) {
+        } else if (inside(touch, kRefreshButtonX, kRefreshButtonY, kRefreshButtonW, kRefreshButtonH)) {
             if (!gDownloading) refreshCatalog();
         } else if (inside(touch, kGameUpdateButtonX, kRefreshButtonY, kGameUpdateButtonW, kRefreshButtonH)) {
             requestAllGameUpdates();
@@ -4002,27 +4332,13 @@ void handleTouch(const touchPosition& touch) {
     } else if (gCurrentPage == kPageStorage) {
         if (inside(touch, kClearCacheX, kClearCacheY, kClearCacheW, kClearCacheH)) clearCatalogCache();
     } else if (gCurrentPage == kPageSettings) {
-        if (inside(touch, kLangFrX, kLangY, kLangW, kLangH)) setLanguage(0);
-        else if (inside(touch, kLangEnX, kLangY, kLangW, kLangH)) setLanguage(1);
-        else if (inside(touch, 14, 81, 292, 21)) {
-            gAutoCheckUpdates = !gAutoCheckUpdates;
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 14, 103, 292, 21)) {
-            gDefaultCiaFormat = !gDefaultCiaFormat;
-            gStoreCiaFormat = gDefaultCiaFormat;
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 14, 125, 292, 21)) {
-            gStoreSortMode = (gStoreSortMode + 1) % 4;
-            rebuildFilter();
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 14, 147, 292, 21)) {
-            gHighContrast = !gHighContrast;
-            kMuted = gHighContrast ? kText : kMutedDefault;
-            kFaint = gHighContrast ? kText : kFaintDefault;
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        } else if (inside(touch, 14, 169, 292, 21)) {
-            gLargeText = !gLargeText;
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
+        if (inside(touch, 6, kSettingsTop, 308, kSettingsCount * kSettingsRowHeight)) {
+            gSettingsSel = static_cast<int>((touch.py - kSettingsTop) / kSettingsRowHeight);
+            int direction = 0;
+            // Sur les selecteurs a deux choix, on vise directement la valeur touchee.
+            if ((gSettingsSel == 0 || gSettingsSel == 2) && touch.px >= kSegmentX)
+                direction = touch.px < kSegmentX + kSegmentW / 2.0f ? -1 : 1;
+            activateSetting(gSettingsSel, direction);
         }
     }
 }
@@ -4046,10 +4362,10 @@ void handleInput() {
             touchPosition touch{};
             hidTouchRead(&touch);
             if (gConfirmUninstall && selectedGameHasManagedSaves() &&
-                inside(touch, 70, 126, 180, 20)) {
+                inside(touch, kModalToggleX, kModalToggleY, kModalToggleW, kModalToggleH)) {
                 gDeleteSavesOnUninstall = !gDeleteSavesOnUninstall;
-            } else if (inside(touch, 174, 156, 126, 28)) acceptConfirmation();
-            else if (inside(touch, 20, 156, 126, 28)) cancelConfirmation();
+            } else if (inside(touch, kModalConfirmX, kModalButtonY, kModalButtonW, kModalButtonH)) acceptConfirmation();
+            else if (inside(touch, kModalCancelX, kModalButtonY, kModalButtonW, kModalButtonH)) cancelConfirmation();
         }
         return;
     }
@@ -4135,10 +4451,8 @@ void handleInput() {
         if (down & KEY_Y && gInstalledGamesLoaded && gLibrarySel < gInstalledGames.count) {
             toggleFavoriteId(gInstalledGames.games[gLibrarySel].id);
         }
-        if (down & KEY_B && gInstalledGamesLoaded && gLibrarySel < gInstalledGames.count) {
-            if (getGamePackageState() != GamePackageState::Idle) showToast(L("Téléchargement..."));
-            else gConfirmUninstall = true;
-        }
+        if (down & KEY_SELECT) requestUninstall();
+        if (down & KEY_B) goToPage(kPageStore);
     } else if (gCurrentPage == kPageUpdates) {
         if ((down & KEY_B) && getGamePackageState() == GamePackageState::Downloading) {
             cancelCurrentDownload();
@@ -4158,21 +4472,11 @@ void handleInput() {
     } else if (gCurrentPage == kPageStorage) {
         if (down & KEY_A) clearCatalogCache();
     } else if (gCurrentPage == kPageSettings) {
-        if (down & KEY_A) setLanguage(gLang == 0 ? 1 : 0);
-        if (down & KEY_Y) {
-            gAutoCheckUpdates = !gAutoCheckUpdates;
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        }
-        if (down & KEY_X) {
-            gDefaultCiaFormat = !gDefaultCiaFormat;
-            gStoreCiaFormat = gDefaultCiaFormat;
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        }
-        if (down & KEY_SELECT) {
-            gStoreSortMode = (gStoreSortMode + 1) % 4;
-            rebuildFilter();
-            showToast(saveSettings() ? L("Réglages enregistrés") : L("Échec de l'écriture sur la carte SD"));
-        }
+        if (down & KEY_A) activateSetting(gSettingsSel, 0);
+        // Raccourcis historiques conserves.
+        if (down & KEY_Y) activateSetting(1, 0);
+        if (down & KEY_X) activateSetting(2, 0);
+        if (down & KEY_SELECT) activateSetting(3, 0);
     }
 
     if (down & KEY_TOUCH) {
@@ -4366,17 +4670,23 @@ bool initializeGraphics() {
 }
 
 void drawStartupStatus(const char* status) {
+    static int step = 0;
+    constexpr int kSteps = 11;  // nombre d'appels dans main()
+    if (step < kSteps) ++step;
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C2D_TextBufClear(gTextBuffer);
     C2D_TargetClear(gTop, kBg);
     C2D_SceneBegin(gTop);
     C2D_DrawRectangle(0, 0, kDepth, kTopWidth, kScreenHeight,
                       kBgTop, kBgTop, kBgBottom, kBgBottom);
-    drawBold("Flash Games Hub", 28, 88, 0.9f, kText);
-    drawText(status, 28, 132, 0.42f, kMuted);
+    drawLogo(176, 56, 48);
+    drawCentered("Flash Games Hub", 200, 116, kTitle, kText);
+    drawPill(100, 152, 200, 6, kSurface2);
+    drawPill(100, 152, 200.0f * step / kSteps, 6, kAccentText);
+    drawCentered(status, 200, 168, kSmall, kMuted);
     C2D_TargetClear(gBottom, kBg);
     C2D_SceneBegin(gBottom);
-    drawText("Demarrage en cours...", 18, 108, 0.42f, kMuted);
+    drawCentered("Démarrage en cours...", 160, 112, kSmall, kMuted);
     C3D_FrameEnd(0);
     gspWaitForVBlank();
     // Le journal SD est volontairement desactive : une carte bloquee ne doit pas
@@ -4422,14 +4732,14 @@ int main() {
         gFonts[1] = C2D_FontLoad("romfs:/fonts/ui9.bcfnt");
         gFonts[2] = C2D_FontLoad("romfs:/fonts/ui11.bcfnt");
     }
-    drawStartupStatus("Ouverture des donnees...");
-    drawStartupStatus("Lecture des parametres...");
+    drawStartupStatus("Ouverture des données...");
+    drawStartupStatus("Lecture des paramètres...");
     loadSettings();
     gStoreCiaFormat = gDefaultCiaFormat;
     std::srand(static_cast<unsigned>(osGetTime()));
     drawStartupStatus("Lecture des favoris...");
     loadFavorites();
-    drawStartupStatus("Lecture de la bibliotheque...");
+    drawStartupStatus("Lecture de la bibliothèque...");
     gInstalledGamesLoaded = loadInstalledGames();
     drawStartupStatus("Lecture du manifeste Hub...");
     if (!safeMode && loadCachedHubManifest(&gHubManifest)) {
@@ -4437,9 +4747,9 @@ int main() {
     } else {
         gHubManifestLoaded = loadEmbeddedHubManifest();
     }
-    drawStartupStatus("Verification du catalogue SD...");
+    drawStartupStatus("Vérification du catalogue SD...");
     const bool hasCachedCatalog = !safeMode && loadCachedCatalog(&gCachedCatalog);
-    drawStartupStatus("Verification du catalogue integre...");
+    drawStartupStatus("Vérification du catalogue intégré...");
     const bool hasEmbeddedCatalog = loadEmbeddedCatalog(&gCatalog);
     if (hasCachedCatalog && (!hasEmbeddedCatalog || gCachedCatalog.catalogVersion >= gCatalog.catalogVersion)) {
         gCatalog = gCachedCatalog;
@@ -4461,7 +4771,7 @@ int main() {
     // Sans aucun catalogue local, on telecharge meme si la verification auto est desactivee.
     if (!safeMode && (gAutoCheckUpdates || !gCatalogLoaded)) startCatalogDownload(gCatalogLoaded ? gCatalog.catalogVersion : 0);
 
-    drawStartupStatus("Verification des jeux installes...");
+    drawStartupStatus("Vérification des jeux installés...");
     syncInstalledCiaGames();
     bool initialCiaSyncPending = false;
     while (aptMainLoop() && !gQuit) {

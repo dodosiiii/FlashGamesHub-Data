@@ -1,14 +1,95 @@
 #include "avm2_vm.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
 
 namespace f3d_avm2 {
 
 namespace {
+
+struct DisplayTransform {
+    double x = 0.0;
+    double y = 0.0;
+    double scale_x = 1.0;
+    double scale_y = 1.0;
+    double rotation = 0.0;
+};
+
+DisplayTransform display_world_transform(const std::shared_ptr<Avm2Object> &obj) {
+    std::vector<std::shared_ptr<Avm2Object>> chain;
+    for (auto cur = obj; cur; cur = cur->parent.lock()) chain.push_back(cur);
+    DisplayTransform out;
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+        const auto &node = *it;
+        const double a = out.rotation * (3.14159265358979323846 / 180.0);
+        const double ox = node->x * out.scale_x;
+        const double oy = node->y * out.scale_y;
+        out.x += ox * std::cos(a) - oy * std::sin(a);
+        out.y += ox * std::sin(a) + oy * std::cos(a);
+        out.scale_x *= node->scale_x;
+        out.scale_y *= node->scale_y;
+        out.rotation += node->rotation;
+    }
+    return out;
+}
+
+std::pair<double, double> display_local_to_global(const DisplayTransform &t, double x, double y) {
+    const double a = t.rotation * (3.14159265358979323846 / 180.0);
+    const double sx = x * t.scale_x;
+    const double sy = y * t.scale_y;
+    return {t.x + sx * std::cos(a) - sy * std::sin(a),
+            t.y + sx * std::sin(a) + sy * std::cos(a)};
+}
+
+std::pair<double, double> display_global_to_local(const DisplayTransform &t, double x, double y) {
+    const double a = -t.rotation * (3.14159265358979323846 / 180.0);
+    const double dx = x - t.x;
+    const double dy = y - t.y;
+    return {std::abs(t.scale_x) > 1e-12 ? (dx * std::cos(a) - dy * std::sin(a)) / t.scale_x : 0.0,
+            std::abs(t.scale_y) > 1e-12 ? (dx * std::sin(a) + dy * std::cos(a)) / t.scale_y : 0.0};
+}
+
+std::array<double, 4> display_local_bounds(const std::shared_ptr<Avm2Object> &obj) {
+    double left = 0.0, top = 0.0;
+    double right = obj ? obj->width : 0.0;
+    double bottom = obj ? obj->height : 0.0;
+    if (!obj) return {0.0, 0.0, 0.0, 0.0};
+    const std::vector<Avm2Object::GfxCommand> *commands = &obj->gfx_commands;
+    auto it = obj->props.find("__graphics");
+    if (commands->empty() && it != obj->props.end() && it->second.obj)
+        commands = &it->second.obj->gfx_commands;
+    if (right <= 0.0 || bottom <= 0.0) {
+        bool have = false;
+        for (const auto &g : *commands) {
+            const double x0 = std::min(g.x, g.w), x1 = std::max(g.x, g.w);
+            const double y0 = std::min(g.y, g.h), y1 = std::max(g.y, g.h);
+            if (!have) { left = x0; top = y0; right = x1; bottom = y1; have = true; }
+            else { left = std::min(left, x0); top = std::min(top, y0);
+                   right = std::max(right, x1); bottom = std::max(bottom, y1); }
+        }
+    }
+    return {left, top, right, bottom};
+}
+
+std::array<double, 4> display_global_bounds(const std::shared_ptr<Avm2Object> &obj) {
+    if (!obj) return {0.0, 0.0, 0.0, 0.0};
+    const auto b = display_local_bounds(obj);
+    const auto t = display_world_transform(obj);
+    const std::array<std::pair<double, double>, 4> corners = {
+        display_local_to_global(t, b[0], b[1]), display_local_to_global(t, b[2], b[1]),
+        display_local_to_global(t, b[0], b[3]), display_local_to_global(t, b[2], b[3])};
+    double left = corners[0].first, right = left, top = corners[0].second, bottom = top;
+    for (const auto &p : corners) {
+        left = std::min(left, p.first); right = std::max(right, p.first);
+        top = std::min(top, p.second); bottom = std::max(bottom, p.second);
+    }
+    return {left, top, right, bottom};
+}
 
 int64_t now_ms() {
     using namespace std::chrono;
@@ -49,8 +130,7 @@ void install_event_dispatcher(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
         [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) -> Avm2Value {
             if (self.type == Avm2ValueType::Object && self.obj && !args.empty()) {
                 Avm2Value type_v = v.get_property(args[0], "type");
-                v.dispatch_event(self.obj, type_v.to_string());
-                return Avm2Value::make_bool(true);
+                return Avm2Value::make_bool(v.dispatch_event(self.obj, type_v.to_string(), args[0].obj));
             }
             return Avm2Value::make_bool(false);
         });
@@ -107,41 +187,67 @@ void install_display_props(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
         return Avm2Value::make_null();
     });
     vm.add_native_getter(cls, "loaderInfo", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        if (auto st = v.stage()) {
+            auto it = st->props.find("loaderInfo");
+            if (it != st->props.end() && it->second.type == Avm2ValueType::Object && it->second.obj) {
+                return it->second;
+            }
+        }
         auto li = v.create_object(v.find_class("flash.display.LoaderInfo"));
         li->props["bytesLoaded"] = Avm2Value::make_uint(100);
         li->props["bytesTotal"] = Avm2Value::make_uint(100);
         li->props["url"] = Avm2Value::make_string("app:/game.swf");
         li->props["parameters"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
-        return Avm2Value::make_object(li);
+        Avm2Value val = Avm2Value::make_object(li);
+        if (auto st = v.stage()) st->props["loaderInfo"] = val;
+        return val;
     });
-    vm.add_native_getter(cls, "mouseX", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
-        return Avm2Value::make_number(0.0);
+    vm.add_native_getter(cls, "mouseX", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_number(v.pointer_x());
     });
-    vm.add_native_getter(cls, "mouseY", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
-        return Avm2Value::make_number(0.0);
+    vm.add_native_getter(cls, "mouseY", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_number(v.pointer_y());
     });
-    vm.add_native_method(cls, "hitTestObject", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
-        return Avm2Value::make_bool(false);
+    vm.add_native_method(cls, "hitTestObject", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (!self.obj || args.empty() || !args[0].obj) return Avm2Value::make_bool(false);
+        const auto a = display_global_bounds(self.obj);
+        const auto b = display_global_bounds(args[0].obj);
+        return Avm2Value::make_bool(a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]);
     });
-    vm.add_native_method(cls, "hitTestPoint", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
-        return Avm2Value::make_bool(false);
+    vm.add_native_method(cls, "hitTestPoint", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (!self.obj || args.size() < 2) return Avm2Value::make_bool(false);
+        const auto p = display_global_to_local(display_world_transform(self.obj), args[0].to_number(), args[1].to_number());
+        const auto b = display_local_bounds(self.obj);
+        return Avm2Value::make_bool(p.first >= b[0] && p.first <= b[2] && p.second >= b[1] && p.second <= b[3]);
     });
-    vm.add_native_method(cls, "localToGlobal", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
-        return args.empty() ? Avm2Value::make_object(v.create_object(v.find_class("flash.geom.Point"))) : args[0];
+    vm.add_native_method(cls, "localToGlobal", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (args.empty()) return Avm2Value::make_object(v.create_object(v.find_class("flash.geom.Point")));
+        const auto p = display_local_to_global(display_world_transform(self.obj),
+            v.get_property(args[0], "x").to_number(), v.get_property(args[0], "y").to_number());
+        return v.construct_class(v.find_class("flash.geom.Point"), {Avm2Value::make_number(p.first), Avm2Value::make_number(p.second)});
     });
-    vm.add_native_method(cls, "globalToLocal", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
-        return args.empty() ? Avm2Value::make_object(v.create_object(v.find_class("flash.geom.Point"))) : args[0];
+    vm.add_native_method(cls, "globalToLocal", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (args.empty()) return Avm2Value::make_object(v.create_object(v.find_class("flash.geom.Point")));
+        const auto p = display_global_to_local(display_world_transform(self.obj),
+            v.get_property(args[0], "x").to_number(), v.get_property(args[0], "y").to_number());
+        return v.construct_class(v.find_class("flash.geom.Point"), {Avm2Value::make_number(p.first), Avm2Value::make_number(p.second)});
     });
-    vm.add_native_method(cls, "getBounds", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_method(cls, "getBounds", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        const auto b = display_global_bounds(self.obj);
         auto r = v.create_object(v.find_class("flash.geom.Rectangle"));
-        r->props["x"] = Avm2Value::make_number(0);
-        r->props["y"] = Avm2Value::make_number(0);
-        r->props["width"] = Avm2Value::make_number(0);
-        r->props["height"] = Avm2Value::make_number(0);
+        r->props["x"] = Avm2Value::make_number(b[0]);
+        r->props["y"] = Avm2Value::make_number(b[1]);
+        r->props["width"] = Avm2Value::make_number(std::max(0.0, b[2] - b[0]));
+        r->props["height"] = Avm2Value::make_number(std::max(0.0, b[3] - b[1]));
         return Avm2Value::make_object(r);
     });
-    vm.add_native_method(cls, "getRect", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_method(cls, "getRect", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        const auto b = display_local_bounds(self.obj);
         auto r = v.create_object(v.find_class("flash.geom.Rectangle"));
+        r->props["x"] = Avm2Value::make_number(b[0]);
+        r->props["y"] = Avm2Value::make_number(b[1]);
+        r->props["width"] = Avm2Value::make_number(std::max(0.0, b[2] - b[0]));
+        r->props["height"] = Avm2Value::make_number(std::max(0.0, b[3] - b[1]));
         return Avm2Value::make_object(r);
     });
 }
@@ -150,6 +256,14 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
     vm.add_native_method(cls, "addChild", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty() && args[0].obj) {
             auto child = args[0].obj;
+            for (auto ancestor = self.obj; ancestor; ancestor = ancestor->parent.lock()) {
+                if (ancestor == child) return args[0];
+            }
+            if (auto old_parent = child->parent.lock()) {
+                auto &old_children = old_parent->children;
+                old_children.erase(std::remove(old_children.begin(), old_children.end(), child), old_children.end());
+            }
+            self.obj->children.erase(std::remove(self.obj->children.begin(), self.obj->children.end(), child), self.obj->children.end());
             self.obj->children.push_back(child);
             child->parent = self.obj;
             v.dispatch_event(child, "added");
@@ -163,7 +277,15 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
     vm.add_native_method(cls, "addChildAt", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && args.size() >= 2 && args[0].obj) {
             auto child = args[0].obj;
-            size_t idx = static_cast<size_t>(std::max(0, args[1].to_int()));
+            for (auto ancestor = self.obj; ancestor; ancestor = ancestor->parent.lock()) {
+                if (ancestor == child) return args[0];
+            }
+            if (auto old_parent = child->parent.lock()) {
+                auto &old_children = old_parent->children;
+                old_children.erase(std::remove(old_children.begin(), old_children.end(), child), old_children.end());
+            }
+            self.obj->children.erase(std::remove(self.obj->children.begin(), self.obj->children.end(), child), self.obj->children.end());
+            size_t idx = static_cast<size_t>(std::max<int32_t>(0, args[1].to_int()));
             if (idx > self.obj->children.size()) idx = self.obj->children.size();
             self.obj->children.insert(self.obj->children.begin() + static_cast<ptrdiff_t>(idx), child);
             child->parent = self.obj;
@@ -183,7 +305,7 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
     });
     vm.add_native_method(cls, "removeChildAt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty()) {
-            size_t idx = static_cast<size_t>(std::max(0, args[0].to_int()));
+            size_t idx = static_cast<size_t>(std::max<int32_t>(0, args[0].to_int()));
             if (idx < self.obj->children.size()) {
                 auto c = self.obj->children[idx];
                 self.obj->children.erase(self.obj->children.begin() + static_cast<ptrdiff_t>(idx));
@@ -195,7 +317,7 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
     });
     vm.add_native_method(cls, "getChildAt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty()) {
-            size_t idx = static_cast<size_t>(std::max(0, args[0].to_int()));
+            size_t idx = static_cast<size_t>(std::max<int32_t>(0, args[0].to_int()));
             if (idx < self.obj->children.size()) return Avm2Value::make_object(self.obj->children[idx]);
         }
         return Avm2Value::make_null();
@@ -217,7 +339,27 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
         }
         return Avm2Value::make_int(-1);
     });
-    vm.add_native_method(cls, "setChildIndex", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_method(cls, "setChildIndex", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 2 && args[0].obj) {
+            auto &children = self.obj->children;
+            auto it = std::find(children.begin(), children.end(), args[0].obj);
+            if (it != children.end()) {
+                auto child = *it;
+                children.erase(it);
+                const size_t idx = std::min<size_t>(static_cast<size_t>(std::max<int32_t>(0, args[1].to_int())), children.size());
+                children.insert(children.begin() + static_cast<ptrdiff_t>(idx), child);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(cls, "swapChildrenAt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 2) {
+            const int32_t ai = args[0].to_int(), bi = args[1].to_int();
+            if (ai >= 0 && bi >= 0 && static_cast<size_t>(ai) < self.obj->children.size() &&
+                static_cast<size_t>(bi) < self.obj->children.size()) {
+                std::swap(self.obj->children[static_cast<size_t>(ai)], self.obj->children[static_cast<size_t>(bi)]);
+            }
+        }
         return Avm2Value::make_undefined();
     });
     vm.add_native_method(cls, "contains", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
@@ -254,11 +396,104 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.register_native_class("", "int", obj_cls);
     vm.register_native_class("", "uint", obj_cls);
     vm.register_native_class("", "Number", obj_cls);
-    vm.register_native_class("", "RegExp", obj_cls);
-    vm.register_native_class("", "Date", obj_cls);
-    vm.register_native_class("", "Error", obj_cls);
-    vm.register_native_class("", "XML", obj_cls);
-    vm.register_native_class("", "XMLList", obj_cls);
+    auto re_cls = vm.register_native_class("", "RegExp", obj_cls);
+    re_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["source"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
+            self.obj->props["global"] = Avm2Value::make_bool(args.size() > 1 && args[1].to_string().find('g') != std::string::npos);
+            self.obj->props["ignoreCase"] = Avm2Value::make_bool(args.size() > 1 && args[1].to_string().find('i') != std::string::npos);
+        }
+        return self;
+    };
+    vm.add_native_method(re_cls, "test", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (args.empty()) return Avm2Value::make_bool(false);
+        std::string src = v.get_property(self, "source").to_string();
+        std::string txt = args[0].to_string();
+        return Avm2Value::make_bool(src.empty() || txt.find(src) != std::string::npos);
+    });
+    auto date_cls = vm.register_native_class("", "Date", obj_cls);
+    date_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            double ms = args.empty() ? static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::system_clock::now().time_since_epoch()).count())
+                                     : args[0].to_number();
+            self.obj->props["__ms"] = Avm2Value::make_number(ms);
+        }
+        return self;
+    };
+    vm.add_native_method(date_cls, "getTime", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return v.get_property(self, "__ms");
+    });
+    vm.add_native_static_method(date_cls, "now", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_number(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count()));
+    });
+    auto err_cls = vm.register_native_class("", "Error", obj_cls);
+    err_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["name"] = Avm2Value::make_string("Error");
+            self.obj->props["message"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
+            self.obj->props["errorID"] = args.size() > 1 ? args[1] : Avm2Value::make_int(0);
+        }
+        return self;
+    };
+    vm.add_native_method(err_cls, "getStackTrace", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj) return Avm2Value::make_string("");
+        auto mit = self.obj->props.find("message");
+        auto nit = self.obj->props.find("name");
+        return Avm2Value::make_string(
+            (nit != self.obj->props.end() ? nit->second.to_string() : std::string("Error")) +
+            ": " + (mit != self.obj->props.end() ? mit->second.to_string() : std::string("")));
+    });
+    vm.add_native_method(err_cls, "toString", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj) return Avm2Value::make_string("Error");
+        auto nit = self.obj->props.find("name");
+        auto mit = self.obj->props.find("message");
+        std::string nm = nit != self.obj->props.end() ? nit->second.to_string() : "Error";
+        std::string msg = mit != self.obj->props.end() ? mit->second.to_string() : "";
+        return Avm2Value::make_string(msg.empty() ? nm : (nm + ": " + msg));
+    });
+    auto xml_cls = vm.register_native_class("", "XML", obj_cls);
+    xml_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->text = args.empty() ? "" : args[0].to_string();
+            // Extract root tag name if present
+            size_t lt = self.obj->text.find('<');
+            if (lt != std::string::npos && lt + 1 < self.obj->text.size() && self.obj->text[lt + 1] != '?') {
+                size_t end = self.obj->text.find_first_of(" >/\t\n\r", lt + 1);
+                if (end != std::string::npos) self.obj->name = self.obj->text.substr(lt + 1, end - lt - 1);
+            }
+        }
+        return self;
+    };
+    vm.add_native_method(xml_cls, "name", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_string(s.obj ? s.obj->name : "");
+    });
+    vm.add_native_method(xml_cls, "toXMLString", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_string(s.obj ? s.obj->text : "");
+    });
+    vm.add_native_method(xml_cls, "toString", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_string(s.obj ? s.obj->text : "");
+    });
+    vm.add_native_method(xml_cls, "length", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_int(1);
+    });
+    vm.add_native_method(xml_cls, "attribute", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && !a.empty()) {
+            std::string key = a[0].to_string() + "=\"";
+            size_t p = s.obj->text.find(key);
+            if (p != std::string::npos) {
+                p += key.size();
+                size_t q = s.obj->text.find('"', p);
+                if (q != std::string::npos) return Avm2Value::make_string(s.obj->text.substr(p, q - p));
+            }
+        }
+        return Avm2Value::make_string("");
+    });
+    auto xmll_cls = vm.register_native_class("", "XMLList", obj_cls);
+    vm.add_native_method(xmll_cls, "length", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_int(s.obj && s.obj->is_array ? static_cast<int32_t>(s.obj->array_items.size()) : 0);
+    });
     vm.register_native_class("", "Namespace", obj_cls);
     vm.register_native_class("", "QName", obj_cls);
 
@@ -277,25 +512,36 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.add_native_method(str_cls, "indexOf", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (args.empty()) return Avm2Value::make_int(-1);
         std::string s = self.to_string();
-        size_t start = args.size() > 1 ? static_cast<size_t>(std::max(0, args[1].to_int())) : 0;
+        size_t start = args.size() > 1 ? static_cast<size_t>(std::max<int32_t>(0, args[1].to_int())) : 0;
         size_t pos = s.find(args[0].to_string(), start);
         return Avm2Value::make_int(pos == std::string::npos ? -1 : static_cast<int32_t>(pos));
     });
     vm.add_native_method(str_cls, "substr", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         std::string s = self.to_string();
         int32_t start = args.empty() ? 0 : args[0].to_int();
-        if (start < 0) start = std::max(0, static_cast<int32_t>(s.size()) + start);
+        if (start < 0) start = std::max<int32_t>(0, static_cast<int32_t>(s.size()) + start);
         if (static_cast<size_t>(start) >= s.size()) return Avm2Value::make_string("");
-        size_t len = args.size() > 1 ? static_cast<size_t>(std::max(0, args[1].to_int())) : s.size();
+        size_t len = args.size() > 1 ? static_cast<size_t>(std::max<int32_t>(0, args[1].to_int())) : s.size();
         return Avm2Value::make_string(s.substr(static_cast<size_t>(start), len));
     });
     vm.add_native_method(str_cls, "substring", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         std::string s = self.to_string();
-        int32_t a = args.empty() ? 0 : std::max(0, args[0].to_int());
-        int32_t b = args.size() > 1 ? std::max(0, args[1].to_int()) : static_cast<int32_t>(s.size());
+        int32_t a = args.empty() ? 0 : std::max<int32_t>(0, args[0].to_int());
+        int32_t b = args.size() > 1 ? std::max<int32_t>(0, args[1].to_int()) : static_cast<int32_t>(s.size());
         if (a > b) std::swap(a, b);
         if (static_cast<size_t>(a) >= s.size()) return Avm2Value::make_string("");
         return Avm2Value::make_string(s.substr(static_cast<size_t>(a), static_cast<size_t>(b - a)));
+    });
+    vm.add_native_method(str_cls, "replace", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        std::string s = self.to_string();
+        if (args.size() < 2) return Avm2Value::make_string(s);
+        std::string pat = args[0].obj ? args[0].obj->props["source"].to_string() : args[0].to_string();
+        std::string rep = args[1].to_string();
+        if (!pat.empty()) {
+            size_t p = s.find(pat);
+            if (p != std::string::npos) s.replace(p, pat.size(), rep);
+        }
+        return Avm2Value::make_string(s);
     });
     vm.add_native_method(str_cls, "split", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         std::string s = self.to_string();
@@ -325,7 +571,7 @@ void install_avm2_builtins(Avm2VM &vm) {
         if (self.obj) {
             self.obj->is_array = true;
             if (args.size() == 1 && args[0].is_numeric()) {
-                int32_t n = std::max(0, args[0].to_int());
+                int32_t n = std::max<int32_t>(0, args[0].to_int());
                 self.obj->array_items.resize(static_cast<size_t>(n), Avm2Value::make_undefined());
             } else {
                 self.obj->array_items = args;
@@ -358,7 +604,7 @@ void install_avm2_builtins(Avm2VM &vm) {
     });
     vm.add_native_method(arr_cls, "indexOf", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && self.obj->is_array && !args.empty()) {
-            size_t start = args.size() > 1 ? static_cast<size_t>(std::max(0, args[1].to_int())) : 0;
+            size_t start = args.size() > 1 ? static_cast<size_t>(std::max<int32_t>(0, args[1].to_int())) : 0;
             for (size_t i = start; i < self.obj->array_items.size(); ++i) {
                 if (self.obj->array_items[i].strict_equals(args[0])) return Avm2Value::make_int(static_cast<int32_t>(i));
             }
@@ -381,9 +627,9 @@ void install_avm2_builtins(Avm2VM &vm) {
         if (self.obj && self.obj->is_array && !args.empty()) {
             auto &items = self.obj->array_items;
             int32_t start = args[0].to_int();
-            if (start < 0) start = std::max(0, static_cast<int32_t>(items.size()) + start);
+            if (start < 0) start = std::max<int32_t>(0, static_cast<int32_t>(items.size()) + start);
             size_t s = std::min<size_t>(static_cast<size_t>(start), items.size());
-            size_t del = args.size() > 1 ? std::min<size_t>(static_cast<size_t>(std::max(0, args[1].to_int())), items.size() - s) : (items.size() - s);
+            size_t del = args.size() > 1 ? std::min<size_t>(static_cast<size_t>(std::max<int32_t>(0, args[1].to_int())), items.size() - s) : (items.size() - s);
             for (size_t i = 0; i < del; ++i) removed.push_back(items[s + i]);
             items.erase(items.begin() + static_cast<ptrdiff_t>(s), items.begin() + static_cast<ptrdiff_t>(s + del));
             for (size_t i = 2; i < args.size(); ++i) {
@@ -396,8 +642,8 @@ void install_avm2_builtins(Avm2VM &vm) {
         std::vector<Avm2Value> out;
         if (self.obj && self.obj->is_array) {
             auto &items = self.obj->array_items;
-            size_t a = args.empty() ? 0 : std::min<size_t>(static_cast<size_t>(std::max(0, args[0].to_int())), items.size());
-            size_t b = args.size() > 1 ? std::min<size_t>(static_cast<size_t>(std::max(0, args[1].to_int())), items.size()) : items.size();
+            size_t a = args.empty() ? 0 : std::min<size_t>(static_cast<size_t>(std::max<int32_t>(0, args[0].to_int())), items.size());
+            size_t b = args.size() > 1 ? std::min<size_t>(static_cast<size_t>(std::max<int32_t>(0, args[1].to_int())), items.size()) : items.size();
             for (size_t i = a; i < b; ++i) out.push_back(items[i]);
         }
         return Avm2Value::make_object(v.create_array(std::move(out)));
@@ -494,10 +740,38 @@ void install_avm2_builtins(Avm2VM &vm) {
     });
     make_global_fn("getDefinitionByName", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
         if (args.empty()) return Avm2Value::make_null();
-        auto cls = v.find_class(args[0].to_string());
+        auto cls = v.resolve_class(args[0].to_string());
         if (cls) return Avm2Value::make_class(cls);
         v.record_compat("AVM2.getDefinitionByName:" + args[0].to_string());
         return Avm2Value::make_null();
+    });
+    make_global_fn("setTimeout", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (args.size() >= 2 && args[0].type == Avm2ValueType::Function && args[0].fn) {
+            std::vector<Avm2Value> cb_args(args.begin() + 2, args.end());
+            return Avm2Value::make_uint(v.schedule_callback(args[0].fn, args[1].to_number(), false, cb_args));
+        }
+        return Avm2Value::make_uint(0);
+    });
+    make_global_fn("setInterval", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (args.size() >= 2 && args[0].type == Avm2ValueType::Function && args[0].fn) {
+            std::vector<Avm2Value> cb_args(args.begin() + 2, args.end());
+            return Avm2Value::make_uint(v.schedule_callback(args[0].fn, args[1].to_number(), true, cb_args));
+        }
+        return Avm2Value::make_uint(0);
+    });
+    make_global_fn("clearTimeout", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (!args.empty()) v.clear_scheduled(args[0].to_uint());
+        return Avm2Value::make_undefined();
+    });
+    make_global_fn("clearInterval", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (!args.empty()) v.clear_scheduled(args[0].to_uint());
+        return Avm2Value::make_undefined();
+    });
+    make_global_fn("getQualifiedClassName", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (args.empty()) return Avm2Value::make_string("");
+        if (args[0].type == Avm2ValueType::Class && args[0].cls) return Avm2Value::make_string(args[0].cls->full_name);
+        if (args[0].type == Avm2ValueType::Object && args[0].obj && args[0].obj->cls) return Avm2Value::make_string(args[0].obj->cls->full_name);
+        return Avm2Value::make_string(args[0].type_of());
     });
     make_global_fn("describeType", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
         return Avm2Value::make_object(v.create_object(v.find_class("XML")));
@@ -505,6 +779,15 @@ void install_avm2_builtins(Avm2VM &vm) {
 
     // flash.events
     auto ev_cls = vm.register_native_class("flash.events", "Event", obj_cls);
+    ev_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["type"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
+            self.obj->props["bubbles"] = Avm2Value::make_bool(args.size() > 1 && args[1].to_bool());
+            self.obj->props["cancelable"] = Avm2Value::make_bool(args.size() > 2 && args[2].to_bool());
+            self.obj->props["defaultPrevented"] = Avm2Value::make_bool(false);
+        }
+        return self;
+    };
     ev_cls->static_object->props["ENTER_FRAME"] = Avm2Value::make_string("enterFrame");
     ev_cls->static_object->props["ADDED_TO_STAGE"] = Avm2Value::make_string("addedToStage");
     ev_cls->static_object->props["REMOVED_FROM_STAGE"] = Avm2Value::make_string("removedFromStage");
@@ -513,8 +796,22 @@ void install_avm2_builtins(Avm2VM &vm) {
     ev_cls->static_object->props["RESIZE"] = Avm2Value::make_string("resize");
     ev_cls->static_object->props["CHANGE"] = Avm2Value::make_string("change");
     ev_cls->static_object->props["SOUND_COMPLETE"] = Avm2Value::make_string("soundComplete");
-    vm.add_native_method(ev_cls, "stopPropagation", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
-    vm.add_native_method(ev_cls, "preventDefault", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
+    vm.add_native_method(ev_cls, "stopPropagation", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) self.obj->props["__propagationStopped"] = Avm2Value::make_bool(true);
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ev_cls, "stopImmediatePropagation", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["__immediatePropagationStopped"] = Avm2Value::make_bool(true);
+            self.obj->props["__propagationStopped"] = Avm2Value::make_bool(true);
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ev_cls, "preventDefault", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && v.get_property(self, "cancelable").to_bool())
+            self.obj->props["defaultPrevented"] = Avm2Value::make_bool(true);
+        return Avm2Value::make_undefined();
+    });
 
     auto mouse_ev = vm.register_native_class("flash.events", "MouseEvent", ev_cls);
     mouse_ev->static_object->props["CLICK"] = Avm2Value::make_string("click");
@@ -533,6 +830,10 @@ void install_avm2_builtins(Avm2VM &vm) {
     auto timer_ev = vm.register_native_class("flash.events", "TimerEvent", ev_cls);
     timer_ev->static_object->props["TIMER"] = Avm2Value::make_string("timer");
     timer_ev->static_object->props["TIMER_COMPLETE"] = Avm2Value::make_string("timerComplete");
+
+    auto context_menu_ev = vm.register_native_class("flash.events", "ContextMenuEvent", ev_cls);
+    context_menu_ev->static_object->props["MENU_ITEM_SELECT"] = Avm2Value::make_string("menuItemSelect");
+    context_menu_ev->static_object->props["MENU_SELECT"] = Avm2Value::make_string("menuSelect");
 
     vm.register_native_class("flash.events", "ProgressEvent", ev_cls);
     vm.register_native_class("flash.events", "IOErrorEvent", ev_cls);
@@ -570,34 +871,85 @@ void install_avm2_builtins(Avm2VM &vm) {
 
     auto mc_cls = vm.register_native_class("flash.display", "MovieClip", sprite_cls);
     mc_cls->is_display_class = true;
-    vm.add_native_method(mc_cls, "play", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
-        if (self.obj) self.obj->playing = true;
+    vm.add_native_method(mc_cls, "play", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->playing = true;
+            v.sync_root_timeline(self.obj);
+        }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(mc_cls, "stop", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
-        if (self.obj) self.obj->playing = false;
+    vm.add_native_method(mc_cls, "stop", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->playing = false;
+            v.sync_root_timeline(self.obj);
+        }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(mc_cls, "gotoAndPlay", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+    vm.add_native_method(mc_cls, "addFrameScript", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            for (size_t i = 0; i + 1 < args.size(); i += 2) {
+                uint32_t frame_1based = static_cast<uint32_t>(std::max<int32_t>(0, args[i].to_int())) + 1;
+                if (args[i + 1].type == Avm2ValueType::Function && args[i + 1].fn) {
+                    self.obj->frame_scripts[frame_1based] = args[i + 1].fn;
+                } else if (args[i + 1].is_null_or_undefined()) {
+                    self.obj->frame_scripts.erase(frame_1based);
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(mc_cls, "gotoAndPlay", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty()) {
             self.obj->playing = true;
-            if (args[0].is_numeric()) self.obj->current_frame = std::max<uint32_t>(1, args[0].to_uint());
+            if (args[0].is_numeric()) {
+                self.obj->current_frame = std::min(self.obj->total_frames,
+                    std::max<uint32_t>(1, args[0].to_uint()));
+                v.sync_root_timeline(self.obj);
+                v.run_frame_script(self.obj);
+            } else {
+                auto it = self.obj->frame_labels.find(args[0].to_string());
+                if (it != self.obj->frame_labels.end()) {
+                    self.obj->current_frame = std::min(self.obj->total_frames, it->second);
+                    v.run_frame_script(self.obj);
+                }
+                v.sync_root_timeline(self.obj);
+            }
         }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(mc_cls, "gotoAndStop", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+    vm.add_native_method(mc_cls, "gotoAndStop", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty()) {
             self.obj->playing = false;
-            if (args[0].is_numeric()) self.obj->current_frame = std::max<uint32_t>(1, args[0].to_uint());
+            if (args[0].is_numeric()) {
+                self.obj->current_frame = std::min(self.obj->total_frames,
+                    std::max<uint32_t>(1, args[0].to_uint()));
+                v.sync_root_timeline(self.obj);
+                v.run_frame_script(self.obj);
+            } else {
+                auto it = self.obj->frame_labels.find(args[0].to_string());
+                if (it != self.obj->frame_labels.end()) {
+                    self.obj->current_frame = std::min(self.obj->total_frames, it->second);
+                    v.run_frame_script(self.obj);
+                }
+                v.sync_root_timeline(self.obj);
+            }
         }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(mc_cls, "nextFrame", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
-        if (self.obj && self.obj->current_frame < self.obj->total_frames) self.obj->current_frame++;
+    vm.add_native_method(mc_cls, "nextFrame", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->current_frame < self.obj->total_frames) {
+            self.obj->current_frame++;
+            v.sync_root_timeline(self.obj);
+            v.run_frame_script(self.obj);
+        }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(mc_cls, "prevFrame", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
-        if (self.obj && self.obj->current_frame > 1) self.obj->current_frame--;
+    vm.add_native_method(mc_cls, "prevFrame", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->current_frame > 1) {
+            self.obj->current_frame--;
+            v.sync_root_timeline(self.obj);
+            v.run_frame_script(self.obj);
+        }
         return Avm2Value::make_undefined();
     });
     vm.add_native_getter(mc_cls, "currentFrame", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
@@ -615,15 +967,630 @@ void install_avm2_builtins(Avm2VM &vm) {
     auto stage_cls = vm.register_native_class("flash.display", "Stage", cont_cls);
     stage_cls->is_display_class = true;
     auto gfx_cls = vm.register_native_class("flash.display", "Graphics", obj_cls);
-    for (const char *m : {"clear", "beginFill", "beginGradientFill", "endFill", "lineStyle", "moveTo", "lineTo", "curveTo", "drawRect", "drawRoundRect", "drawCircle", "drawEllipse"}) {
-        vm.add_native_method(gfx_cls, m, [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
-            return Avm2Value::make_undefined();
-        });
-    }
+    vm.add_native_method(gfx_cls, "clear", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->gfx_commands.clear();
+            self.obj->gfx_has_fill = false;
+            self.obj->gfx_has_line = false;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "beginFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            uint32_t rgb = args.empty() ? 0u : args[0].to_uint();
+            double a = args.size() > 1 ? std::max(0.0, std::min(1.0, args[1].to_number())) : 1.0;
+            self.obj->gfx_has_fill = true;
+            self.obj->gfx_fill_color = (rgb << 8) | static_cast<uint32_t>(a * 255.0);
+            self.obj->gfx_fill_alpha = a;
+            self.obj->gfx_path.clear();
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "beginGradientFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->gfx_has_fill = true;
+            self.obj->gfx_path.clear();
+            if (args.size() > 1 && args[1].obj && args[1].obj->is_array && !args[1].obj->array_items.empty()) {
+                uint32_t rgb = args[1].obj->array_items[0].to_uint();
+                self.obj->gfx_fill_color = (rgb << 8) | 0xFFu;
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "endFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            if (self.obj->gfx_has_fill && self.obj->gfx_path.size() >= 3 && self.obj->gfx_commands.size() < 1024) {
+                double minx = self.obj->gfx_path[0].first, maxx = minx;
+                double miny = self.obj->gfx_path[0].second, maxy = miny;
+                for (const auto &pt : self.obj->gfx_path) {
+                    minx = std::min(minx, pt.first); maxx = std::max(maxx, pt.first);
+                    miny = std::min(miny, pt.second); maxy = std::max(maxy, pt.second);
+                }
+                Avm2Object::GfxCommand cmd;
+                cmd.kind = self.obj->gfx_path.size() == 4
+                    ? Avm2Object::GfxCommand::Polygon
+                    : Avm2Object::GfxCommand::Rect;
+                cmd.x = minx; cmd.y = miny;
+                cmd.w = std::max(1.0, maxx - minx);
+                cmd.h = std::max(1.0, maxy - miny);
+                cmd.color = self.obj->gfx_fill_color;
+                cmd.alpha = self.obj->gfx_fill_alpha;
+                if (cmd.kind == Avm2Object::GfxCommand::Polygon) {
+                    cmd.points = self.obj->gfx_path;
+                }
+                self.obj->gfx_commands.push_back(std::move(cmd));
+            }
+            self.obj->gfx_path.clear();
+            self.obj->gfx_has_fill = false;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "lineStyle", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            double th = args.empty() ? 0.0 : args[0].to_number();
+            uint32_t rgb = args.size() > 1 ? args[1].to_uint() : 0u;
+            double a = args.size() > 2 ? std::max(0.0, std::min(1.0, args[2].to_number())) : 1.0;
+            self.obj->gfx_has_line = th > 0.0;
+            self.obj->gfx_line_thickness = th;
+            self.obj->gfx_line_color = (rgb << 8) | static_cast<uint32_t>(a * 255.0);
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "moveTo", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 2) {
+            self.obj->gfx_pen_x = args[0].to_number();
+            self.obj->gfx_pen_y = args[1].to_number();
+            if (self.obj->gfx_has_fill && self.obj->gfx_path.size() < 256) {
+                self.obj->gfx_path.emplace_back(self.obj->gfx_pen_x, self.obj->gfx_pen_y);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "lineTo", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 2) {
+            double nx = args[0].to_number(), ny = args[1].to_number();
+            if (self.obj->gfx_has_fill && self.obj->gfx_path.size() < 256) {
+                if (self.obj->gfx_path.empty()) self.obj->gfx_path.emplace_back(self.obj->gfx_pen_x, self.obj->gfx_pen_y);
+                self.obj->gfx_path.emplace_back(nx, ny);
+            }
+            if (self.obj->gfx_has_line && self.obj->gfx_commands.size() < 1024) {
+                Avm2Object::GfxCommand cmd;
+                cmd.kind = Avm2Object::GfxCommand::Line;
+                cmd.x = self.obj->gfx_pen_x;
+                cmd.y = self.obj->gfx_pen_y;
+                cmd.w = nx;
+                cmd.h = ny;
+                cmd.thickness = std::max(1.0, self.obj->gfx_line_thickness);
+                cmd.color = self.obj->gfx_line_color;
+                self.obj->gfx_commands.push_back(cmd);
+            }
+            self.obj->gfx_pen_x = nx;
+            self.obj->gfx_pen_y = ny;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "curveTo", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 4) {
+            const double x0 = self.obj->gfx_pen_x, y0 = self.obj->gfx_pen_y;
+            const double cx = args[0].to_number(), cy = args[1].to_number();
+            const double ax = args[2].to_number(), ay = args[3].to_number();
+            constexpr int kSteps = 6;
+            double px = x0, py = y0;
+            for (int i = 1; i <= kSteps; ++i) {
+                const double t = static_cast<double>(i) / kSteps;
+                const double mt = 1.0 - t;
+                const double nx = mt * mt * x0 + 2.0 * mt * t * cx + t * t * ax;
+                const double ny = mt * mt * y0 + 2.0 * mt * t * cy + t * t * ay;
+                if (self.obj->gfx_has_fill && self.obj->gfx_path.size() < 1024) {
+                    if (self.obj->gfx_path.empty()) self.obj->gfx_path.emplace_back(x0, y0);
+                    self.obj->gfx_path.emplace_back(nx, ny);
+                }
+                if (self.obj->gfx_has_line && self.obj->gfx_commands.size() < 1024) {
+                    Avm2Object::GfxCommand cmd;
+                    cmd.kind = Avm2Object::GfxCommand::Line;
+                    cmd.x = px; cmd.y = py; cmd.w = nx; cmd.h = ny;
+                    cmd.thickness = std::max(1.0, self.obj->gfx_line_thickness);
+                    cmd.color = self.obj->gfx_line_color;
+                    self.obj->gfx_commands.push_back(cmd);
+                }
+                px = nx; py = ny;
+            }
+            self.obj->gfx_pen_x = ax;
+            self.obj->gfx_pen_y = ay;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "drawPath", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 2 && args[0].obj && args[1].obj &&
+            args[0].obj->is_array && args[1].obj->is_array) {
+            const auto &cmds = args[0].obj->array_items;
+            const auto &data = args[1].obj->array_items;
+            size_t di = 0;
+            for (const auto &cval : cmds) {
+                const int cmd = cval.to_int();
+                if (cmd == 1 && di + 1 < data.size()) { // MOVE_TO
+                    self.obj->gfx_pen_x = data[di].to_number();
+                    self.obj->gfx_pen_y = data[di + 1].to_number();
+                    di += 2;
+                    if (self.obj->gfx_has_fill && self.obj->gfx_path.size() < 1024)
+                        self.obj->gfx_path.emplace_back(self.obj->gfx_pen_x, self.obj->gfx_pen_y);
+                } else if ((cmd == 2 || cmd == 4) && di + 1 < data.size()) { // LINE_TO / WIDE_LINE_TO
+                    const double nx = data[di].to_number();
+                    const double ny = data[di + 1].to_number();
+                    di += (cmd == 4 ? 4 : 2);
+                    if (self.obj->gfx_has_line && self.obj->gfx_commands.size() < 1024) {
+                        Avm2Object::GfxCommand gcmd;
+                        gcmd.kind = Avm2Object::GfxCommand::Line;
+                        gcmd.x = self.obj->gfx_pen_x; gcmd.y = self.obj->gfx_pen_y;
+                        gcmd.w = nx; gcmd.h = ny;
+                        gcmd.thickness = std::max(1.0, self.obj->gfx_line_thickness);
+                        gcmd.color = self.obj->gfx_line_color;
+                        self.obj->gfx_commands.push_back(gcmd);
+                    }
+                    self.obj->gfx_pen_x = nx; self.obj->gfx_pen_y = ny;
+                    if (self.obj->gfx_has_fill && self.obj->gfx_path.size() < 1024)
+                        self.obj->gfx_path.emplace_back(nx, ny);
+                } else if (cmd == 3 && di + 3 < data.size()) { // CURVE_TO
+                    const double x0 = self.obj->gfx_pen_x, y0 = self.obj->gfx_pen_y;
+                    const double cx = data[di].to_number(), cy = data[di + 1].to_number();
+                    const double ax = data[di + 2].to_number(), ay = data[di + 3].to_number();
+                    di += 4;
+                    double px = x0, py = y0;
+                    for (int i = 1; i <= 4; ++i) {
+                        const double t = static_cast<double>(i) / 4.0, mt = 1.0 - t;
+                        const double nx = mt * mt * x0 + 2.0 * mt * t * cx + t * t * ax;
+                        const double ny = mt * mt * y0 + 2.0 * mt * t * cy + t * t * ay;
+                        if (self.obj->gfx_has_line && self.obj->gfx_commands.size() < 1024) {
+                            Avm2Object::GfxCommand gcmd;
+                            gcmd.kind = Avm2Object::GfxCommand::Line;
+                            gcmd.x = px; gcmd.y = py; gcmd.w = nx; gcmd.h = ny;
+                            gcmd.thickness = std::max(1.0, self.obj->gfx_line_thickness);
+                            gcmd.color = self.obj->gfx_line_color;
+                            self.obj->gfx_commands.push_back(gcmd);
+                        }
+                        px = nx; py = ny;
+                    }
+                    self.obj->gfx_pen_x = ax; self.obj->gfx_pen_y = ay;
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "copyFrom", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty() && args[0].obj) {
+            self.obj->gfx_commands = args[0].obj->gfx_commands;
+            self.obj->gfx_has_fill = args[0].obj->gfx_has_fill;
+            self.obj->gfx_fill_color = args[0].obj->gfx_fill_color;
+            self.obj->gfx_fill_alpha = args[0].obj->gfx_fill_alpha;
+            self.obj->gfx_has_line = args[0].obj->gfx_has_line;
+            self.obj->gfx_line_color = args[0].obj->gfx_line_color;
+            self.obj->gfx_line_thickness = args[0].obj->gfx_line_thickness;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "beginBitmapFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->gfx_has_fill = true;
+            self.obj->gfx_path.clear();
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "drawRect", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 4 && self.obj->gfx_commands.size() < 1024) {
+            Avm2Object::GfxCommand cmd;
+            cmd.kind = Avm2Object::GfxCommand::Rect;
+            cmd.x = args[0].to_number();
+            cmd.y = args[1].to_number();
+            cmd.w = args[2].to_number();
+            cmd.h = args[3].to_number();
+            cmd.color = self.obj->gfx_has_fill ? self.obj->gfx_fill_color : self.obj->gfx_line_color;
+            cmd.alpha = self.obj->gfx_fill_alpha;
+            self.obj->gfx_commands.push_back(cmd);
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "drawRoundRect", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 4 && self.obj->gfx_commands.size() < 1024) {
+            Avm2Object::GfxCommand cmd;
+            cmd.kind = Avm2Object::GfxCommand::Rect;
+            cmd.x = args[0].to_number();
+            cmd.y = args[1].to_number();
+            cmd.w = args[2].to_number();
+            cmd.h = args[3].to_number();
+            cmd.color = self.obj->gfx_has_fill ? self.obj->gfx_fill_color : self.obj->gfx_line_color;
+            cmd.alpha = self.obj->gfx_fill_alpha;
+            self.obj->gfx_commands.push_back(cmd);
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "drawCircle", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 3 && self.obj->gfx_commands.size() < 1024) {
+            double r = args[2].to_number();
+            Avm2Object::GfxCommand cmd;
+            cmd.kind = Avm2Object::GfxCommand::Circle;
+            cmd.x = args[0].to_number() - r;
+            cmd.y = args[1].to_number() - r;
+            cmd.w = r * 2.0;
+            cmd.h = r * 2.0;
+            cmd.color = self.obj->gfx_has_fill ? self.obj->gfx_fill_color : self.obj->gfx_line_color;
+            cmd.alpha = self.obj->gfx_fill_alpha;
+            self.obj->gfx_commands.push_back(cmd);
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(gfx_cls, "drawEllipse", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 4 && self.obj->gfx_commands.size() < 1024) {
+            Avm2Object::GfxCommand cmd;
+            cmd.kind = Avm2Object::GfxCommand::Circle;
+            cmd.x = args[0].to_number();
+            cmd.y = args[1].to_number();
+            cmd.w = args[2].to_number();
+            cmd.h = args[3].to_number();
+            cmd.color = self.obj->gfx_has_fill ? self.obj->gfx_fill_color : self.obj->gfx_line_color;
+            cmd.alpha = self.obj->gfx_fill_alpha;
+            self.obj->gfx_commands.push_back(cmd);
+        }
+        return Avm2Value::make_undefined();
+    });
     vm.register_native_class("flash.display", "Bitmap", disp_cls)->is_display_class = true;
-    vm.register_native_class("flash.display", "BitmapData", obj_cls);
+    auto bd_cls = vm.register_native_class("flash.display", "BitmapData", obj_cls);
+    bd_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            uint32_t w = args.size() > 0 ? static_cast<uint32_t>(std::max<int32_t>(0, args[0].to_int())) : 1;
+            uint32_t h = args.size() > 1 ? static_cast<uint32_t>(std::max<int32_t>(0, args[1].to_int())) : 1;
+            bool trans = args.size() > 2 ? args[2].to_bool() : true;
+            uint32_t fill = args.size() > 3 ? args[3].to_uint() : 0xFFFFFFFFu;
+            if (!trans) fill |= 0xFF000000u;
+            self.obj->is_bitmap_data = true;
+            self.obj->bd_width = std::min<uint32_t>(w, 2048);
+            self.obj->bd_height = std::min<uint32_t>(h, 2048);
+            self.obj->bd_transparent = trans;
+            self.obj->bd_pixels.assign(static_cast<size_t>(self.obj->bd_width) * self.obj->bd_height, fill);
+        }
+        return self;
+    };
+    vm.add_native_getter(bd_cls, "width", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_int(s.obj ? static_cast<int32_t>(s.obj->bd_width) : 0);
+    });
+    vm.add_native_getter(bd_cls, "height", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_int(s.obj ? static_cast<int32_t>(s.obj->bd_height) : 0);
+    });
+    vm.add_native_getter(bd_cls, "transparent", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_bool(s.obj ? s.obj->bd_transparent : true);
+    });
+    vm.add_native_getter(bd_cls, "rect", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        double w = s.obj ? static_cast<double>(s.obj->bd_width) : 0.0;
+        double h = s.obj ? static_cast<double>(s.obj->bd_height) : 0.0;
+        return v.construct_class(v.find_class("flash.geom.Rectangle"), {
+            Avm2Value::make_number(0), Avm2Value::make_number(0),
+            Avm2Value::make_number(w), Avm2Value::make_number(h)
+        });
+    });
+    vm.add_native_method(bd_cls, "getPixel", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && s.obj->is_bitmap_data && a.size() >= 2) {
+            int32_t x = a[0].to_int(), y = a[1].to_int();
+            if (x >= 0 && y >= 0 && static_cast<uint32_t>(x) < s.obj->bd_width && static_cast<uint32_t>(y) < s.obj->bd_height) {
+                return Avm2Value::make_uint(s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)] & 0x00FFFFFFu);
+            }
+        }
+        return Avm2Value::make_uint(0);
+    });
+    vm.add_native_method(bd_cls, "getPixel32", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && s.obj->is_bitmap_data && a.size() >= 2) {
+            int32_t x = a[0].to_int(), y = a[1].to_int();
+            if (x >= 0 && y >= 0 && static_cast<uint32_t>(x) < s.obj->bd_width && static_cast<uint32_t>(y) < s.obj->bd_height) {
+                return Avm2Value::make_uint(s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)]);
+            }
+        }
+        return Avm2Value::make_uint(0);
+    });
+    vm.add_native_method(bd_cls, "setPixel", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && s.obj->is_bitmap_data && a.size() >= 3) {
+            int32_t x = a[0].to_int(), y = a[1].to_int();
+            if (x >= 0 && y >= 0 && static_cast<uint32_t>(x) < s.obj->bd_width && static_cast<uint32_t>(y) < s.obj->bd_height) {
+                size_t idx = static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x);
+                uint32_t alpha = s.obj->bd_transparent ? (s.obj->bd_pixels[idx] & 0xFF000000u) : 0xFF000000u;
+                s.obj->bd_pixels[idx] = alpha | (a[2].to_uint() & 0x00FFFFFFu);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "setPixel32", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && s.obj->is_bitmap_data && a.size() >= 3) {
+            int32_t x = a[0].to_int(), y = a[1].to_int();
+            if (x >= 0 && y >= 0 && static_cast<uint32_t>(x) < s.obj->bd_width && static_cast<uint32_t>(y) < s.obj->bd_height) {
+                uint32_t c = a[2].to_uint();
+                if (!s.obj->bd_transparent) c |= 0xFF000000u;
+                s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)] = c;
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "fillRect", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && s.obj->is_bitmap_data && a.size() >= 2) {
+            int32_t rx = v.get_property(a[0], "x").to_int();
+            int32_t ry = v.get_property(a[0], "y").to_int();
+            int32_t rw = v.get_property(a[0], "width").to_int();
+            int32_t rh = v.get_property(a[0], "height").to_int();
+            uint32_t c = a[1].to_uint();
+            if (!s.obj->bd_transparent) c |= 0xFF000000u;
+            int32_t x0 = std::max<int32_t>(0, rx), y0 = std::max<int32_t>(0, ry);
+            int32_t x1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_width), rx + rw);
+            int32_t y1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_height), ry + rh);
+            for (int32_t y = y0; y < y1; ++y) {
+                for (int32_t x = x0; x < x1; ++x) {
+                    s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)] = c;
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "dispose", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        if (s.obj && s.obj->is_bitmap_data) {
+            s.obj->bd_pixels.clear();
+            s.obj->bd_width = 0;
+            s.obj->bd_height = 0;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "draw", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.empty() || !a[0].obj) return Avm2Value::make_undefined();
+        auto src = a[0].obj;
+        int32_t tx = 0, ty = 0;
+        if (a.size() >= 2 && a[1].obj) {
+            tx = v.get_property(a[1], "tx").to_int();
+            ty = v.get_property(a[1], "ty").to_int();
+        }
+        if (src->is_bitmap_data) {
+            for (uint32_t y = 0; y < src->bd_height; ++y) {
+                int32_t dy = static_cast<int32_t>(y) + ty;
+                if (dy < 0 || static_cast<uint32_t>(dy) >= s.obj->bd_height) continue;
+                for (uint32_t x = 0; x < src->bd_width; ++x) {
+                    int32_t dx = static_cast<int32_t>(x) + tx;
+                    if (dx < 0 || static_cast<uint32_t>(dx) >= s.obj->bd_width) continue;
+                    s.obj->bd_pixels[static_cast<size_t>(dy) * s.obj->bd_width + static_cast<size_t>(dx)] =
+                        src->bd_pixels[static_cast<size_t>(y) * src->bd_width + static_cast<size_t>(x)];
+                }
+            }
+        } else {
+            auto git = src->props.find("__graphics");
+            const auto *cmds = (git != src->props.end() && git->second.obj) ? &git->second.obj->gfx_commands : &src->gfx_commands;
+            for (const auto &g : *cmds) {
+                if (g.kind == Avm2Object::GfxCommand::Rect || g.kind == Avm2Object::GfxCommand::Circle) {
+                    int32_t x0 = std::max<int32_t>(0, tx + static_cast<int32_t>(g.x));
+                    int32_t y0 = std::max<int32_t>(0, ty + static_cast<int32_t>(g.y));
+                    int32_t x1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_width), tx + static_cast<int32_t>(g.x + g.w));
+                    int32_t y1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_height), ty + static_cast<int32_t>(g.y + g.h));
+                    uint32_t argb = ((g.color & 0xFFu) << 24) | ((g.color >> 8) & 0x00FFFFFFu);
+                    for (int32_t y = y0; y < y1; ++y) {
+                        for (int32_t x = x0; x < x1; ++x) {
+                            s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)] = argb;
+                        }
+                    }
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "copyPixels", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (s.obj && s.obj->is_bitmap_data && a.size() >= 3 && a[0].obj && a[0].obj->is_bitmap_data) {
+            const auto &src = *a[0].obj;
+            int32_t sx = v.get_property(a[1], "x").to_int();
+            int32_t sy = v.get_property(a[1], "y").to_int();
+            int32_t sw = v.get_property(a[1], "width").to_int();
+            int32_t sh = v.get_property(a[1], "height").to_int();
+            int32_t dx = v.get_property(a[2], "x").to_int();
+            int32_t dy = v.get_property(a[2], "y").to_int();
+            for (int32_t row = 0; row < sh; ++row) {
+                int32_t y_s = sy + row, y_d = dy + row;
+                if (y_s < 0 || y_d < 0 || static_cast<uint32_t>(y_s) >= src.bd_height || static_cast<uint32_t>(y_d) >= s.obj->bd_height) continue;
+                for (int32_t col = 0; col < sw; ++col) {
+                    int32_t x_s = sx + col, x_d = dx + col;
+                    if (x_s < 0 || x_d < 0 || static_cast<uint32_t>(x_s) >= src.bd_width || static_cast<uint32_t>(x_d) >= s.obj->bd_width) continue;
+                    s.obj->bd_pixels[static_cast<size_t>(y_d) * s.obj->bd_width + static_cast<size_t>(x_d)] =
+                        src.bd_pixels[static_cast<size_t>(y_s) * src.bd_width + static_cast<size_t>(x_s)];
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "clone", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        if (!s.obj || !s.obj->is_bitmap_data) return Avm2Value::make_null();
+        auto copy = v.create_object(v.find_class("flash.display.BitmapData"));
+        copy->is_bitmap_data = true;
+        copy->bd_width = s.obj->bd_width;
+        copy->bd_height = s.obj->bd_height;
+        copy->bd_transparent = s.obj->bd_transparent;
+        copy->bd_pixels = s.obj->bd_pixels;
+        return Avm2Value::make_object(copy);
+    });
+    vm.add_native_method(bd_cls, "colorTransform", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 2) return Avm2Value::make_undefined();
+        int32_t rx = v.get_property(a[0], "x").to_int();
+        int32_t ry = v.get_property(a[0], "y").to_int();
+        int32_t rw = v.get_property(a[0], "width").to_int();
+        int32_t rh = v.get_property(a[0], "height").to_int();
+        auto num_or = [&](const char *prop, double def) {
+            Avm2Value val = v.get_property(a[1], prop);
+            return val.is_null_or_undefined() ? def : val.to_number();
+        };
+        double am = num_or("alphaMultiplier", 1.0), ao = num_or("alphaOffset", 0.0);
+        double rm = num_or("redMultiplier", 1.0), ro = num_or("redOffset", 0.0);
+        double gm = num_or("greenMultiplier", 1.0), go = num_or("greenOffset", 0.0);
+        double bm = num_or("blueMultiplier", 1.0), bo = num_or("blueOffset", 0.0);
+        int32_t x0 = std::max<int32_t>(0, rx), y0 = std::max<int32_t>(0, ry);
+        int32_t x1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_width), rx + rw);
+        int32_t y1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_height), ry + rh);
+        auto clamp8 = [](double x) -> uint32_t {
+            if (x <= 0.0) return 0u;
+            if (x >= 255.0) return 255u;
+            return static_cast<uint32_t>(x + 0.5);
+        };
+        for (int32_t y = y0; y < y1; ++y) {
+            for (int32_t x = x0; x < x1; ++x) {
+                size_t idx = static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x);
+                uint32_t px = s.obj->bd_pixels[idx];
+                uint32_t ca = s.obj->bd_transparent ? clamp8(((px >> 24) & 0xFFu) * am + ao) : 255u;
+                uint32_t cr = clamp8(((px >> 16) & 0xFFu) * rm + ro);
+                uint32_t cg = clamp8(((px >> 8) & 0xFFu) * gm + go);
+                uint32_t cb = clamp8((px & 0xFFu) * bm + bo);
+                s.obj->bd_pixels[idx] = (ca << 24) | (cr << 16) | (cg << 8) | cb;
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "floodFill", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 3) return Avm2Value::make_undefined();
+        int32_t sx = a[0].to_int(), sy = a[1].to_int();
+        if (sx < 0 || sy < 0 || static_cast<uint32_t>(sx) >= s.obj->bd_width || static_cast<uint32_t>(sy) >= s.obj->bd_height)
+            return Avm2Value::make_undefined();
+        uint32_t fill = a[2].to_uint();
+        if (!s.obj->bd_transparent) fill |= 0xFF000000u;
+        uint32_t target = s.obj->bd_pixels[static_cast<size_t>(sy) * s.obj->bd_width + static_cast<size_t>(sx)];
+        if (target == fill) return Avm2Value::make_undefined();
+        std::vector<std::pair<int32_t, int32_t>> stack;
+        stack.emplace_back(sx, sy);
+        const int32_t w = static_cast<int32_t>(s.obj->bd_width);
+        const int32_t h = static_cast<int32_t>(s.obj->bd_height);
+        size_t visited = 0;
+        const size_t max_visited = static_cast<size_t>(w) * static_cast<size_t>(h);
+        while (!stack.empty() && visited < max_visited) {
+            auto [cx, cy] = stack.back();
+            stack.pop_back();
+            if (cx < 0 || cy < 0 || cx >= w || cy >= h) continue;
+            size_t idx = static_cast<size_t>(cy) * s.obj->bd_width + static_cast<size_t>(cx);
+            if (s.obj->bd_pixels[idx] != target) continue;
+            s.obj->bd_pixels[idx] = fill;
+            ++visited;
+            stack.emplace_back(cx + 1, cy);
+            stack.emplace_back(cx - 1, cy);
+            stack.emplace_back(cx, cy + 1);
+            stack.emplace_back(cx, cy - 1);
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "getColorBoundsRect", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 2) {
+            return v.construct_class(v.find_class("flash.geom.Rectangle"), {
+                Avm2Value::make_number(0), Avm2Value::make_number(0),
+                Avm2Value::make_number(0), Avm2Value::make_number(0)
+            });
+        }
+        uint32_t mask = a[0].to_uint();
+        uint32_t color = a[1].to_uint() & mask;
+        bool find_color = a.size() < 3 || a[2].to_bool();
+        int32_t min_x = static_cast<int32_t>(s.obj->bd_width), max_x = -1;
+        int32_t min_y = static_cast<int32_t>(s.obj->bd_height), max_y = -1;
+        for (uint32_t y = 0; y < s.obj->bd_height; ++y) {
+            for (uint32_t x = 0; x < s.obj->bd_width; ++x) {
+                bool match = ((s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + x] & mask) == color);
+                if (match == find_color) {
+                    if (static_cast<int32_t>(x) < min_x) min_x = static_cast<int32_t>(x);
+                    if (static_cast<int32_t>(x) > max_x) max_x = static_cast<int32_t>(x);
+                    if (static_cast<int32_t>(y) < min_y) min_y = static_cast<int32_t>(y);
+                    if (static_cast<int32_t>(y) > max_y) max_y = static_cast<int32_t>(y);
+                }
+            }
+        }
+        if (max_x < min_x || max_y < min_y) {
+            return v.construct_class(v.find_class("flash.geom.Rectangle"), {
+                Avm2Value::make_number(0), Avm2Value::make_number(0),
+                Avm2Value::make_number(0), Avm2Value::make_number(0)
+            });
+        }
+        return v.construct_class(v.find_class("flash.geom.Rectangle"), {
+            Avm2Value::make_number(min_x), Avm2Value::make_number(min_y),
+            Avm2Value::make_number(max_x - min_x + 1), Avm2Value::make_number(max_y - min_y + 1)
+        });
+    });
+    vm.add_native_method(bd_cls, "hitTest", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 3) return Avm2Value::make_bool(false);
+        int32_t fx = v.get_property(a[0], "x").to_int();
+        int32_t fy = v.get_property(a[0], "y").to_int();
+        uint32_t fa = a[1].to_uint() & 0xFFu;
+        if (!a[2].obj) return Avm2Value::make_bool(false);
+        if (a[2].obj->is_bitmap_data) {
+            const auto &other = *a[2].obj;
+            int32_t ox = a.size() > 3 ? v.get_property(a[3], "x").to_int() : 0;
+            int32_t oy = a.size() > 3 ? v.get_property(a[3], "y").to_int() : 0;
+            uint32_t oa = a.size() > 4 ? (a[4].to_uint() & 0xFFu) : 1u;
+            int32_t x0 = std::max(fx, ox), y0 = std::max(fy, oy);
+            int32_t x1 = std::min(fx + static_cast<int32_t>(s.obj->bd_width), ox + static_cast<int32_t>(other.bd_width));
+            int32_t y1 = std::min(fy + static_cast<int32_t>(s.obj->bd_height), oy + static_cast<int32_t>(other.bd_height));
+            for (int32_t y = y0; y < y1; ++y) {
+                for (int32_t x = x0; x < x1; ++x) {
+                    uint32_t p1 = s.obj->bd_pixels[static_cast<size_t>(y - fy) * s.obj->bd_width + static_cast<size_t>(x - fx)];
+                    uint32_t p2 = other.bd_pixels[static_cast<size_t>(y - oy) * other.bd_width + static_cast<size_t>(x - ox)];
+                    if (((p1 >> 24) & 0xFFu) >= fa && ((p2 >> 24) & 0xFFu) >= oa) {
+                        return Avm2Value::make_bool(true);
+                    }
+                }
+            }
+            return Avm2Value::make_bool(false);
+        }
+        // Rectangle / Point fallback
+        int32_t rx = v.get_property(a[2], "x").to_int() - fx;
+        int32_t ry = v.get_property(a[2], "y").to_int() - fy;
+        int32_t rw = std::max<int32_t>(1, v.get_property(a[2], "width").to_int());
+        int32_t rh = std::max<int32_t>(1, v.get_property(a[2], "height").to_int());
+        int32_t x0 = std::max<int32_t>(0, rx), y0 = std::max<int32_t>(0, ry);
+        int32_t x1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_width), rx + rw);
+        int32_t y1 = std::min<int32_t>(static_cast<int32_t>(s.obj->bd_height), ry + rh);
+        for (int32_t y = y0; y < y1; ++y) {
+            for (int32_t x = x0; x < x1; ++x) {
+                uint32_t p = s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)];
+                if (((p >> 24) & 0xFFu) >= fa) return Avm2Value::make_bool(true);
+            }
+        }
+        return Avm2Value::make_bool(false);
+    });
+    vm.add_native_method(bd_cls, "lock", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "unlock", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
     vm.register_native_class("flash.display", "SimpleButton", inter_cls)->is_display_class = true;
-    vm.register_native_class("flash.display", "Loader", cont_cls)->is_display_class = true;
+    auto loader_cls = vm.register_native_class("flash.display", "Loader", cont_cls);
+    loader_cls->is_display_class = true;
+    loader_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            auto li = v.create_object(v.find_class("flash.display.LoaderInfo"));
+            li->props["bytesLoaded"] = Avm2Value::make_uint(0);
+            li->props["bytesTotal"] = Avm2Value::make_uint(0);
+            li->props["url"] = Avm2Value::make_string("");
+            li->props["parameters"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+            self.obj->props["contentLoaderInfo"] = Avm2Value::make_object(li);
+            self.obj->props["content"] = Avm2Value::make_null();
+        }
+        return self;
+    };
+    vm.add_native_method(loader_cls, "load", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        v.record_compat("AVM2.offline_stub:Loader.load");
+        if (self.obj) {
+            v.dispatch_event(self.obj, "ioError");
+            auto it = self.obj->props.find("contentLoaderInfo");
+            if (it != self.obj->props.end() && it->second.obj) v.dispatch_event(it->second.obj, "ioError");
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(loader_cls, "loadBytes", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        v.record_compat("AVM2.offline_stub:Loader.loadBytes");
+        if (self.obj) {
+            v.dispatch_event(self.obj, "ioError");
+            auto it = self.obj->props.find("contentLoaderInfo");
+            if (it != self.obj->props.end() && it->second.obj) v.dispatch_event(it->second.obj, "ioError");
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(loader_cls, "unload", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) self.obj->children.clear();
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(loader_cls, "unloadAndStop", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) self.obj->children.clear();
+        return Avm2Value::make_undefined();
+    });
     vm.register_native_class("flash.display", "LoaderInfo", ed_cls);
     vm.register_native_class("flash.display", "StageScaleMode", obj_cls);
     vm.register_native_class("flash.display", "StageAlign", obj_cls);
@@ -639,6 +1606,42 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return self;
     };
+    vm.add_native_getter(pt_cls, "length", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        double x = v.get_property(self, "x").to_number();
+        double y = v.get_property(self, "y").to_number();
+        return Avm2Value::make_number(std::sqrt(x * x + y * y));
+    });
+    vm.add_native_method(pt_cls, "clone", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return v.construct_class(v.find_class("flash.geom.Point"), {v.get_property(self, "x"), v.get_property(self, "y")});
+    });
+    vm.add_native_method(pt_cls, "add", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        double x = v.get_property(self, "x").to_number() + (args.empty() ? 0.0 : v.get_property(args[0], "x").to_number());
+        double y = v.get_property(self, "y").to_number() + (args.empty() ? 0.0 : v.get_property(args[0], "y").to_number());
+        return v.construct_class(v.find_class("flash.geom.Point"), {Avm2Value::make_number(x), Avm2Value::make_number(y)});
+    });
+    vm.add_native_method(pt_cls, "subtract", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        double x = v.get_property(self, "x").to_number() - (args.empty() ? 0.0 : v.get_property(args[0], "x").to_number());
+        double y = v.get_property(self, "y").to_number() - (args.empty() ? 0.0 : v.get_property(args[0], "y").to_number());
+        return v.construct_class(v.find_class("flash.geom.Point"), {Avm2Value::make_number(x), Avm2Value::make_number(y)});
+    });
+    vm.add_native_method(pt_cls, "normalize", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        double x = v.get_property(self, "x").to_number();
+        double y = v.get_property(self, "y").to_number();
+        double len = std::sqrt(x * x + y * y);
+        double thickness = args.empty() ? 1.0 : args[0].to_number();
+        if (len > 1e-12) {
+            v.set_property(self, "x", Avm2Value::make_number(x / len * thickness));
+            v.set_property(self, "y", Avm2Value::make_number(y / len * thickness));
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_static_method(pt_cls, "distance", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (args.size() < 2) return Avm2Value::make_number(0.0);
+        double dx = v.get_property(args[0], "x").to_number() - v.get_property(args[1], "x").to_number();
+        double dy = v.get_property(args[0], "y").to_number() - v.get_property(args[1], "y").to_number();
+        return Avm2Value::make_number(std::sqrt(dx * dx + dy * dy));
+    });
+
     auto rect_cls = vm.register_native_class("flash.geom", "Rectangle", obj_cls);
     rect_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
@@ -649,9 +1652,166 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return self;
     };
-    vm.register_native_class("flash.geom", "Matrix", obj_cls);
-    vm.register_native_class("flash.geom", "ColorTransform", obj_cls);
-    vm.register_native_class("flash.geom", "Transform", obj_cls);
+    vm.add_native_getter(rect_cls, "left", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) { return v.get_property(s, "x"); });
+    vm.add_native_getter(rect_cls, "top", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) { return v.get_property(s, "y"); });
+    vm.add_native_getter(rect_cls, "right", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_number(v.get_property(s, "x").to_number() + v.get_property(s, "width").to_number());
+    });
+    vm.add_native_getter(rect_cls, "bottom", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_number(v.get_property(s, "y").to_number() + v.get_property(s, "height").to_number());
+    });
+    vm.add_native_method(rect_cls, "isEmpty", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_bool(v.get_property(s, "width").to_number() <= 0.0 || v.get_property(s, "height").to_number() <= 0.0);
+    });
+    vm.add_native_method(rect_cls, "setEmpty", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        v.set_property(s, "x", Avm2Value::make_number(0));
+        v.set_property(s, "y", Avm2Value::make_number(0));
+        v.set_property(s, "width", Avm2Value::make_number(0));
+        v.set_property(s, "height", Avm2Value::make_number(0));
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(rect_cls, "contains", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &args) {
+        if (args.size() < 2) return Avm2Value::make_bool(false);
+        double x = args[0].to_number(), y = args[1].to_number();
+        double rx = v.get_property(s, "x").to_number(), ry = v.get_property(s, "y").to_number();
+        double rw = v.get_property(s, "width").to_number(), rh = v.get_property(s, "height").to_number();
+        return Avm2Value::make_bool(x >= rx && x < rx + rw && y >= ry && y < ry + rh);
+    });
+    vm.add_native_method(rect_cls, "intersects", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &args) {
+        if (args.empty()) return Avm2Value::make_bool(false);
+        double ax = v.get_property(s, "x").to_number(), ay = v.get_property(s, "y").to_number();
+        double aw = v.get_property(s, "width").to_number(), ah = v.get_property(s, "height").to_number();
+        double bx = v.get_property(args[0], "x").to_number(), by = v.get_property(args[0], "y").to_number();
+        double bw = v.get_property(args[0], "width").to_number(), bh = v.get_property(args[0], "height").to_number();
+        return Avm2Value::make_bool(ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by);
+    });
+    vm.add_native_method(rect_cls, "clone", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return v.construct_class(v.find_class("flash.geom.Rectangle"), {
+            v.get_property(s, "x"), v.get_property(s, "y"), v.get_property(s, "width"), v.get_property(s, "height")
+        });
+    });
+
+    auto mat_cls = vm.register_native_class("flash.geom", "Matrix", obj_cls);
+    mat_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["a"] = Avm2Value::make_number(args.size() > 0 ? args[0].to_number() : 1.0);
+            self.obj->props["b"] = Avm2Value::make_number(args.size() > 1 ? args[1].to_number() : 0.0);
+            self.obj->props["c"] = Avm2Value::make_number(args.size() > 2 ? args[2].to_number() : 0.0);
+            self.obj->props["d"] = Avm2Value::make_number(args.size() > 3 ? args[3].to_number() : 1.0);
+            self.obj->props["tx"] = Avm2Value::make_number(args.size() > 4 ? args[4].to_number() : 0.0);
+            self.obj->props["ty"] = Avm2Value::make_number(args.size() > 5 ? args[5].to_number() : 0.0);
+        }
+        return self;
+    };
+    vm.add_native_method(mat_cls, "identity", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        v.set_property(s, "a", Avm2Value::make_number(1)); v.set_property(s, "b", Avm2Value::make_number(0));
+        v.set_property(s, "c", Avm2Value::make_number(0)); v.set_property(s, "d", Avm2Value::make_number(1));
+        v.set_property(s, "tx", Avm2Value::make_number(0)); v.set_property(s, "ty", Avm2Value::make_number(0));
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(mat_cls, "translate", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (a.size() >= 2) {
+            v.set_property(s, "tx", Avm2Value::make_number(v.get_property(s, "tx").to_number() + a[0].to_number()));
+            v.set_property(s, "ty", Avm2Value::make_number(v.get_property(s, "ty").to_number() + a[1].to_number()));
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(mat_cls, "scale", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (a.size() >= 2) {
+            double sx = a[0].to_number(), sy = a[1].to_number();
+            v.set_property(s, "a", Avm2Value::make_number(v.get_property(s, "a").to_number() * sx));
+            v.set_property(s, "d", Avm2Value::make_number(v.get_property(s, "d").to_number() * sy));
+            v.set_property(s, "tx", Avm2Value::make_number(v.get_property(s, "tx").to_number() * sx));
+            v.set_property(s, "ty", Avm2Value::make_number(v.get_property(s, "ty").to_number() * sy));
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(mat_cls, "rotate", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!a.empty()) {
+            double ang = a[0].to_number();
+            double cs = std::cos(ang), sn = std::sin(ang);
+            double ma = v.get_property(s, "a").to_number(), mb = v.get_property(s, "b").to_number();
+            double mc = v.get_property(s, "c").to_number(), md = v.get_property(s, "d").to_number();
+            v.set_property(s, "a", Avm2Value::make_number(ma * cs - mb * sn));
+            v.set_property(s, "b", Avm2Value::make_number(ma * sn + mb * cs));
+            v.set_property(s, "c", Avm2Value::make_number(mc * cs - md * sn));
+            v.set_property(s, "d", Avm2Value::make_number(mc * sn + md * cs));
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(mat_cls, "clone", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        return v.construct_class(v.find_class("flash.geom.Matrix"), {
+            v.get_property(s, "a"), v.get_property(s, "b"), v.get_property(s, "c"),
+            v.get_property(s, "d"), v.get_property(s, "tx"), v.get_property(s, "ty")
+        });
+    });
+    auto ct_cls = vm.register_native_class("flash.geom", "ColorTransform", obj_cls);
+    ct_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &a) {
+        if (self.obj) {
+            self.obj->props["redMultiplier"] = Avm2Value::make_number(a.size() > 0 ? a[0].to_number() : 1.0);
+            self.obj->props["greenMultiplier"] = Avm2Value::make_number(a.size() > 1 ? a[1].to_number() : 1.0);
+            self.obj->props["blueMultiplier"] = Avm2Value::make_number(a.size() > 2 ? a[2].to_number() : 1.0);
+            self.obj->props["alphaMultiplier"] = Avm2Value::make_number(a.size() > 3 ? a[3].to_number() : 1.0);
+            self.obj->props["redOffset"] = Avm2Value::make_number(a.size() > 4 ? a[4].to_number() : 0.0);
+            self.obj->props["greenOffset"] = Avm2Value::make_number(a.size() > 5 ? a[5].to_number() : 0.0);
+            self.obj->props["blueOffset"] = Avm2Value::make_number(a.size() > 6 ? a[6].to_number() : 0.0);
+            self.obj->props["alphaOffset"] = Avm2Value::make_number(a.size() > 7 ? a[7].to_number() : 0.0);
+        }
+        return self;
+    };
+    vm.add_native_getter(ct_cls, "color", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        uint32_t r = static_cast<uint32_t>(std::max(0.0, std::min(255.0, v.get_property(s, "redOffset").to_number())));
+        uint32_t g = static_cast<uint32_t>(std::max(0.0, std::min(255.0, v.get_property(s, "greenOffset").to_number())));
+        uint32_t b = static_cast<uint32_t>(std::max(0.0, std::min(255.0, v.get_property(s, "blueOffset").to_number())));
+        return Avm2Value::make_uint((r << 16) | (g << 8) | b);
+    });
+    vm.add_native_setter(ct_cls, "color", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        uint32_t c = a.empty() ? 0u : a[0].to_uint();
+        v.set_property(s, "redMultiplier", Avm2Value::make_number(0.0));
+        v.set_property(s, "greenMultiplier", Avm2Value::make_number(0.0));
+        v.set_property(s, "blueMultiplier", Avm2Value::make_number(0.0));
+        v.set_property(s, "redOffset", Avm2Value::make_number(static_cast<double>((c >> 16) & 0xFFu)));
+        v.set_property(s, "greenOffset", Avm2Value::make_number(static_cast<double>((c >> 8) & 0xFFu)));
+        v.set_property(s, "blueOffset", Avm2Value::make_number(static_cast<double>(c & 0xFFu)));
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ct_cls, "concat", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (a.empty()) return Avm2Value::make_undefined();
+        auto mul_off = [&](const char *m, const char *o) {
+            double sm = v.get_property(s, m).to_number();
+            double so = v.get_property(s, o).to_number();
+            double om = v.get_property(a[0], m).to_number();
+            double oo = v.get_property(a[0], o).to_number();
+            v.set_property(s, o, Avm2Value::make_number(oo * sm + so));
+            v.set_property(s, m, Avm2Value::make_number(sm * om));
+        };
+        mul_off("redMultiplier", "redOffset");
+        mul_off("greenMultiplier", "greenOffset");
+        mul_off("blueMultiplier", "blueOffset");
+        mul_off("alphaMultiplier", "alphaOffset");
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ct_cls, "toString", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &) {
+        std::ostringstream oss;
+        oss << "(redMultiplier=" << v.get_property(s, "redMultiplier").to_number()
+            << ", greenMultiplier=" << v.get_property(s, "greenMultiplier").to_number()
+            << ", blueMultiplier=" << v.get_property(s, "blueMultiplier").to_number()
+            << ", alphaMultiplier=" << v.get_property(s, "alphaMultiplier").to_number()
+            << ", redOffset=" << v.get_property(s, "redOffset").to_number()
+            << ", greenOffset=" << v.get_property(s, "greenOffset").to_number()
+            << ", blueOffset=" << v.get_property(s, "blueOffset").to_number()
+            << ", alphaOffset=" << v.get_property(s, "alphaOffset").to_number() << ")";
+        return Avm2Value::make_string(oss.str());
+    });
+    auto tr_cls = vm.register_native_class("flash.geom", "Transform", obj_cls);
+    tr_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &a) {
+        if (self.obj) {
+            self.obj->props["__target"] = a.empty() ? Avm2Value::make_null() : a[0];
+            self.obj->props["matrix"] = v.construct_class(v.find_class("flash.geom.Matrix"), {});
+            self.obj->props["colorTransform"] = v.construct_class(v.find_class("flash.geom.ColorTransform"), {});
+        }
+        return self;
+    };
 
     // flash.text
     auto tf_cls = vm.register_native_class("flash.text", "TextField", inter_cls);
@@ -663,26 +1823,199 @@ void install_avm2_builtins(Avm2VM &vm) {
         if (self.obj && !args.empty()) self.obj->text = args[0].to_string();
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(tf_cls, "setTextFormat", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_getter(tf_cls, "length", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_int(self.obj ? static_cast<int32_t>(self.obj->text.size()) : 0);
+    });
+    vm.add_native_getter(tf_cls, "htmlText", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_string(self.obj ? self.obj->text : "");
+    });
+    vm.add_native_setter(tf_cls, "htmlText", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty()) {
+            // Strip basic HTML tags so plain-text rendering remains readable.
+            std::string raw = args[0].to_string();
+            std::string plain;
+            plain.reserve(raw.size());
+            bool in_tag = false;
+            for (char ch : raw) {
+                if (ch == '<') { in_tag = true; continue; }
+                if (ch == '>') { in_tag = false; continue; }
+                if (!in_tag) plain.push_back(ch);
+            }
+            self.obj->text = std::move(plain);
+            self.obj->props["__htmlText"] = args[0];
+        }
         return Avm2Value::make_undefined();
     });
-    vm.register_native_class("flash.text", "TextFormat", obj_cls);
+    vm.add_native_method(tf_cls, "appendText", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty()) self.obj->text += args[0].to_string();
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(tf_cls, "replaceText", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 3) {
+            size_t len = self.obj->text.size();
+            size_t b = static_cast<size_t>(std::max<int32_t>(0, std::min<int32_t>(static_cast<int32_t>(len), args[0].to_int())));
+            size_t e = static_cast<size_t>(std::max<int32_t>(static_cast<int32_t>(b), std::min<int32_t>(static_cast<int32_t>(len), args[1].to_int())));
+            self.obj->text.replace(b, e - b, args[2].to_string());
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(tf_cls, "setTextFormat", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty()) self.obj->props["defaultTextFormat"] = args[0];
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(tf_cls, "getTextFormat", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            auto it = self.obj->props.find("defaultTextFormat");
+            if (it != self.obj->props.end()) return it->second;
+        }
+        return v.construct_class(v.find_class("flash.text.TextFormat"), {});
+    });
+    auto tfmt_cls = vm.register_native_class("flash.text", "TextFormat", obj_cls);
+    tfmt_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &a) {
+        if (self.obj) {
+            const char *names[] = {
+                "font", "size", "color", "bold", "italic", "underline",
+                "url", "target", "align", "leftMargin", "rightMargin", "indent", "leading"
+            };
+            for (size_t i = 0; i < 13; ++i) {
+                if (i < a.size()) self.obj->props[names[i]] = a[i];
+                else self.obj->props[names[i]] = Avm2Value::make_null();
+            }
+        }
+        return self;
+    };
     vm.register_native_class("flash.text", "TextFormatAlign", obj_cls);
     vm.register_native_class("flash.text", "TextFieldAutoSize", obj_cls);
     vm.register_native_class("flash.text", "AntiAliasType", obj_cls);
+    auto font_cls = vm.register_native_class("flash.text", "Font", obj_cls);
+    vm.add_native_getter(font_cls, "fontName", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return v.get_property(self, "__fontName");
+    });
+    vm.add_native_getter(font_cls, "fontStyle", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return v.get_property(self, "__fontStyle");
+    });
+    vm.add_native_getter(font_cls, "fontType", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        return v.get_property(self, "__fontType");
+    });
+    if (font_cls && font_cls->static_object) {
+        font_cls->static_object->props["__registeredFonts"] = Avm2Value::make_object(vm.create_array());
+    }
+    vm.add_native_static_method(font_cls, "enumerateFonts", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        auto out = v.create_array();
+        auto fcls = v.find_class("flash.text.Font");
+        if (fcls && fcls->static_object) {
+            auto it = fcls->static_object->props.find("__registeredFonts");
+            if (it != fcls->static_object->props.end() && it->second.obj) {
+                for (const auto &entry : it->second.obj->array_items) {
+                    out->array_items.push_back(entry);
+                }
+            }
+        }
+        return Avm2Value::make_object(out);
+    });
+    vm.add_native_static_method(font_cls, "registerFont", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (args.empty()) return Avm2Value::make_undefined();
+        auto fcls = v.find_class("flash.text.Font");
+        if (!fcls || !fcls->static_object) return Avm2Value::make_undefined();
+        Avm2Value font_obj = args[0];
+        std::string font_name = v.get_property(font_obj, "fontName").to_string();
+        if (font_name.empty() || font_name == "undefined") {
+            font_name = font_obj.cls ? font_obj.cls->name : font_obj.to_string();
+        }
+        auto reg_it = fcls->static_object->props.find("__registeredFonts");
+        if (reg_it == fcls->static_object->props.end() || !reg_it->second.obj) {
+            fcls->static_object->props["__registeredFonts"] = Avm2Value::make_object(v.create_array());
+            reg_it = fcls->static_object->props.find("__registeredFonts");
+        }
+        for (const auto &existing : reg_it->second.obj->array_items) {
+            if (v.get_property(existing, "__fontName").to_string() == font_name) {
+                return Avm2Value::make_undefined();
+            }
+        }
+        auto inst = v.create_object(fcls);
+        inst->props["__fontName"] = Avm2Value::make_string(font_name);
+        inst->props["__fontStyle"] = Avm2Value::make_string("regular");
+        inst->props["__fontType"] = Avm2Value::make_string("embedded");
+        reg_it->second.obj->array_items.push_back(Avm2Value::make_object(inst));
+        return Avm2Value::make_undefined();
+    });
+
+    // Context menus have no platform UI in Flash3DS, but their objects and
+    // menu items remain available to game scripts that configure them.
+    auto context_menu_item_cls = vm.register_native_class("flash.ui", "ContextMenuItem", obj_cls);
+    context_menu_item_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["caption"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
+            self.obj->props["separatorBefore"] = Avm2Value::make_bool(args.size() > 1 && args[1].to_bool());
+            self.obj->props["enabled"] = Avm2Value::make_bool(true);
+            self.obj->props["visible"] = Avm2Value::make_bool(true);
+        }
+        return self;
+    };
+    vm.add_native_method(context_menu_item_cls, "clone", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        auto copy = v.construct_class(v.find_class("flash.ui.ContextMenuItem"), {
+            v.get_property(self, "caption"), v.get_property(self, "separatorBefore")
+        });
+        for (const char *name : {"enabled", "visible"})
+            v.set_property(copy, name, v.get_property(self, name));
+        return copy;
+    });
+    auto context_menu_cls = vm.register_native_class("flash.ui", "ContextMenu", obj_cls);
+    context_menu_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["items"] = Avm2Value::make_object(v.create_array());
+            self.obj->props["builtInItems"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+            self.obj->props["customItems"] = Avm2Value::make_object(v.create_array());
+            self.obj->props["clipboardMenu"] = Avm2Value::make_bool(false);
+        }
+        return self;
+    };
+    vm.add_native_method(context_menu_cls, "hideBuiltInItems", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) self.obj->props["__builtInItemsHidden"] = Avm2Value::make_bool(true);
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(context_menu_cls, "clone", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        auto copy = v.construct_class(v.find_class("flash.ui.ContextMenu"), {});
+        v.set_property(copy, "items", v.get_property(self, "items"));
+        v.set_property(copy, "customItems", v.get_property(self, "customItems"));
+        v.set_property(copy, "clipboardMenu", v.get_property(self, "clipboardMenu"));
+        return copy;
+    });
 
     // flash.media
     auto snd_cls = vm.register_native_class("flash.media", "Sound", ed_cls);
-    vm.add_native_method(snd_cls, "play", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
-        return Avm2Value::make_object(v.create_object(v.find_class("flash.media.SoundChannel")));
+    vm.add_native_method(snd_cls, "play", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        auto ch = v.create_object(v.find_class("flash.media.SoundChannel"));
+        if (self.obj && v.sound_player && self.obj->symbol_id != 0) {
+            uint16_t loops = args.size() > 1 ? static_cast<uint16_t>(std::max<int32_t>(1, args[1].to_int())) : 1;
+            uint8_t vol = 100;
+            if (args.size() > 2 && args[2].obj) {
+                double tv = v.get_property(args[2], "volume").to_number();
+                if (!std::isnan(tv)) vol = static_cast<uint8_t>(std::max(0.0, std::min(100.0, tv * 100.0)));
+            }
+            ch->sound_instance_id = v.sound_player(self.obj->symbol_id, loops, vol);
+        }
+        return Avm2Value::make_object(ch);
     });
     auto sc_cls = vm.register_native_class("flash.media", "SoundChannel", ed_cls);
-    vm.add_native_method(sc_cls, "stop", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_method(sc_cls, "stop", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->sound_instance_id != 0 && v.sound_stopper) {
+            v.sound_stopper(self.obj->sound_instance_id);
+            self.obj->sound_instance_id = 0;
+        }
         return Avm2Value::make_undefined();
     });
-    vm.register_native_class("flash.media", "SoundTransform", obj_cls);
+    auto st_cls = vm.register_native_class("flash.media", "SoundTransform", obj_cls);
+    st_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &a) {
+        if (self.obj) {
+            self.obj->props["volume"] = Avm2Value::make_number(a.size() > 0 ? a[0].to_number() : 1.0);
+            self.obj->props["pan"] = Avm2Value::make_number(a.size() > 1 ? a[1].to_number() : 0.0);
+        }
+        return self;
+    };
     auto sm_cls = vm.register_native_class("flash.media", "SoundMixer", obj_cls);
-    vm.add_native_static_method(sm_cls, "stopAll", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_static_method(sm_cls, "stopAll", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        if (v.sound_stop_all) v.sound_stop_all();
         return Avm2Value::make_undefined();
     });
 
@@ -703,8 +2036,131 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return Avm2Value::make_int(0);
     });
+    vm.add_native_method(ba_cls, "writeInt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty()) {
+            uint32_t v = static_cast<uint32_t>(args[0].to_int());
+            if (self.obj->byte_pos + 4 > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 4);
+            for (int i = 0; i < 4; ++i) {
+                int sh = self.obj->big_endian ? (24 - i * 8) : (i * 8);
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((v >> sh) & 0xFF);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readInt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 4 <= self.obj->bytes.size()) {
+            uint32_t v = 0;
+            for (int i = 0; i < 4; ++i) {
+                int sh = self.obj->big_endian ? (24 - i * 8) : (i * 8);
+                v |= static_cast<uint32_t>(self.obj->bytes[self.obj->byte_pos++]) << sh;
+            }
+            return Avm2Value::make_int(static_cast<int32_t>(v));
+        }
+        return Avm2Value::make_int(0);
+    });
+    vm.add_native_method(ba_cls, "clear", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array) {
+            self.obj->bytes.clear();
+            self.obj->byte_pos = 0;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "writeShort", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty()) {
+            uint16_t v = static_cast<uint16_t>(args[0].to_int() & 0xFFFF);
+            if (self.obj->byte_pos + 2 > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 2);
+            if (self.obj->big_endian) {
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((v >> 8) & 0xFF);
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>(v & 0xFF);
+            } else {
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>(v & 0xFF);
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((v >> 8) & 0xFF);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readShort", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 2 <= self.obj->bytes.size()) {
+            uint8_t b0 = self.obj->bytes[self.obj->byte_pos++];
+            uint8_t b1 = self.obj->bytes[self.obj->byte_pos++];
+            uint16_t v = self.obj->big_endian ? static_cast<uint16_t>((b0 << 8) | b1) : static_cast<uint16_t>((b1 << 8) | b0);
+            return Avm2Value::make_int(static_cast<int16_t>(v));
+        }
+        return Avm2Value::make_int(0);
+    });
+    vm.add_native_method(ba_cls, "writeFloat", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty()) {
+            float f = static_cast<float>(args[0].to_number());
+            uint32_t v = 0; std::memcpy(&v, &f, 4);
+            if (self.obj->byte_pos + 4 > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 4);
+            for (int i = 0; i < 4; ++i) {
+                int sh = self.obj->big_endian ? (24 - i * 8) : (i * 8);
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((v >> sh) & 0xFF);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readFloat", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 4 <= self.obj->bytes.size()) {
+            uint32_t v = 0;
+            for (int i = 0; i < 4; ++i) {
+                int sh = self.obj->big_endian ? (24 - i * 8) : (i * 8);
+                v |= static_cast<uint32_t>(self.obj->bytes[self.obj->byte_pos++]) << sh;
+            }
+            float f = 0.0f; std::memcpy(&f, &v, 4);
+            return Avm2Value::make_number(static_cast<double>(f));
+        }
+        return Avm2Value::make_number(0.0);
+    });
+    vm.add_native_method(ba_cls, "writeUTFBytes", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty()) {
+            std::string s = args[0].to_string();
+            if (self.obj->byte_pos + s.size() > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + s.size());
+            std::memcpy(self.obj->bytes.data() + self.obj->byte_pos, s.data(), s.size());
+            self.obj->byte_pos += s.size();
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readUTFBytes", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty()) {
+            size_t len = static_cast<size_t>(std::max<int32_t>(0, args[0].to_int()));
+            if (self.obj->byte_pos + len > self.obj->bytes.size()) len = self.obj->bytes.size() - self.obj->byte_pos;
+            std::string out(reinterpret_cast<const char *>(self.obj->bytes.data() + self.obj->byte_pos), len);
+            self.obj->byte_pos += len;
+            return Avm2Value::make_string(out);
+        }
+        return Avm2Value::make_string("");
+    });
+    vm.add_native_getter(ba_cls, "bytesAvailable", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos < self.obj->bytes.size()) {
+            return Avm2Value::make_uint(static_cast<uint32_t>(self.obj->bytes.size() - self.obj->byte_pos));
+        }
+        return Avm2Value::make_uint(0);
+    });
     auto dict_cls = vm.register_native_class("flash.utils", "Dictionary", obj_cls);
     dict_cls->is_dictionary_class = true;
+    auto proxy_cls = vm.register_native_class("flash.utils", "Proxy", obj_cls);
+    vm.add_native_method(proxy_cls, "getProperty", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(proxy_cls, "setProperty", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(proxy_cls, "hasProperty", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_bool(false);
+    });
+    vm.add_native_method(proxy_cls, "deleteProperty", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_bool(false);
+    });
+    vm.add_native_method(proxy_cls, "nextNameIndex", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_int(0);
+    });
+    vm.add_native_method(proxy_cls, "nextName", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(proxy_cls, "nextValue", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
     auto timer_cls = vm.register_native_class("flash.utils", "Timer", ed_cls);
     timer_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
@@ -713,8 +2169,12 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return self;
     };
-    vm.add_native_method(timer_cls, "start", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
-        if (self.obj) self.obj->timer_running = true;
+    vm.add_native_method(timer_cls, "start", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->timer_running = true;
+            self.obj->timer_last_tick_ms = static_cast<double>(now_ms());
+            v.register_timer(self.obj);
+        }
         return Avm2Value::make_undefined();
     });
     vm.add_native_method(timer_cls, "stop", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
@@ -739,29 +2199,556 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.add_native_static_method(mouse_cls, "hide", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
     vm.add_native_static_method(mouse_cls, "show", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
 
-    // flash.filters (stubs)
+    // flash.filters (full properties + clone)
     auto bf_cls = vm.register_native_class("flash.filters", "BitmapFilter", obj_cls);
-    vm.register_native_class("flash.filters", "GlowFilter", bf_cls);
-    vm.register_native_class("flash.filters", "DropShadowFilter", bf_cls);
-    vm.register_native_class("flash.filters", "BlurFilter", bf_cls);
-    vm.register_native_class("flash.filters", "ColorMatrixFilter", bf_cls);
+    vm.add_native_method(bf_cls, "clone", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj || !self.obj->cls) return Avm2Value::make_null();
+        auto copy = v.create_object(self.obj->cls);
+        copy->props = self.obj->props;
+        return Avm2Value::make_object(copy);
+    });
+    auto glow_cls = vm.register_native_class("flash.filters", "GlowFilter", bf_cls);
+    glow_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["color"] = args.size() > 0 ? args[0] : Avm2Value::make_uint(0xFF0000u);
+            self.obj->props["alpha"] = args.size() > 1 ? args[1] : Avm2Value::make_number(1.0);
+            self.obj->props["blurX"] = args.size() > 2 ? args[2] : Avm2Value::make_number(6.0);
+            self.obj->props["blurY"] = args.size() > 3 ? args[3] : Avm2Value::make_number(6.0);
+            self.obj->props["strength"] = args.size() > 4 ? args[4] : Avm2Value::make_number(2.0);
+            self.obj->props["quality"] = args.size() > 5 ? args[5] : Avm2Value::make_int(1);
+            self.obj->props["inner"] = args.size() > 6 ? args[6] : Avm2Value::make_bool(false);
+            self.obj->props["knockout"] = args.size() > 7 ? args[7] : Avm2Value::make_bool(false);
+        }
+        return self;
+    };
+    auto ds_cls = vm.register_native_class("flash.filters", "DropShadowFilter", bf_cls);
+    ds_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["distance"] = args.size() > 0 ? args[0] : Avm2Value::make_number(4.0);
+            self.obj->props["angle"] = args.size() > 1 ? args[1] : Avm2Value::make_number(45.0);
+            self.obj->props["color"] = args.size() > 2 ? args[2] : Avm2Value::make_uint(0u);
+            self.obj->props["alpha"] = args.size() > 3 ? args[3] : Avm2Value::make_number(1.0);
+            self.obj->props["blurX"] = args.size() > 4 ? args[4] : Avm2Value::make_number(4.0);
+            self.obj->props["blurY"] = args.size() > 5 ? args[5] : Avm2Value::make_number(4.0);
+            self.obj->props["strength"] = args.size() > 6 ? args[6] : Avm2Value::make_number(1.0);
+            self.obj->props["quality"] = args.size() > 7 ? args[7] : Avm2Value::make_int(1);
+            self.obj->props["inner"] = args.size() > 8 ? args[8] : Avm2Value::make_bool(false);
+            self.obj->props["knockout"] = args.size() > 9 ? args[9] : Avm2Value::make_bool(false);
+            self.obj->props["hideObject"] = args.size() > 10 ? args[10] : Avm2Value::make_bool(false);
+        }
+        return self;
+    };
+    auto blur_cls = vm.register_native_class("flash.filters", "BlurFilter", bf_cls);
+    blur_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["blurX"] = args.size() > 0 ? args[0] : Avm2Value::make_number(4.0);
+            self.obj->props["blurY"] = args.size() > 1 ? args[1] : Avm2Value::make_number(4.0);
+            self.obj->props["quality"] = args.size() > 2 ? args[2] : Avm2Value::make_int(1);
+        }
+        return self;
+    };
+    auto cmf_cls = vm.register_native_class("flash.filters", "ColorMatrixFilter", bf_cls);
+    cmf_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["matrix"] = args.size() > 0 ? args[0] : Avm2Value::make_object(v.create_array({}));
+        }
+        return self;
+    };
+    auto bevel_cls = vm.register_native_class("flash.filters", "BevelFilter", bf_cls);
+    bevel_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["distance"] = args.size() > 0 ? args[0] : Avm2Value::make_number(4.0);
+            self.obj->props["angle"] = args.size() > 1 ? args[1] : Avm2Value::make_number(45.0);
+            self.obj->props["highlightColor"] = args.size() > 2 ? args[2] : Avm2Value::make_uint(0xFFFFFFu);
+            self.obj->props["highlightAlpha"] = args.size() > 3 ? args[3] : Avm2Value::make_number(1.0);
+            self.obj->props["shadowColor"] = args.size() > 4 ? args[4] : Avm2Value::make_uint(0u);
+            self.obj->props["shadowAlpha"] = args.size() > 5 ? args[5] : Avm2Value::make_number(1.0);
+            self.obj->props["blurX"] = args.size() > 6 ? args[6] : Avm2Value::make_number(4.0);
+            self.obj->props["blurY"] = args.size() > 7 ? args[7] : Avm2Value::make_number(4.0);
+            self.obj->props["strength"] = args.size() > 8 ? args[8] : Avm2Value::make_number(1.0);
+            self.obj->props["quality"] = args.size() > 9 ? args[9] : Avm2Value::make_int(1);
+            self.obj->props["type"] = args.size() > 10 ? args[10] : Avm2Value::make_string("inner");
+            self.obj->props["knockout"] = args.size() > 11 ? args[11] : Avm2Value::make_bool(false);
+        }
+        return self;
+    };
+    auto conv_cls = vm.register_native_class("flash.filters", "ConvolutionFilter", bf_cls);
+    conv_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["matrixX"] = args.size() > 0 ? args[0] : Avm2Value::make_number(0.0);
+            self.obj->props["matrixY"] = args.size() > 1 ? args[1] : Avm2Value::make_number(0.0);
+            self.obj->props["matrix"] = args.size() > 2 ? args[2] : Avm2Value::make_object(v.create_array({}));
+            self.obj->props["divisor"] = args.size() > 3 ? args[3] : Avm2Value::make_number(1.0);
+            self.obj->props["bias"] = args.size() > 4 ? args[4] : Avm2Value::make_number(0.0);
+            self.obj->props["preserveAlpha"] = args.size() > 5 ? args[5] : Avm2Value::make_bool(true);
+            self.obj->props["clamp"] = args.size() > 6 ? args[6] : Avm2Value::make_bool(true);
+            self.obj->props["color"] = args.size() > 7 ? args[7] : Avm2Value::make_uint(0u);
+            self.obj->props["alpha"] = args.size() > 8 ? args[8] : Avm2Value::make_number(0.0);
+        }
+        return self;
+    };
+    vm.register_native_class("flash.filters", "GradientGlowFilter", bf_cls);
+    vm.register_native_class("flash.filters", "GradientBevelFilter", bf_cls);
+    vm.register_native_class("flash.filters", "DisplacementMapFilter", bf_cls);
+    vm.register_native_class("flash.filters", "BitmapFilterQuality", obj_cls);
+    vm.register_native_class("flash.filters", "BitmapFilterType", obj_cls);
 
-    // Offline stubs: flash.net, flash.external, flash.system
-    vm.register_native_class("flash.net", "URLRequest", obj_cls);
-    auto urll_cls = vm.register_native_class("flash.net", "URLLoader", ed_cls);
-    vm.add_native_method(urll_cls, "load", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
-        v.record_compat("AVM2.offline_stub:URLLoader.load");
+    // flash.errors
+    auto err_base = vm.find_class("Error");
+    for (const char *ename : {"IllegalOperationError", "IOError", "EOFError",
+                              "MemoryError", "ScriptTimeoutError",
+                              "StackOverflowError", "InvalidSWFError"}) {
+        auto ec = vm.register_native_class("flash.errors", ename, err_base ? err_base : obj_cls);
+        ec->native_ctor = [ename](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+            if (self.obj) {
+                self.obj->props["name"] = Avm2Value::make_string(ename);
+                self.obj->props["message"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
+                self.obj->props["errorID"] = args.size() > 1 ? args[1] : Avm2Value::make_int(0);
+            }
+            return self;
+        };
+    }
+
+    // flash.accessibility
+    auto acc_cls = vm.register_native_class("flash.accessibility", "Accessibility", obj_cls);
+    acc_cls->static_object->props["active"] = Avm2Value::make_bool(false);
+    vm.add_native_static_method(acc_cls, "updateProperties", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
         return Avm2Value::make_undefined();
     });
+    auto accp_cls = vm.register_native_class("flash.accessibility", "AccessibilityProperties", obj_cls);
+    accp_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["name"] = Avm2Value::make_string("");
+            self.obj->props["description"] = Avm2Value::make_string("");
+            self.obj->props["shortcut"] = Avm2Value::make_string("");
+            self.obj->props["silent"] = Avm2Value::make_bool(false);
+            self.obj->props["forceSimple"] = Avm2Value::make_bool(false);
+            self.obj->props["noAutoLabeling"] = Avm2Value::make_bool(false);
+        }
+        return self;
+    };
+
+    // flash.xml
+    auto xmlnode_cls = vm.register_native_class("flash.xml", "XMLNode", obj_cls);
+    xmlnode_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["nodeType"] = args.size() > 0 ? args[0] : Avm2Value::make_uint(1u);
+            self.obj->props["nodeValue"] = args.size() > 1 ? args[1] : Avm2Value::make_null();
+            self.obj->props["nodeName"] = Avm2Value::make_null();
+            self.obj->props["firstChild"] = Avm2Value::make_null();
+            self.obj->props["lastChild"] = Avm2Value::make_null();
+            self.obj->props["parentNode"] = Avm2Value::make_null();
+            self.obj->props["nextSibling"] = Avm2Value::make_null();
+            self.obj->props["previousSibling"] = Avm2Value::make_null();
+            self.obj->props["childNodes"] = Avm2Value::make_object(v.create_array({}));
+            self.obj->props["attributes"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+        }
+        return self;
+    };
+    vm.add_native_method(xmlnode_cls, "appendChild", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty() && args[0].obj) {
+            auto cit = self.obj->props.find("childNodes");
+            if (cit != self.obj->props.end() && cit->second.obj && cit->second.obj->is_array) {
+                auto &arr = cit->second.obj->array_items;
+                if (!arr.empty() && arr.back().obj) {
+                    arr.back().obj->props["nextSibling"] = args[0];
+                    args[0].obj->props["previousSibling"] = arr.back();
+                } else {
+                    self.obj->props["firstChild"] = args[0];
+                }
+                args[0].obj->props["parentNode"] = self;
+                arr.push_back(args[0]);
+                self.obj->props["lastChild"] = args[0];
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(xmlnode_cls, "hasChildNodes", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj) return Avm2Value::make_bool(false);
+        auto cit = self.obj->props.find("childNodes");
+        return Avm2Value::make_bool(cit != self.obj->props.end() && cit->second.obj &&
+                                    cit->second.obj->is_array && !cit->second.obj->array_items.empty());
+    });
+    vm.add_native_method(xmlnode_cls, "removeNode", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) self.obj->props["parentNode"] = Avm2Value::make_null();
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(xmlnode_cls, "cloneNode", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj || !self.obj->cls) return Avm2Value::make_null();
+        auto c = v.create_object(self.obj->cls);
+        c->props = self.obj->props;
+        return Avm2Value::make_object(c);
+    });
+    auto xmldoc_cls = vm.register_native_class("flash.xml", "XMLDocument", xmlnode_cls);
+    xmldoc_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["nodeType"] = Avm2Value::make_uint(1u);
+            self.obj->props["ignoreWhite"] = Avm2Value::make_bool(false);
+            self.obj->props["childNodes"] = Avm2Value::make_object(v.create_array({}));
+            self.obj->props["attributes"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+        }
+        return self;
+    };
+    vm.add_native_method(xmldoc_cls, "parseXML", [xmlnode_cls](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (!self.obj || args.empty()) return Avm2Value::make_undefined();
+        const std::string src = args[0].to_string();
+        bool ignore_white = false;
+        if (auto iwit = self.obj->props.find("ignoreWhite"); iwit != self.obj->props.end())
+            ignore_white = iwit->second.to_bool();
+        auto make_node = [&](uint32_t type, const std::string &name, const std::string &val) {
+            auto n = v.create_object(xmlnode_cls);
+            n->props["nodeType"] = Avm2Value::make_uint(type);
+            n->props["nodeName"] = type == 1 ? Avm2Value::make_string(name) : Avm2Value::make_null();
+            n->props["nodeValue"] = type == 3 ? Avm2Value::make_string(val) : Avm2Value::make_null();
+            n->props["firstChild"] = Avm2Value::make_null();
+            n->props["lastChild"] = Avm2Value::make_null();
+            n->props["parentNode"] = Avm2Value::make_null();
+            n->props["nextSibling"] = Avm2Value::make_null();
+            n->props["previousSibling"] = Avm2Value::make_null();
+            n->props["childNodes"] = Avm2Value::make_object(v.create_array({}));
+            n->props["attributes"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+            return n;
+        };
+        auto append = [&](const std::shared_ptr<Avm2Object> &parent, const std::shared_ptr<Avm2Object> &child) {
+            auto &arr = parent->props["childNodes"].obj->array_items;
+            Avm2Value cv = Avm2Value::make_object(child);
+            if (!arr.empty() && arr.back().obj) {
+                arr.back().obj->props["nextSibling"] = cv;
+                child->props["previousSibling"] = arr.back();
+            } else {
+                parent->props["firstChild"] = cv;
+            }
+            child->props["parentNode"] = Avm2Value::make_object(parent);
+            arr.push_back(cv);
+            parent->props["lastChild"] = cv;
+        };
+        auto decode_entities = [](const std::string &in) {
+            std::string out;
+            out.reserve(in.size());
+            for (size_t i = 0; i < in.size(); ++i) {
+                if (in[i] == '&') {
+                    if (in.compare(i, 4, "&lt;") == 0) { out.push_back('<'); i += 3; continue; }
+                    if (in.compare(i, 4, "&gt;") == 0) { out.push_back('>'); i += 3; continue; }
+                    if (in.compare(i, 5, "&amp;") == 0) { out.push_back('&'); i += 4; continue; }
+                    if (in.compare(i, 6, "&quot;") == 0) { out.push_back('"'); i += 5; continue; }
+                    if (in.compare(i, 6, "&apos;") == 0) { out.push_back('\''); i += 5; continue; }
+                }
+                out.push_back(in[i]);
+            }
+            return out;
+        };
+        // Reset root document children
+        self.obj->props["childNodes"] = Avm2Value::make_object(v.create_array({}));
+        self.obj->props["firstChild"] = Avm2Value::make_null();
+        self.obj->props["lastChild"] = Avm2Value::make_null();
+        std::vector<std::shared_ptr<Avm2Object>> stack = {self.obj};
+        size_t pos = 0;
+        int safety = 0;
+        while (pos < src.size() && safety++ < 4096) {
+            size_t lt = src.find('<', pos);
+            if (lt == std::string::npos) {
+                std::string text = src.substr(pos);
+                bool all_ws = text.find_first_not_of(" \t\r\n") == std::string::npos;
+                if (!text.empty() && !(ignore_white && all_ws) && !stack.empty())
+                    append(stack.back(), make_node(3, "", decode_entities(text)));
+                break;
+            }
+            if (lt > pos) {
+                std::string text = src.substr(pos, lt - pos);
+                bool all_ws = text.find_first_not_of(" \t\r\n") == std::string::npos;
+                if (!text.empty() && !(ignore_white && all_ws) && !stack.empty())
+                    append(stack.back(), make_node(3, "", decode_entities(text)));
+            }
+            if (src.compare(lt, 4, "<!--") == 0) {
+                size_t end = src.find("-->", lt + 4);
+                pos = end == std::string::npos ? src.size() : end + 3;
+                continue;
+            }
+            if (src.compare(lt, 2, "<?") == 0) {
+                size_t end = src.find("?>", lt + 2);
+                pos = end == std::string::npos ? src.size() : end + 2;
+                continue;
+            }
+            size_t gt = src.find('>', lt + 1);
+            if (gt == std::string::npos) break;
+            if (lt + 1 < gt && src[lt + 1] == '/') {
+                if (stack.size() > 1) stack.pop_back();
+                pos = gt + 1;
+                continue;
+            }
+            bool self_close = (gt > lt + 1 && src[gt - 1] == '/');
+            std::string inner = src.substr(lt + 1, gt - lt - 1 - (self_close ? 1 : 0));
+            size_t sp = inner.find_first_of(" \t\r\n");
+            std::string tag = sp == std::string::npos ? inner : inner.substr(0, sp);
+            auto elem = make_node(1, tag, "");
+            if (sp != std::string::npos) {
+                size_t ap = sp;
+                auto attrs = elem->props["attributes"].obj;
+                while (ap < inner.size()) {
+                    ap = inner.find_first_not_of(" \t\r\n", ap);
+                    if (ap == std::string::npos) break;
+                    size_t eq = inner.find('=', ap);
+                    if (eq == std::string::npos) break;
+                    std::string ak = inner.substr(ap, eq - ap);
+                    while (!ak.empty() && (ak.back() == ' ' || ak.back() == '\t')) ak.pop_back();
+                    size_t qstart = inner.find_first_of("\"'", eq + 1);
+                    if (qstart == std::string::npos) break;
+                    char qch = inner[qstart];
+                    size_t qend = inner.find(qch, qstart + 1);
+                    if (qend == std::string::npos) break;
+                    attrs->props[ak] = Avm2Value::make_string(decode_entities(inner.substr(qstart + 1, qend - qstart - 1)));
+                    ap = qend + 1;
+                }
+            }
+            append(stack.back(), elem);
+            if (!self_close && stack.size() < 64) stack.push_back(elem);
+            pos = gt + 1;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(xmldoc_cls, "createElement", [xmlnode_cls](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        auto n = v.create_object(xmlnode_cls);
+        n->props["nodeType"] = Avm2Value::make_uint(1u);
+        n->props["nodeName"] = args.empty() ? Avm2Value::make_null() : args[0];
+        n->props["childNodes"] = Avm2Value::make_object(v.create_array({}));
+        n->props["attributes"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+        return Avm2Value::make_object(n);
+    });
+    vm.add_native_method(xmldoc_cls, "createTextNode", [xmlnode_cls](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        auto n = v.create_object(xmlnode_cls);
+        n->props["nodeType"] = Avm2Value::make_uint(3u);
+        n->props["nodeValue"] = args.empty() ? Avm2Value::make_string("") : args[0];
+        return Avm2Value::make_object(n);
+    });
+
+    // flash.printing
+    auto pj_cls = vm.register_native_class("flash.printing", "PrintJob", ed_cls);
+    vm.add_native_method(pj_cls, "start", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_bool(false); });
+    vm.add_native_method(pj_cls, "addPage", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
+    vm.add_native_method(pj_cls, "send", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
+    vm.register_native_class("flash.printing", "PrintJobOptions", obj_cls);
+    auto pjo_cls = vm.register_native_class("flash.printing", "PrintJobOrientation", obj_cls);
+    pjo_cls->static_object->props["LANDSCAPE"] = Avm2Value::make_string("landscape");
+    pjo_cls->static_object->props["PORTRAIT"] = Avm2Value::make_string("portrait");
+
+    // Offline stubs: flash.net, flash.external, flash.system
+    auto url_request_cls = vm.register_native_class("flash.net", "URLRequest", obj_cls);
+    url_request_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["url"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
+            self.obj->props["method"] = Avm2Value::make_string("GET");
+            self.obj->props["data"] = Avm2Value::make_undefined();
+        }
+        return self;
+    };
+    auto urm_cls = vm.register_native_class("flash.net", "URLRequestMethod", obj_cls);
+    urm_cls->static_object->props["GET"] = Avm2Value::make_string("GET");
+    urm_cls->static_object->props["POST"] = Avm2Value::make_string("POST");
+    auto urlv_cls = vm.register_native_class("flash.net", "URLVariables", obj_cls);
+    urlv_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty()) {
+            std::string qs = args[0].to_string();
+            size_t start = 0;
+            while (start < qs.size()) {
+                size_t amp = qs.find('&', start);
+                std::string pair = qs.substr(start, amp == std::string::npos ? std::string::npos : amp - start);
+                size_t eq = pair.find('=');
+                if (eq != std::string::npos) {
+                    self.obj->props[pair.substr(0, eq)] = Avm2Value::make_string(pair.substr(eq + 1));
+                }
+                if (amp == std::string::npos) break;
+                start = amp + 1;
+            }
+        }
+        return self;
+    };
+    vm.add_native_method(urlv_cls, "toString", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj) return Avm2Value::make_string("");
+        auto encode_component = [](const std::string &value) {
+            static constexpr char hex[] = "0123456789ABCDEF";
+            std::string out;
+            out.reserve(value.size());
+            for (unsigned char c : value) {
+                const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+                if (safe) out.push_back(static_cast<char>(c));
+                else if (c == ' ') out.push_back('+');
+                else {
+                    out.push_back('%');
+                    out.push_back(hex[c >> 4]);
+                    out.push_back(hex[c & 0x0F]);
+                }
+            }
+            return out;
+        };
+        std::string out;
+        for (const auto &entry : self.obj->props) {
+            if (!out.empty()) out.push_back('&');
+            out += encode_component(entry.first);
+            out.push_back('=');
+            out += encode_component(entry.second.to_string());
+        }
+        return Avm2Value::make_string(out);
+    });
+    auto ad_cls = vm.register_native_class("flash.system", "ApplicationDomain", obj_cls);
+    vm.add_native_method(ad_cls, "hasDefinition", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_bool(!args.empty() && v.resolve_class(args[0].to_string()) != nullptr);
+    });
+    vm.add_native_method(ad_cls, "getDefinition", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        if (!args.empty()) {
+            if (auto c = v.resolve_class(args[0].to_string())) return Avm2Value::make_class(c);
+        }
+        return Avm2Value::make_null();
+    });
+    ad_cls->static_object->props["currentDomain"] = Avm2Value::make_object(vm.create_object(ad_cls));
+    auto urll_cls = vm.register_native_class("flash.net", "URLLoader", ed_cls);
+    urll_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["data"] = Avm2Value::make_undefined();
+            self.obj->props["bytesLoaded"] = Avm2Value::make_int(0);
+            self.obj->props["bytesTotal"] = Avm2Value::make_int(0);
+            self.obj->props["dataFormat"] = Avm2Value::make_string("text");
+        }
+        return self;
+    };
+    vm.add_native_method(urll_cls, "load", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        v.record_compat("AVM2.offline_stub:URLLoader.load");
+        if (self.obj) v.dispatch_event(self.obj, "ioError");
+        return Avm2Value::make_undefined();
+    });
+    auto navigate_fn = std::make_shared<Avm2Function>();
+    navigate_fn->name = "navigateToURL";
+    navigate_fn->is_native = true;
+    navigate_fn->native_fn = [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        std::string url;
+        if (!args.empty()) {
+            const Avm2Value request_url = v.get_property(args[0], "url");
+            url = request_url.type == Avm2ValueType::Undefined
+                ? args[0].to_string() : request_url.to_string();
+        }
+        v.record_compat("AVM2.offline_stub:navigateToURL:" + url);
+        return Avm2Value::make_undefined();
+    };
+    vm.global()->props["navigateToURL"] = Avm2Value::make_function(navigate_fn);
     auto so_cls = vm.register_native_class("flash.net", "SharedObject", ed_cls);
     vm.add_native_static_method(so_cls, "getLocal", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
         auto so = v.create_object(v.find_class("flash.net.SharedObject"));
         auto data = v.create_object(v.find_class("Object"));
+        std::string key = "as3-" + (args.empty() ? std::string("default") : args[0].to_string());
+        if (v.save_reader) {
+            std::vector<uint8_t> raw;
+            if (v.save_reader(key, raw) && raw.size() >= 6 && std::memcmp(raw.data(), "F3DAMF", 6) == 0) {
+                size_t pos = 6;
+                auto read_u32 = [&]() -> uint32_t {
+                    if (pos + 4 > raw.size()) return 0;
+                    uint32_t x = static_cast<uint32_t>(raw[pos]) |
+                                 (static_cast<uint32_t>(raw[pos + 1]) << 8) |
+                                 (static_cast<uint32_t>(raw[pos + 2]) << 16) |
+                                 (static_cast<uint32_t>(raw[pos + 3]) << 24);
+                    pos += 4;
+                    return x;
+                };
+                auto read_str = [&]() -> std::string {
+                    uint32_t len = read_u32();
+                    if (pos + len > raw.size()) { pos = raw.size(); return ""; }
+                    std::string s(reinterpret_cast<const char *>(raw.data() + pos), len);
+                    pos += len;
+                    return s;
+                };
+                std::function<Avm2Value(int)> decode = [&](int depth) -> Avm2Value {
+                    if (depth > 8 || pos >= raw.size()) return Avm2Value::make_undefined();
+                    uint8_t tag = raw[pos++];
+                    switch (tag) {
+                        case 0: return Avm2Value::make_undefined();
+                        case 1: return Avm2Value::make_null();
+                        case 2: return Avm2Value::make_bool(false);
+                        case 3: return Avm2Value::make_bool(true);
+                        case 4: return Avm2Value::make_int(static_cast<int32_t>(read_u32()));
+                        case 5: {
+                            if (pos + 8 > raw.size()) return Avm2Value::make_number(0.0);
+                            double d = 0.0; std::memcpy(&d, raw.data() + pos, 8); pos += 8;
+                            return Avm2Value::make_number(d);
+                        }
+                        case 6: return Avm2Value::make_string(read_str());
+                        case 7: { // Array
+                            uint32_t n = read_u32();
+                            std::vector<Avm2Value> items;
+                            items.reserve(std::min<uint32_t>(n, 4096));
+                            for (uint32_t i = 0; i < n && pos < raw.size(); ++i) items.push_back(decode(depth + 1));
+                            return Avm2Value::make_object(v.create_array(std::move(items)));
+                        }
+                        case 8: { // Object
+                            uint32_t n = read_u32();
+                            auto o = v.create_object(v.find_class("Object"));
+                            for (uint32_t i = 0; i < n && pos < raw.size(); ++i) {
+                                std::string k = read_str();
+                                o->props[k] = decode(depth + 1);
+                            }
+                            return Avm2Value::make_object(o);
+                        }
+                        default: return Avm2Value::make_undefined();
+                    }
+                };
+                Avm2Value decoded = decode(0);
+                if (decoded.type == Avm2ValueType::Object && decoded.obj) data = decoded.obj;
+            }
+        }
         so->props["data"] = Avm2Value::make_object(data);
-        so->name = args.empty() ? "default" : args[0].to_string();
+        so->name = key;
         return Avm2Value::make_object(so);
     });
-    vm.add_native_method(so_cls, "flush", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+    vm.add_native_method(so_cls, "flush", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && v.save_writer) {
+            auto it = self.obj->props.find("data");
+            if (it != self.obj->props.end() && it->second.obj) {
+                std::vector<uint8_t> out = {'F', '3', 'D', 'A', 'M', 'F'};
+                auto write_u32 = [&](uint32_t x) {
+                    out.push_back(static_cast<uint8_t>(x & 0xFF));
+                    out.push_back(static_cast<uint8_t>((x >> 8) & 0xFF));
+                    out.push_back(static_cast<uint8_t>((x >> 16) & 0xFF));
+                    out.push_back(static_cast<uint8_t>((x >> 24) & 0xFF));
+                };
+                auto write_str = [&](const std::string &s) {
+                    write_u32(static_cast<uint32_t>(s.size()));
+                    out.insert(out.end(), s.begin(), s.end());
+                };
+                std::function<void(const Avm2Value &, int)> encode = [&](const Avm2Value &val, int depth) {
+                    if (depth > 8 || out.size() > 60000) { out.push_back(0); return; }
+                    switch (val.type) {
+                        case Avm2ValueType::Undefined: out.push_back(0); break;
+                        case Avm2ValueType::Null: out.push_back(1); break;
+                        case Avm2ValueType::Bool: out.push_back(val.num.b ? 3 : 2); break;
+                        case Avm2ValueType::Int: out.push_back(4); write_u32(static_cast<uint32_t>(val.num.i)); break;
+                        case Avm2ValueType::UInt: out.push_back(4); write_u32(val.num.u); break;
+                        case Avm2ValueType::Number: {
+                            out.push_back(5);
+                            const uint8_t *p = reinterpret_cast<const uint8_t *>(&val.num.d);
+                            out.insert(out.end(), p, p + 8);
+                            break;
+                        }
+                        case Avm2ValueType::String: out.push_back(6); write_str(val.str); break;
+                        case Avm2ValueType::Object:
+                            if (!val.obj) { out.push_back(1); break; }
+                            if (val.obj->is_array) {
+                                out.push_back(7);
+                                write_u32(static_cast<uint32_t>(val.obj->array_items.size()));
+                                for (const auto &item : val.obj->array_items) encode(item, depth + 1);
+                            } else {
+                                out.push_back(8);
+                                write_u32(static_cast<uint32_t>(val.obj->props.size()));
+                                for (const auto &kv : val.obj->props) {
+                                    write_str(kv.first);
+                                    encode(kv.second, depth + 1);
+                                }
+                            }
+                            break;
+                        default: out.push_back(0); break;
+                    }
+                };
+                encode(it->second, 0);
+                v.save_writer(self.obj->name, out.data(), out.size());
+            }
+        }
         return Avm2Value::make_string("flushed");
     });
 
@@ -783,9 +2770,34 @@ void install_avm2_builtins(Avm2VM &vm) {
     cap_cls->static_object->props["playerType"] = Avm2Value::make_string("StandAlone");
     cap_cls->static_object->props["language"] = Avm2Value::make_string("fr");
     cap_cls->static_object->props["version"] = Avm2Value::make_string("F3D 11,0,0,0");
+    cap_cls->static_object->props["os"] = Avm2Value::make_string("Windows 10");
+    cap_cls->static_object->props["manufacturer"] = Avm2Value::make_string("Adobe Windows");
+    cap_cls->static_object->props["screenResolutionX"] = Avm2Value::make_number(1280.0);
+    cap_cls->static_object->props["screenResolutionY"] = Avm2Value::make_number(720.0);
+    cap_cls->static_object->props["screenDPI"] = Avm2Value::make_number(96.0);
+    cap_cls->static_object->props["pixelAspectRatio"] = Avm2Value::make_number(1.0);
+    cap_cls->static_object->props["isDebugger"] = Avm2Value::make_bool(false);
+    cap_cls->static_object->props["hasAudio"] = Avm2Value::make_bool(true);
+    cap_cls->static_object->props["hasMP3"] = Avm2Value::make_bool(true);
+    cap_cls->static_object->props["avHardwareDisable"] = Avm2Value::make_bool(true);
+    cap_cls->static_object->props["localFileReadDisable"] = Avm2Value::make_bool(false);
 
-    // fl.transitions stubs
-    vm.register_native_class("fl.transitions", "Tween", ed_cls);
+    // fl.transitions
+    auto tween_cls = vm.register_native_class("fl.transitions", "Tween", ed_cls);
+    tween_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 5) {
+            // Jump directly to final value so menus/transitions never stall
+            v.set_property(args[0], args[1].to_string(), args[4]);
+            self.obj->props["finish"] = args[4];
+            self.obj->props["position"] = args[4];
+        }
+        return self;
+    };
+    for (const char *m : {"start", "stop", "rewind", "fforward", "resume"}) {
+        vm.add_native_method(tween_cls, m, [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+            return Avm2Value::make_undefined();
+        });
+    }
     vm.register_native_class("fl.transitions", "TweenEvent", ev_cls);
     vm.register_native_class("fl.transitions.easing", "None", obj_cls);
     vm.register_native_class("fl.transitions.easing", "Regular", obj_cls);

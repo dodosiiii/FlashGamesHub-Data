@@ -943,7 +943,8 @@ class SWFConverterTests(unittest.TestCase):
         self.assertEqual(
             movie["frames"][0], [(1, 10, 20, 100, 50, 0x0000FFFF, 0, 0)]
         )
-        self.assertEqual(movie["unsupported"]["BlendMode2"], 1)
+        self.assertEqual(movie["unsupported"].get("BlendMode2", 0), 0)
+        self.assertEqual(movie["approximations"]["BlendMode2LayerAsNormal"], 1)
         placement = movie["v14_data"]["sprite_defs"][0]["frames"][0]["placements"][0]
         self.assertNotEqual(placement[1], 1)
         graphic = movie["v14_data"]["graphics"][placement[1]]

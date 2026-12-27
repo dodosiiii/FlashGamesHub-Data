@@ -1,6 +1,7 @@
 # Flash3DS
 
-État AVM1, checklist vérifiée et étapes restantes : [STATUS.md](STATUS.md).
+État consolidé d’AVM1 (ActionScript 1/2), couverture et limites :
+[STATUS.md](STATUS.md).
 
 Flash3DS v0.12 is a first, deliberately limited 2D runtime for exploring SWF
 ports. It shares a small `timeline.bin` format between a Windows host player
@@ -375,11 +376,9 @@ Root and child MovieClip properties/playback have basic AVM1 context support.
 Child transform composition remains approximate because geometry is flattened,
 and AVM2 instructions remain unsupported.
 AVM1 object literals and arrays have bounded generic properties and basic array
-string coercion, but they are not connected to the Flash display list or most
-built-in classes. Variables are
-stored in a simple movie-wide environment, and full ActionScript coercion
-semantics are not implemented. The runtime is not a general Flash Player or a
-complete ActionScript interpreter.
+string coercion. They do not model every Flash built-in class, and full
+ActionScript coercion semantics are not implemented. The runtime is not a
+general Flash Player or a complete ActionScript interpreter.
 
 ## Compatibility limits
 
