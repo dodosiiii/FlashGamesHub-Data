@@ -7,5 +7,5 @@
   "sha256": "5ED10899CA7D94FB1A3E8CC71183F4615FC1ABB1375F95FCF49E2469D5215C28",
   "3dsx_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/V0.6.0/FlashGamesHub.3dsx",
   "3dsx_sha256": "4B9615F51F956BDABF0A22C7F23D211206DB4E4AA0E6C4FA6CEAA5231DD66F38",
-  "release_notes": "Installation/mise à jour des jeux CIA : désinstalle proprement l'ancien CIA (après téléchargement, vérification SHA-256 et lecture du header) avant de réinstaller le nouveau, même si le TitleID a changé. Inclut aussi la suppression du doublon age-of-war."
+  "release_notes": "change interface \r\nbug fix"
 }
