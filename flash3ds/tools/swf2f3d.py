@@ -5,6 +5,7 @@ import array
 import argparse
 import collections
 from functools import lru_cache
+import hashlib
 import io
 from html.parser import HTMLParser
 import json
@@ -7812,10 +7813,27 @@ def main() -> int:
         args.output_dir.mkdir(parents=True, exist_ok=True)
         movie["bitmap_assets_used"] = collect_bitmap_assets_used(movie)
         images_dir = args.output_dir / "images"
+        seen_bitmap_hashes: dict[tuple[str, str], int] = {}
+        bitmap_aliases: list[tuple[int, int]] = []
+        dedup_saved_bytes = 0
         for character_id in sorted(movie["bitmap_assets_used"]):
             bitmap = movie["bitmap_assets"][character_id]
             images_dir.mkdir(parents=True, exist_ok=True)
-            (images_dir / f"{character_id}.{bitmap['extension']}").write_bytes(bitmap["data"])
+            ext = bitmap["extension"]
+            data = bitmap["data"]
+            key = (ext, hashlib.sha256(data).hexdigest())
+            if key in seen_bitmap_hashes:
+                bitmap_aliases.append((character_id, seen_bitmap_hashes[key]))
+                dedup_saved_bytes += len(data)
+            else:
+                seen_bitmap_hashes[key] = character_id
+                (images_dir / f"{character_id}.{ext}").write_bytes(data)
+        if bitmap_aliases:
+            images_dir.mkdir(parents=True, exist_ok=True)
+            alias_lines = [f"{alias_id}\t{canon_id}\n" for alias_id, canon_id in bitmap_aliases]
+            (images_dir / "aliases.tsv").write_text("".join(alias_lines), encoding="utf-8")
+            movie["bitmap_deduplicated_count"] = len(bitmap_aliases)
+            movie["bitmap_deduplicated_bytes"] = dedup_saved_bytes
         export_audio_assets(movie, args.output_dir, enabled=not args.skip_audio_export)
         (args.output_dir / "timeline.bin").write_bytes(encode_timeline(movie))
         write_font_whitelist(

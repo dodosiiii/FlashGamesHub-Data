@@ -13986,10 +13986,15 @@ static int load_movie_impl(const char *path)
             for (F3DSymbolFrame &symbol_frame : symbol.frames) {
                 uint16_t rectangle_count = 0;
                 if (!read_u16(file, &rectangle_count) || rectangle_count > kMaxObjectsPerFrame ||
-                    total_symbol_rectangles + rectangle_count > 300000) {
+                    total_symbol_rectangles + rectangle_count > 3000000) {
                     fclose(file);
                     set_error("Nombre d'objets dans le symbole invalide");
                     return -1;
+                }
+                if (total_symbol_rectangles <= 300000 &&
+                    total_symbol_rectangles + rectangle_count > 300000) {
+                    fprintf(stderr,
+                            "Flash3DS: avertissement, ce film depasse 300 000 objets de symbole (risque memoire sur Old 3DS).\n");
                 }
                 total_symbol_rectangles += rectangle_count;
                 symbol_frame.rectangles.reserve(rectangle_count);
@@ -14765,6 +14770,52 @@ static int load_movie_impl(const char *path)
                             for (const F3DClipLabel &label : ctx.labels)
                                 vm->set_frame_label(child, label.name, label.frame + 1);
                         }
+                        // Also attach named v14 placements (TextField, SimpleButton, Shape,
+                        // or nested Sprites not already in clip_contexts) so AS3 code can
+                        // bind event listeners and update text without null dereferences.
+                        if (g_state.has_v14_tree) {
+                            auto attach_v14_named = [&](const F3DSpriteDef *sdef,
+                                                        const std::shared_ptr<f3d_avm2::Avm2Object> &parent) {
+                                if (!sdef || !parent) return;
+                                for (const F3DSpriteFrameDef &sf : sdef->frames) {
+                                    for (const F3DPlacementDef &pl : sf.placements) {
+                                        const std::string &inst_name = pl.name();
+                                        if (inst_name.empty()) continue;
+                                        if (parent->props.find(inst_name) != parent->props.end()) continue;
+                                        double w = 100.0, h = 40.0;
+                                        if (const F3DEditTextDef *et = v14_find_edit_text(pl.character_id)) {
+                                            w = static_cast<double>(std::max<int32_t>(1, et->x_max - et->x_min)) / 20.0;
+                                            h = static_cast<double>(std::max<int32_t>(1, et->y_max - et->y_min)) / 20.0;
+                                            auto tf = vm->create_object(vm->find_class("flash.text.TextField"));
+                                            if (tf) {
+                                                tf->is_display_object = true;
+                                                tf->name = inst_name;
+                                                tf->x = pl.matrix.tx;
+                                                tf->y = pl.matrix.ty;
+                                                tf->width = w;
+                                                tf->height = h;
+                                                tf->text = et->initial_text;
+                                                tf->parent = parent;
+                                                parent->children.push_back(tf);
+                                                parent->props[inst_name] = f3d_avm2::Avm2Value::make_object(tf);
+                                                continue;
+                                            }
+                                        } else if (const F3DGraphicDef *gd = v14_find_graphic(pl.character_id)) {
+                                            w = static_cast<double>(std::max<int32_t>(1, gd->x_max - gd->x_min));
+                                            h = static_cast<double>(std::max<int32_t>(1, gd->y_max - gd->y_min));
+                                        }
+                                        vm->ensure_named_child(parent, inst_name, pl.character_id,
+                                                               pl.matrix.tx, pl.matrix.ty, w, h);
+                                    }
+                                }
+                            };
+                            attach_v14_named(v14_find_sprite(0), avm2_root);
+                            for (size_t context_id = 1; context_id < g_state.clip_contexts.size(); ++context_id) {
+                                if (!context_objects[context_id]) continue;
+                                attach_v14_named(v14_find_sprite(g_state.clip_contexts[context_id].character_id),
+                                                 context_objects[context_id]);
+                            }
+                        }
                         vm->dispatch_event(avm2_root, "added");
                         vm->dispatch_event(avm2_root, "addedToStage");
                         for (size_t context_id = 1; context_id < context_objects.size(); ++context_id) {
@@ -14783,6 +14834,24 @@ static int load_movie_impl(const char *path)
                     g_avm2_vm = std::move(vm);
                 }
             }
+        }
+    }
+    {
+        std::string alias_path = path;
+        const size_t slash = alias_path.find_last_of("/\\");
+        alias_path = (slash == std::string::npos ? "" : alias_path.substr(0, slash + 1)) +
+                     "images/aliases.tsv";
+        FILE *alias_file = f3d_platform_open(alias_path.c_str(), "rb");
+        if (alias_file) {
+            char line[128];
+            while (fgets(line, sizeof(line), alias_file)) {
+                unsigned alias_id = 0, canonical_id = 0;
+                if (sscanf(line, "%u\t%u", &alias_id, &canonical_id) == 2 &&
+                    alias_id <= 0xFFFFu && canonical_id <= 0xFFFFu) {
+                    g_state.bitmap_asset_file_ids[(uint16_t)alias_id] = (uint16_t)canonical_id;
+                }
+            }
+            fclose(alias_file);
         }
     }
     {
