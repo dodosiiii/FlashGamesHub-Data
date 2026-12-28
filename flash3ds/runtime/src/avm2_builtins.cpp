@@ -980,7 +980,10 @@ void install_avm2_builtins(Avm2VM &vm) {
             uint32_t rgb = args.empty() ? 0u : args[0].to_uint();
             double a = args.size() > 1 ? std::max(0.0, std::min(1.0, args[1].to_number())) : 1.0;
             self.obj->gfx_has_fill = true;
+            self.obj->gfx_fill_is_gradient = false;
+            self.obj->gfx_fill_bitmap.reset();
             self.obj->gfx_fill_color = (rgb << 8) | static_cast<uint32_t>(a * 255.0);
+            self.obj->gfx_fill_color_end = self.obj->gfx_fill_color;
             self.obj->gfx_fill_alpha = a;
             self.obj->gfx_path.clear();
         }
@@ -989,10 +992,21 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.add_native_method(gfx_cls, "beginGradientFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
             self.obj->gfx_has_fill = true;
+            self.obj->gfx_fill_is_gradient = false;
+            self.obj->gfx_fill_bitmap.reset();
             self.obj->gfx_path.clear();
+            double a0 = 1.0, a1 = 1.0;
+            if (args.size() > 2 && args[2].obj && args[2].obj->is_array && !args[2].obj->array_items.empty()) {
+                a0 = std::max(0.0, std::min(1.0, args[2].obj->array_items[0].to_number()));
+                a1 = std::max(0.0, std::min(1.0, args[2].obj->array_items.back().to_number()));
+            }
             if (args.size() > 1 && args[1].obj && args[1].obj->is_array && !args[1].obj->array_items.empty()) {
-                uint32_t rgb = args[1].obj->array_items[0].to_uint();
-                self.obj->gfx_fill_color = (rgb << 8) | 0xFFu;
+                uint32_t rgb0 = args[1].obj->array_items[0].to_uint();
+                uint32_t rgb1 = args[1].obj->array_items.back().to_uint();
+                self.obj->gfx_fill_color = (rgb0 << 8) | static_cast<uint32_t>(a0 * 255.0);
+                self.obj->gfx_fill_color_end = (rgb1 << 8) | static_cast<uint32_t>(a1 * 255.0);
+                self.obj->gfx_fill_alpha = a0;
+                self.obj->gfx_fill_is_gradient = (args[1].obj->array_items.size() >= 2);
             }
         }
         return Avm2Value::make_undefined();
@@ -1007,21 +1021,22 @@ void install_avm2_builtins(Avm2VM &vm) {
                     miny = std::min(miny, pt.second); maxy = std::max(maxy, pt.second);
                 }
                 Avm2Object::GfxCommand cmd;
-                cmd.kind = self.obj->gfx_path.size() == 4
-                    ? Avm2Object::GfxCommand::Polygon
-                    : Avm2Object::GfxCommand::Rect;
+                cmd.kind = Avm2Object::GfxCommand::Polygon;
                 cmd.x = minx; cmd.y = miny;
                 cmd.w = std::max(1.0, maxx - minx);
                 cmd.h = std::max(1.0, maxy - miny);
                 cmd.color = self.obj->gfx_fill_color;
+                cmd.color_end = self.obj->gfx_fill_color_end;
+                cmd.is_gradient = self.obj->gfx_fill_is_gradient;
                 cmd.alpha = self.obj->gfx_fill_alpha;
-                if (cmd.kind == Avm2Object::GfxCommand::Polygon) {
-                    cmd.points = self.obj->gfx_path;
-                }
+                cmd.bitmap_data = self.obj->gfx_fill_bitmap;
+                cmd.points = self.obj->gfx_path;
                 self.obj->gfx_commands.push_back(std::move(cmd));
             }
             self.obj->gfx_path.clear();
             self.obj->gfx_has_fill = false;
+            self.obj->gfx_fill_is_gradient = false;
+            self.obj->gfx_fill_bitmap.reset();
         }
         return Avm2Value::make_undefined();
     });
@@ -1168,9 +1183,12 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(gfx_cls, "beginBitmapFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+    vm.add_native_method(gfx_cls, "beginBitmapFill", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
             self.obj->gfx_has_fill = true;
+            self.obj->gfx_fill_is_gradient = false;
+            self.obj->gfx_fill_bitmap = (!args.empty() && args[0].obj && args[0].obj->is_bitmap_data)
+                ? args[0].obj : nullptr;
             self.obj->gfx_path.clear();
         }
         return Avm2Value::make_undefined();
@@ -1184,8 +1202,11 @@ void install_avm2_builtins(Avm2VM &vm) {
             cmd.w = args[2].to_number();
             cmd.h = args[3].to_number();
             cmd.color = self.obj->gfx_has_fill ? self.obj->gfx_fill_color : self.obj->gfx_line_color;
+            cmd.color_end = self.obj->gfx_has_fill ? self.obj->gfx_fill_color_end : self.obj->gfx_line_color;
+            cmd.is_gradient = self.obj->gfx_has_fill && self.obj->gfx_fill_is_gradient;
             cmd.alpha = self.obj->gfx_fill_alpha;
-            self.obj->gfx_commands.push_back(cmd);
+            cmd.bitmap_data = self.obj->gfx_has_fill ? self.obj->gfx_fill_bitmap : nullptr;
+            self.obj->gfx_commands.push_back(std::move(cmd));
         }
         return Avm2Value::make_undefined();
     });
@@ -1232,7 +1253,21 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return Avm2Value::make_undefined();
     });
-    vm.register_native_class("flash.display", "Bitmap", disp_cls)->is_display_class = true;
+    auto bmp_cls = vm.register_native_class("flash.display", "Bitmap", disp_cls);
+    bmp_cls->is_display_class = true;
+    bmp_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->is_display_object = true;
+            if (!args.empty() && args[0].obj && args[0].obj->is_bitmap_data) {
+                self.obj->props["bitmapData"] = args[0];
+                self.obj->width = static_cast<double>(args[0].obj->bd_width);
+                self.obj->height = static_cast<double>(args[0].obj->bd_height);
+            } else {
+                self.obj->props["bitmapData"] = Avm2Value::make_null();
+            }
+        }
+        return self;
+    };
     auto bd_cls = vm.register_native_class("flash.display", "BitmapData", obj_cls);
     bd_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
@@ -1291,6 +1326,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                 size_t idx = static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x);
                 uint32_t alpha = s.obj->bd_transparent ? (s.obj->bd_pixels[idx] & 0xFF000000u) : 0xFF000000u;
                 s.obj->bd_pixels[idx] = alpha | (a[2].to_uint() & 0x00FFFFFFu);
+                s.obj->bd_version++;
             }
         }
         return Avm2Value::make_undefined();
@@ -1302,6 +1338,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                 uint32_t c = a[2].to_uint();
                 if (!s.obj->bd_transparent) c |= 0xFF000000u;
                 s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)] = c;
+                s.obj->bd_version++;
             }
         }
         return Avm2Value::make_undefined();
@@ -1322,6 +1359,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                     s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + static_cast<size_t>(x)] = c;
                 }
             }
+            s.obj->bd_version++;
         }
         return Avm2Value::make_undefined();
     });
@@ -1330,6 +1368,7 @@ void install_avm2_builtins(Avm2VM &vm) {
             s.obj->bd_pixels.clear();
             s.obj->bd_width = 0;
             s.obj->bd_height = 0;
+            s.obj->bd_version++;
         }
         return Avm2Value::make_undefined();
     });
@@ -1352,6 +1391,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                         src->bd_pixels[static_cast<size_t>(y) * src->bd_width + static_cast<size_t>(x)];
                 }
             }
+            s.obj->bd_version++;
         } else {
             auto git = src->props.find("__graphics");
             const auto *cmds = (git != src->props.end() && git->second.obj) ? &git->second.obj->gfx_commands : &src->gfx_commands;
@@ -1369,6 +1409,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                     }
                 }
             }
+            s.obj->bd_version++;
         }
         return Avm2Value::make_undefined();
     });
@@ -1391,6 +1432,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                         src.bd_pixels[static_cast<size_t>(y_s) * src.bd_width + static_cast<size_t>(x_s)];
                 }
             }
+            s.obj->bd_version++;
         }
         return Avm2Value::make_undefined();
     });
@@ -1437,6 +1479,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                 s.obj->bd_pixels[idx] = (ca << 24) | (cr << 16) | (cg << 8) | cb;
             }
         }
+        s.obj->bd_version++;
         return Avm2Value::make_undefined();
     });
     vm.add_native_method(bd_cls, "floodFill", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
@@ -1467,6 +1510,7 @@ void install_avm2_builtins(Avm2VM &vm) {
             stack.emplace_back(cx, cy + 1);
             stack.emplace_back(cx, cy - 1);
         }
+        if (visited > 0) s.obj->bd_version++;
         return Avm2Value::make_undefined();
     });
     vm.add_native_method(bd_cls, "getColorBoundsRect", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {

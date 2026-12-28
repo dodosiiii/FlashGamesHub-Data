@@ -125,6 +125,7 @@ struct Avm2Object {
     uint32_t bd_width = 0;
     uint32_t bd_height = 0;
     bool bd_transparent = true;
+    uint32_t bd_version = 1;
     std::vector<uint32_t> bd_pixels;
     // GC mark flag for cycle collection
     mutable bool gc_marked = false;
@@ -156,12 +157,18 @@ struct Avm2Object {
         double x = 0, y = 0, w = 0, h = 0;
         double thickness = 1.0;
         uint32_t color = 0xFFFFFFFFu;
+        uint32_t color_end = 0xFFFFFFFFu;
+        bool is_gradient = false;
         double alpha = 1.0;
+        std::shared_ptr<Avm2Object> bitmap_data;
         std::vector<std::pair<double, double>> points;
     };
     bool gfx_has_fill = false;
+    bool gfx_fill_is_gradient = false;
     uint32_t gfx_fill_color = 0xFFFFFFFFu;
+    uint32_t gfx_fill_color_end = 0xFFFFFFFFu;
     double gfx_fill_alpha = 1.0;
+    std::shared_ptr<Avm2Object> gfx_fill_bitmap;
     bool gfx_has_line = false;
     uint32_t gfx_line_color = 0x000000FFu;
     double gfx_line_thickness = 1.0;
@@ -350,9 +357,19 @@ public:
         double scale_y = 1.0;
         double rotation = 0.0;
         double alpha = 1.0;
+        double width = 0.0;
+        double height = 0.0;
         uint32_t current_frame = 1;
         std::string text;
+        std::string font_face = "Arial";
+        float font_size = 12.0f;
+        uint32_t text_color = 0xFFFFFFFFu;
+        uint8_t text_align = 0;
+        uint8_t text_bold = 0;
+        uint8_t text_italic = 0;
+        uint8_t text_underline = 0;
         std::string name;
+        std::shared_ptr<Avm2Object> bitmap_data;
         std::vector<Avm2Object::GfxCommand> gfx;
     };
     void collect_display_list(std::vector<DisplayNode> &out) const;

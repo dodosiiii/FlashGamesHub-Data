@@ -795,7 +795,16 @@ void Avm2VM::collect_display_node(const std::shared_ptr<Avm2Object> &obj,
             gfx_src = &git->second.obj->gfx_commands;
         }
     }
-    if (obj->symbol_id != 0 || !obj->text.empty() || gfx_src) {
+    // Copy BitmapData attached to a flash.display.Bitmap
+    std::shared_ptr<Avm2Object> bd_src;
+    auto bdit = obj->props.find("bitmapData");
+    if (bdit != obj->props.end() && bdit->second.obj &&
+        bdit->second.obj->is_bitmap_data &&
+        bdit->second.obj->bd_width > 0 && bdit->second.obj->bd_height > 0 &&
+        !bdit->second.obj->bd_pixels.empty()) {
+        bd_src = bdit->second.obj;
+    }
+    if (obj->symbol_id != 0 || !obj->text.empty() || gfx_src || bd_src) {
         DisplayNode node;
         node.symbol_id = obj->symbol_id;
         node.x = gx;
@@ -804,9 +813,50 @@ void Avm2VM::collect_display_node(const std::shared_ptr<Avm2Object> &obj,
         node.scale_y = gsy;
         node.rotation = grot;
         node.alpha = ga;
+        node.width = obj->width;
+        node.height = obj->height;
         node.current_frame = obj->current_frame;
         node.text = obj->text;
         node.name = obj->name;
+        node.bitmap_data = std::move(bd_src);
+        if (!node.text.empty()) {
+            auto tcit = obj->props.find("textColor");
+            if (tcit != obj->props.end() && !tcit->second.is_null_or_undefined()) {
+                node.text_color = ((tcit->second.to_uint() & 0x00FFFFFFu) << 8) | 0xFFu;
+            }
+            auto fmtit = obj->props.find("defaultTextFormat");
+            if (fmtit != obj->props.end() && fmtit->second.obj) {
+                const auto &fp = fmtit->second.obj->props;
+                auto it_font = fp.find("font");
+                if (it_font != fp.end() && !it_font->second.is_null_or_undefined()) {
+                    const std::string f = it_font->second.to_string();
+                    if (!f.empty()) node.font_face = f;
+                }
+                auto it_size = fp.find("size");
+                if (it_size != fp.end() && !it_size->second.is_null_or_undefined()) {
+                    const double sz = it_size->second.to_number();
+                    if (sz >= 1.0 && sz <= 256.0) node.font_size = static_cast<float>(sz);
+                }
+                auto it_col = fp.find("color");
+                if (it_col != fp.end() && !it_col->second.is_null_or_undefined()) {
+                    node.text_color = ((it_col->second.to_uint() & 0x00FFFFFFu) << 8) | 0xFFu;
+                }
+                auto it_align = fp.find("align");
+                if (it_align != fp.end() && !it_align->second.is_null_or_undefined()) {
+                    const std::string al = it_align->second.to_string();
+                    if (al == "right") node.text_align = 1;
+                    else if (al == "center") node.text_align = 2;
+                    else if (al == "justify") node.text_align = 3;
+                    else node.text_align = 0;
+                }
+                auto it_b = fp.find("bold");
+                if (it_b != fp.end() && it_b->second.to_bool()) node.text_bold = 1;
+                auto it_i = fp.find("italic");
+                if (it_i != fp.end() && it_i->second.to_bool()) node.text_italic = 1;
+                auto it_u = fp.find("underline");
+                if (it_u != fp.end() && it_u->second.to_bool()) node.text_underline = 1;
+            }
+        }
         if (gfx_src) node.gfx = *gfx_src;
         out.push_back(std::move(node));
     }

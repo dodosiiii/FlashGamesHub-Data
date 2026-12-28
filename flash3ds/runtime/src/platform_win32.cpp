@@ -1227,6 +1227,31 @@ void f3d_platform_stencil_apply_mask(void) {}
 void f3d_platform_stencil_end_mask(void) {}
 void f3d_platform_stencil_close_mask(void) {}
 
+void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
+                                   uint32_t width, uint32_t height,
+                                   const uint32_t *pixels, const F3DRect *rect)
+{
+    (void)cache_id;
+    (void)version;
+    HDC device = frame_dc();
+    if (!device || !rect || !pixels || width == 0 || height == 0) return;
+    if ((rect->color & 0xFFu) == 0u) return;
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = static_cast<LONG>(width);
+    bmi.bmiHeader.biHeight = -static_cast<LONG>(height); // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    const int dx = rect->x;
+    const int dy = rect->y;
+    const int dw = rect->width > 0 ? rect->width : static_cast<int>(width);
+    const int dh = rect->height > 0 ? rect->height : static_cast<int>(height);
+    StretchDIBits(device, dx, dy, dw, dh,
+                  0, 0, static_cast<int>(width), static_cast<int>(height),
+                  pixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
+}
+
 int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
                             uint8_t volume, uint32_t instance_id,
                             const char *asset_directory, uint16_t asset_file_id)

@@ -387,6 +387,10 @@ void f3d_platform_preload_bitmap(uint16_t bitmap_id, const char *asset_directory
 void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
                               const F3DRect *rect, const char *asset_directory,
                               uint16_t asset_file_id);
+// Dynamic ARGB32 BitmapData rendering (uploads/re-uploads only when version changes).
+void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
+                                   uint32_t width, uint32_t height,
+                                   const uint32_t *pixels, const F3DRect *rect);
 void f3d_platform_draw_text(const F3DTextDraw *text);
 void f3d_platform_end_frame(void);
 

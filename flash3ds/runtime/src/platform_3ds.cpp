@@ -189,6 +189,16 @@ struct AtlasMapping {
     uint16_t atlas_id;
     uint16_t subtex_index;
 };
+struct DynamicArgbTex {
+    C3D_Tex tex;
+    Tex3DS_SubTexture subtex;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t version = 0;
+    uint64_t last_used = 0;
+    bool valid = false;
+};
+std::unordered_map<uintptr_t, DynamicArgbTex> g_dynamic_argb_textures;
 std::unordered_map<uint32_t, BitmapSheetEntry> g_bitmap_sheets;
 std::unordered_set<uint32_t> g_missing_bitmap_sheets;
 std::unordered_set<uint32_t> g_reported_bitmap_load_failures;
@@ -1634,6 +1644,11 @@ void f3d_platform_shutdown(void)
          it != g_bitmap_sheets.end(); ++it) {
         C2D_SpriteSheetFree(it->second.sheet);
     }
+    for (auto it = g_dynamic_argb_textures.begin();
+         it != g_dynamic_argb_textures.end(); ++it) {
+        if (it->second.valid) C3D_TexDelete(&it->second.tex);
+    }
+    g_dynamic_argb_textures.clear();
     g_bitmap_sheets.clear();
     g_missing_bitmap_sheets.clear();
     g_reported_bitmap_load_failures.clear();
@@ -2933,6 +2948,115 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         const size_t bytes = loaded.tex ? loaded.tex->size : 0;
         g_deferred_sheet_bytes += bytes;
         g_deferred_sheet_frees.push_back({sheet, bytes});
+    }
+}
+
+void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
+                                   uint32_t width, uint32_t height,
+                                   const uint32_t *pixels, const F3DRect *rect)
+{
+    if (!g_graphics_ready || !rect || !pixels || width == 0 || height == 0) return;
+    if ((rect->color & 0xFFu) == 0u || !f3d_rect_visible(rect)) return;
+    const uint32_t max_side = 1024;
+    const uint32_t src_w = std::min(width, max_side);
+    const uint32_t src_h = std::min(height, max_side);
+    uint32_t tw = 8, th = 8;
+    while (tw < src_w) tw *= 2;
+    while (th < src_h) th *= 2;
+
+    DynamicArgbTex &entry = g_dynamic_argb_textures[cache_id];
+    const bool needs_realloc = !entry.valid || entry.tex.width != tw || entry.tex.height != th;
+    if (needs_realloc) {
+        if (entry.valid) {
+            C3D_TexDelete(&entry.tex);
+            entry.valid = false;
+        }
+        // Simple cap so dynamic BitmapData cannot exhaust VRAM on Old 3DS.
+        if (g_dynamic_argb_textures.size() > (g_is_new_3ds ? 64u : 24u)) {
+            auto victim = g_dynamic_argb_textures.end();
+            uint64_t oldest_tick = UINT64_MAX;
+            for (auto it = g_dynamic_argb_textures.begin(); it != g_dynamic_argb_textures.end(); ++it) {
+                if (it->first != cache_id && it->second.valid && it->second.last_used < oldest_tick) {
+                    oldest_tick = it->second.last_used;
+                    victim = it;
+                }
+            }
+            if (victim != g_dynamic_argb_textures.end()) {
+                C3D_TexDelete(&victim->second.tex);
+                g_dynamic_argb_textures.erase(victim);
+            }
+        }
+        if (!C3D_TexInit(&entry.tex, (u16)tw, (u16)th, GPU_RGBA8)) return;
+        C3D_TexSetFilter(&entry.tex, g_texture_filter, g_texture_filter);
+        entry.valid = true;
+        entry.version = 0;
+    }
+    entry.last_used = ++g_bitmap_clock;
+
+    if (entry.version != version || entry.width != src_w || entry.height != src_h) {
+        u8 *dst = static_cast<u8 *>(entry.tex.data);
+        memset(dst, 0, entry.tex.size);
+        // Upload ARGB32 -> ABGR8888 in PICA200 8x8 Morton tiled layout.
+        for (uint32_t y = 0; y < src_h; ++y) {
+            const uint32_t ty = th - 1 - y;
+            const uint32_t row_base = (ty >> 3) * (tw >> 3);
+            const uint32_t *src_row = pixels + (size_t)y * width;
+            for (uint32_t x = 0; x < src_w; ++x) {
+                uint32_t morton = 0;
+                morton |= (x & 1u) | ((ty & 1u) << 1);
+                morton |= ((x & 2u) << 1) | ((ty & 2u) << 2);
+                morton |= ((x & 4u) << 2) | ((ty & 4u) << 3);
+                const uint32_t offset = ((row_base + (x >> 3)) * 64u + morton) * 4u;
+                const uint32_t argb = src_row[x];
+                dst[offset + 0] = (u8)((argb >> 24) & 0xFFu); // A
+                dst[offset + 1] = (u8)(argb & 0xFFu);         // B
+                dst[offset + 2] = (u8)((argb >> 8) & 0xFFu);  // G
+                dst[offset + 3] = (u8)((argb >> 16) & 0xFFu); // R
+            }
+        }
+        C3D_TexFlush(&entry.tex);
+        entry.width = src_w;
+        entry.height = src_h;
+        entry.version = version;
+        entry.subtex.width = (u16)src_w;
+        entry.subtex.height = (u16)src_h;
+        entry.subtex.left = 0.0f;
+        entry.subtex.right = (float)src_w / (float)tw;
+        entry.subtex.top = 1.0f;
+        entry.subtex.bottom = 1.0f - (float)src_h / (float)th;
+    }
+
+    C2D_Image image;
+    image.tex = &entry.tex;
+    image.subtex = &entry.subtex;
+    C2D_ImageTint tint;
+    C2D_PlainImageTint(&tint, swf_color_to_c2d(rect->color), 1.0f);
+    if (rect->is_polygon) {
+        const float dx = rect->points[2] - rect->points[0];
+        const float dy = rect->points[3] - rect->points[1];
+        const float ex = rect->points[4] - rect->points[0];
+        const float ey = rect->points[5] - rect->points[1];
+        const float image_width = sqrtf(dx * dx + dy * dy);
+        const float image_height = sqrtf(ex * ex + ey * ey);
+        const float center_x = (rect->points[0] + rect->points[2] + rect->points[4] + rect->points[6]) * 0.25f;
+        const float center_y = (rect->points[1] + rect->points[3] + rect->points[5] + rect->points[7]) * 0.25f;
+        const C2D_DrawParams params = {
+            {center_x, center_y, image_width, image_height},
+            {image_width * 0.5f, image_height * 0.5f},
+            0.5f, atan2f(dy, dx)
+        };
+        C2D_DrawImage(image, &params, &tint);
+    } else {
+        const bool has_float_bounds =
+            rect->points[2] > rect->points[0] && rect->points[5] > rect->points[1];
+        const float rx = has_float_bounds ? rect->points[0] : (float)rect->x;
+        const float ry = has_float_bounds ? rect->points[1] : (float)rect->y;
+        const float rw = has_float_bounds
+            ? (rect->points[2] - rect->points[0]) : (float)rect->width;
+        const float rh = has_float_bounds
+            ? (rect->points[5] - rect->points[1]) : (float)rect->height;
+        C2D_DrawImageAt(image, rx, ry, 0.5f, &tint,
+            rw / (float)src_w, rh / (float)src_h);
     }
 }
 

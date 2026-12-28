@@ -16336,12 +16336,14 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
                 });
             }
         }
+        static int s_stencil_mask_recursion = 0;
         for (uint32_t child_id : children_of[clip_id]) {
             if (child_id >= g_state.avm1_movieclips.size()) continue;
             const AVM1MovieClip &child = g_state.avm1_movieclips[child_id];
             bool child_clip_enabled = clip_enabled;
             int32_t child_x = clip_x, child_y = clip_y;
             int32_t child_w = clip_w, child_h = clip_h;
+            std::vector<uint32_t> active_mask_ids;
             for (ClipMaskBounds &mask : masks) {
                 if (mask.depth >= child.depth || child.depth > mask.clip_depth) continue;
                 if (!mask.bounds_computed) {
@@ -16361,6 +16363,7 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
                     child_h = 0;
                     break;
                 }
+                active_mask_ids.push_back(mask.clip_id);
                 if (!child_clip_enabled) {
                     child_x = mask.left; child_y = mask.top;
                     child_w = mask.right - mask.left;
@@ -16382,8 +16385,27 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
                                         child_w != clip_w || child_h != clip_h))) {
                 f3d_platform_set_clip_rect(child_clip_enabled, child_x, child_y, child_w, child_h);
             }
+            const bool use_stencil = !active_mask_ids.empty() && s_stencil_mask_recursion == 0;
+            if (use_stencil) {
+                ++s_stencil_mask_recursion;
+                for (uint32_t mask_id : active_mask_ids) {
+                    f3d_platform_stencil_begin_mask();
+                    v14_render_node(mask_id, world_m, world_cx, children_of,
+                                    child_clip_enabled, child_x, child_y, child_w, child_h);
+                    f3d_platform_stencil_apply_mask();
+                }
+            }
             v14_render_node(child_id, world_m, world_cx, children_of,
                             child_clip_enabled, child_x, child_y, child_w, child_h);
+            if (use_stencil) {
+                for (size_t mi = active_mask_ids.size(); mi > 0; --mi) {
+                    f3d_platform_stencil_end_mask();
+                    v14_render_node(active_mask_ids[mi - 1], world_m, world_cx, children_of,
+                                    child_clip_enabled, child_x, child_y, child_w, child_h);
+                    f3d_platform_stencil_close_mask();
+                }
+                --s_stencil_mask_recursion;
+            }
         }
         f3d_platform_set_clip_rect(clip_enabled, clip_x, clip_y, clip_w, clip_h);
     }
@@ -17152,18 +17174,133 @@ static int run_impl(void)
                         }
                     }
                 }
+                if (node.bitmap_data && node.bitmap_data->bd_width > 0 &&
+                    node.bitmap_data->bd_height > 0 &&
+                    !node.bitmap_data->bd_pixels.empty()) {
+                    const uint32_t alpha_u8 = static_cast<uint32_t>(
+                        std::max(0.0, std::min(1.0, node.alpha)) * 255.0);
+                    F3DRect r{};
+                    r.x = 0;
+                    r.y = 0;
+                    r.width = static_cast<int32_t>(node.bitmap_data->bd_width);
+                    r.height = static_cast<int32_t>(node.bitmap_data->bd_height);
+                    r.color = 0xFFFFFF00u | alpha_u8;
+                    r = transform_avm2_rect(r, node.x, node.y,
+                                            node.scale_x, node.scale_y, node.rotation);
+                    f3d_platform_draw_argb_bitmap(
+                        reinterpret_cast<uintptr_t>(node.bitmap_data.get()),
+                        node.bitmap_data->bd_version,
+                        node.bitmap_data->bd_width,
+                        node.bitmap_data->bd_height,
+                        node.bitmap_data->bd_pixels.data(),
+                        &r);
+                }
+                auto emit_avm2_tri = [&](double x0, double y0, double x1, double y1,
+                                         double x2, double y2, uint32_t color) {
+                    const double rad = node.rotation * (3.14159265358979323846 / 180.0);
+                    const double c = std::cos(rad), s = std::sin(rad);
+                    const double lx[4] = {x0, x1, x2, x2};
+                    const double ly[4] = {y0, y1, y2, y2};
+                    F3DRect r{};
+                    double min_x = std::numeric_limits<double>::infinity();
+                    double min_y = std::numeric_limits<double>::infinity();
+                    double max_x = -std::numeric_limits<double>::infinity();
+                    double max_y = -std::numeric_limits<double>::infinity();
+                    for (int i = 0; i < 4; ++i) {
+                        const double sx = lx[i] * node.scale_x;
+                        const double sy = ly[i] * node.scale_y;
+                        const double tx = node.x + sx * c - sy * s;
+                        const double ty = node.y + sx * s + sy * c;
+                        r.points[i * 2] = static_cast<float>(tx);
+                        r.points[i * 2 + 1] = static_cast<float>(ty);
+                        min_x = std::min(min_x, tx); min_y = std::min(min_y, ty);
+                        max_x = std::max(max_x, tx); max_y = std::max(max_y, ty);
+                    }
+                    r.x = static_cast<int32_t>(std::floor(min_x));
+                    r.y = static_cast<int32_t>(std::floor(min_y));
+                    r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
+                    r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
+                    r.is_polygon = 1;
+                    r.color = color;
+                    f3d_platform_draw_rect(&r);
+                };
+                const uint32_t node_alpha_u8 = static_cast<uint32_t>(
+                    std::max(0.0, std::min(1.0, node.alpha)) * 255.0);
+                auto tint_rgba = [&](uint32_t rgba) -> uint32_t {
+                    return (rgba & 0xFFFFFF00u) | (((rgba & 0xFFu) * node_alpha_u8) / 255u);
+                };
+                auto lerp_rgba = [](uint32_t c0, uint32_t c1, float t) -> uint32_t {
+                    const float it = 1.0f - t;
+                    const uint32_t r = static_cast<uint32_t>(((c0 >> 24) & 0xFFu) * it + ((c1 >> 24) & 0xFFu) * t);
+                    const uint32_t g = static_cast<uint32_t>(((c0 >> 16) & 0xFFu) * it + ((c1 >> 16) & 0xFFu) * t);
+                    const uint32_t b = static_cast<uint32_t>(((c0 >> 8) & 0xFFu) * it + ((c1 >> 8) & 0xFFu) * t);
+                    const uint32_t a = static_cast<uint32_t>((c0 & 0xFFu) * it + (c1 & 0xFFu) * t);
+                    return (r << 24) | (g << 16) | (b << 8) | a;
+                };
                 for (const auto &g : node.gfx) {
-                    if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Rect ||
-                        g.kind == f3d_avm2::Avm2Object::GfxCommand::Circle) {
-                        F3DRect r{};
-                        r.x = static_cast<int32_t>(g.x);
-                        r.y = static_cast<int32_t>(g.y);
-                        r.width = static_cast<int32_t>(g.w);
-                        r.height = static_cast<int32_t>(g.h);
-                        r.color = g.color;
-                        r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
-                        if (r.width > 0 && r.height > 0) {
-                            f3d_platform_draw_rect(&r);
+                    const uint32_t gfx_color = tint_rgba(g.color);
+                    if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Rect) {
+                        if (g.bitmap_data && g.bitmap_data->bd_width > 0 &&
+                            g.bitmap_data->bd_height > 0 && !g.bitmap_data->bd_pixels.empty()) {
+                            F3DRect r{};
+                            r.x = static_cast<int32_t>(g.x);
+                            r.y = static_cast<int32_t>(g.y);
+                            r.width = static_cast<int32_t>(g.w);
+                            r.height = static_cast<int32_t>(g.h);
+                            r.color = 0xFFFFFF00u | node_alpha_u8;
+                            r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                            if (r.width > 0 && r.height > 0) {
+                                f3d_platform_draw_argb_bitmap(
+                                    reinterpret_cast<uintptr_t>(g.bitmap_data.get()),
+                                    g.bitmap_data->bd_version,
+                                    g.bitmap_data->bd_width,
+                                    g.bitmap_data->bd_height,
+                                    g.bitmap_data->bd_pixels.data(),
+                                    &r);
+                            }
+                        } else if (g.is_gradient && g.w > 0 && g.h > 0) {
+                            const int strips = 8;
+                            const uint32_t c0 = tint_rgba(g.color);
+                            const uint32_t c1 = tint_rgba(g.color_end);
+                            const double sw = g.w / strips;
+                            for (int si = 0; si < strips; ++si) {
+                                F3DRect r{};
+                                r.x = static_cast<int32_t>(std::floor(g.x + si * sw));
+                                r.y = static_cast<int32_t>(g.y);
+                                r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(sw)));
+                                r.height = static_cast<int32_t>(g.h);
+                                r.color = lerp_rgba(c0, c1, static_cast<float>(si) / (strips - 1));
+                                r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                                f3d_platform_draw_rect(&r);
+                            }
+                        } else {
+                            F3DRect r{};
+                            r.x = static_cast<int32_t>(g.x);
+                            r.y = static_cast<int32_t>(g.y);
+                            r.width = static_cast<int32_t>(g.w);
+                            r.height = static_cast<int32_t>(g.h);
+                            r.color = gfx_color;
+                            r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                            if (r.width > 0 && r.height > 0) {
+                                f3d_platform_draw_rect(&r);
+                            }
+                        }
+                    } else if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Circle) {
+                        const double rx = g.w * 0.5;
+                        const double ry = g.h * 0.5;
+                        const double cx = g.x + rx;
+                        const double cy = g.y + ry;
+                        if (rx > 0.25 && ry > 0.25) {
+                            const int segments = 16;
+                            const double two_pi = 6.28318530717958647692;
+                            for (int i = 0; i < segments; ++i) {
+                                const double a0 = two_pi * i / segments;
+                                const double a1 = two_pi * (i + 1) / segments;
+                                emit_avm2_tri(cx, cy,
+                                              cx + std::cos(a0) * rx, cy + std::sin(a0) * ry,
+                                              cx + std::cos(a1) * rx, cy + std::sin(a1) * ry,
+                                              gfx_color);
+                            }
                         }
                     } else if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Line) {
                         const double dx = g.w - g.x;
@@ -17197,46 +17334,77 @@ static int run_impl(void)
                             r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
                             r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
                             r.is_polygon = 1;
-                            r.color = g.color;
+                            r.color = gfx_color;
                             f3d_platform_draw_rect(&r);
                         }
                     } else if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Polygon && g.points.size() == 4) {
-                        const double rad = node.rotation * (3.14159265358979323846 / 180.0);
-                        const double c = std::cos(rad), s = std::sin(rad);
-                        F3DRect r{};
-                        double min_x = std::numeric_limits<double>::infinity();
-                        double min_y = std::numeric_limits<double>::infinity();
-                        double max_x = -std::numeric_limits<double>::infinity();
-                        double max_y = -std::numeric_limits<double>::infinity();
-                        for (int i = 0; i < 4; ++i) {
-                            const double sx = g.points[i].first * node.scale_x;
-                            const double sy = g.points[i].second * node.scale_y;
-                            const double tx = node.x + sx * c - sy * s;
-                            const double ty = node.y + sx * s + sy * c;
-                            r.points[i * 2] = static_cast<float>(tx);
-                            r.points[i * 2 + 1] = static_cast<float>(ty);
-                            min_x = std::min(min_x, tx); min_y = std::min(min_y, ty);
-                            max_x = std::max(max_x, tx); max_y = std::max(max_y, ty);
+                        if (g.bitmap_data && g.bitmap_data->bd_width > 0 &&
+                            g.bitmap_data->bd_height > 0 && !g.bitmap_data->bd_pixels.empty()) {
+                            F3DRect r{};
+                            r.x = static_cast<int32_t>(g.x);
+                            r.y = static_cast<int32_t>(g.y);
+                            r.width = static_cast<int32_t>(g.w);
+                            r.height = static_cast<int32_t>(g.h);
+                            r.color = 0xFFFFFF00u | node_alpha_u8;
+                            r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                            f3d_platform_draw_argb_bitmap(
+                                reinterpret_cast<uintptr_t>(g.bitmap_data.get()),
+                                g.bitmap_data->bd_version,
+                                g.bitmap_data->bd_width,
+                                g.bitmap_data->bd_height,
+                                g.bitmap_data->bd_pixels.data(),
+                                &r);
+                        } else {
+                            const double rad = node.rotation * (3.14159265358979323846 / 180.0);
+                            const double c = std::cos(rad), s = std::sin(rad);
+                            F3DRect r{};
+                            double min_x = std::numeric_limits<double>::infinity();
+                            double min_y = std::numeric_limits<double>::infinity();
+                            double max_x = -std::numeric_limits<double>::infinity();
+                            double max_y = -std::numeric_limits<double>::infinity();
+                            for (int i = 0; i < 4; ++i) {
+                                const double sx = g.points[i].first * node.scale_x;
+                                const double sy = g.points[i].second * node.scale_y;
+                                const double tx = node.x + sx * c - sy * s;
+                                const double ty = node.y + sx * s + sy * c;
+                                r.points[i * 2] = static_cast<float>(tx);
+                                r.points[i * 2 + 1] = static_cast<float>(ty);
+                                min_x = std::min(min_x, tx); min_y = std::min(min_y, ty);
+                                max_x = std::max(max_x, tx); max_y = std::max(max_y, ty);
+                            }
+                            r.x = static_cast<int32_t>(std::floor(min_x));
+                            r.y = static_cast<int32_t>(std::floor(min_y));
+                            r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
+                            r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
+                            r.is_polygon = 1;
+                            r.color = gfx_color;
+                            f3d_platform_draw_rect(&r);
                         }
-                        r.x = static_cast<int32_t>(std::floor(min_x));
-                        r.y = static_cast<int32_t>(std::floor(min_y));
-                        r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_x)) - r.x);
-                        r.height = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(max_y)) - r.y);
-                        r.is_polygon = 1;
-                        r.color = g.color;
-                        f3d_platform_draw_rect(&r);
+                    } else if (g.kind == f3d_avm2::Avm2Object::GfxCommand::Polygon && g.points.size() >= 3) {
+                        for (size_t i = 1; i + 1 < g.points.size(); ++i) {
+                            emit_avm2_tri(g.points[0].first, g.points[0].second,
+                                          g.points[i].first, g.points[i].second,
+                                          g.points[i + 1].first, g.points[i + 1].second,
+                                          gfx_color);
+                        }
                     }
                 }
                 if (!node.text.empty()) {
+                    const uint32_t alpha_u8 = static_cast<uint32_t>(
+                        std::max(0.0, std::min(1.0, node.alpha)) * 255.0);
                     F3DTextDraw td{};
                     td.x = static_cast<int32_t>(node.x);
                     td.y = static_cast<int32_t>(node.y);
-                    td.width = 300;
-                    td.height = 30;
-                    td.font_height = 12.0f;
-                    td.color = 0xFFFFFFFFu;
+                    td.width = node.width > 1.0 ? static_cast<int32_t>(node.width) : 300;
+                    td.height = node.height > 1.0 ? static_cast<int32_t>(node.height) : 30;
+                    td.font_height = node.font_size > 1.0f ? node.font_size : 12.0f;
+                    td.color = (node.text_color & 0xFFFFFF00u) | alpha_u8;
+                    td.align = node.text_align;
+                    td.bold = node.text_bold;
+                    td.italic = node.text_italic;
+                    td.underline = node.text_underline;
                     td.text = node.text.c_str();
-                    td.font_face = "Arial";
+                    td.font_face = node.font_face.empty() ? "Arial" : node.font_face.c_str();
                     f3d_platform_draw_text(&td);
                 }
             }
