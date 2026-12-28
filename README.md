@@ -45,7 +45,7 @@
 
 ### Mises à jour du Hub
 
-La version courante est définie par `HUB_VERSION` dans le `Makefile` (`0.6.1` par défaut, surchargeable via `.\build.ps1 HUB_VERSION=0.6.1`). La clé privée de signature ne doit **jamais** être commitée : elle est fournie à GitHub Actions via le secret `HUB_SIGNING_KEY`.
+La version courante est définie par `HUB_VERSION` dans le `Makefile` (`0.6.2` par défaut, surchargeable via `.\build.ps1 HUB_VERSION=0.6.2`). La clé privée de signature ne doit **jamais** être commitée : elle est fournie à GitHub Actions via le secret `HUB_SIGNING_KEY`.
 
 ---
 

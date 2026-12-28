@@ -1098,18 +1098,18 @@ bool downloadVerifiedPackage(const char* url, const char* tempPath, u32 expected
             return true;
         }
 
-        if (resumeOffset > 0 && responseCode == 416 && attempt == 0) {
+        // Reprise refusee par le serveur : repartir de zero, meme apres une coupure.
+        if (resumeOffset > 0 && (responseCode == 416 || responseCode == 200)) {
             if (std::remove(tempPath) != 0) {
                 *reason = "Écriture SD impossible";
                 return false;
             }
             continue;
         }
-        if (resumeOffset > 0 && responseCode == 200 && attempt == 0) {
-            if (std::remove(tempPath) != 0) {
-                *reason = "Écriture SD impossible";
-                return false;
-            }
+        // Serveur surcharge : erreur passagere.
+        if (responseCode == 429 || responseCode >= 500) {
+            *reason = "Connexion impossible";
+            svcSleepThread(1500000000LL);
             continue;
         }
         if (responseCode == 404) {
@@ -1221,7 +1221,8 @@ void gamePackageWorker(void* userData) {
         u64 titleId = 0;
         const u64 previousTitleId = isUpdate && installed ? installed->titleId : 0;
         if (!installCiaPackage(temporaryPath, 0, &titleId, &reason, allowDowngrade, previousTitleId)) {
-            std::remove(temporaryPath);
+            // Le fichier est deja verifie : on le garde pour ne pas tout retelecharger.
+            if (std::strncmp(reason, "CIA ", 4) == 0) std::remove(temporaryPath);
             return failPackage(game.id, reason);
         }
         std::remove(temporaryPath);

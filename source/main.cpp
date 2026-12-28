@@ -71,14 +71,14 @@ enum Page : int {
 constexpr const char* kTabLabels[kPageCount] = {"Boutique", "Jeux", "Màj", "Stockage", "Réglages"};
 
 // Palette : fond ardoise, une couleur d'accent, des couleurs reservees aux statuts.
-constexpr u32 kBg = C2D_Color32(13, 15, 23, 255);
-constexpr u32 kBgTop = C2D_Color32(19, 22, 34, 255);
-constexpr u32 kBgBottom = C2D_Color32(12, 14, 22, 255);
-constexpr u32 kBar = C2D_Color32(23, 26, 40, 255);
+u32 kBg = C2D_Color32(13, 15, 23, 255);
+u32 kBgTop = C2D_Color32(19, 22, 34, 255);
+u32 kBgBottom = C2D_Color32(12, 14, 22, 255);
+u32 kBar = C2D_Color32(23, 26, 40, 255);
 constexpr u32 kShadow = C2D_Color32(6, 7, 11, 255);
-constexpr u32 kSurface = C2D_Color32(29, 33, 50, 255);
-constexpr u32 kSurface2 = C2D_Color32(44, 50, 74, 255);
-constexpr u32 kBorder = C2D_Color32(62, 70, 101, 255);
+u32 kSurface = C2D_Color32(29, 33, 50, 255);
+u32 kSurface2 = C2D_Color32(44, 50, 74, 255);
+u32 kBorder = C2D_Color32(62, 70, 101, 255);
 constexpr u32 kText = C2D_Color32(244, 246, 253, 255);
 constexpr u32 kMutedDefault = C2D_Color32(184, 192, 216, 255);
 constexpr u32 kFaintDefault = C2D_Color32(137, 147, 177, 255);
@@ -92,13 +92,30 @@ struct Theme {
     const char* name;
     u32 accent, text, dim;
 };
-constexpr int kThemeCount = 5;
+constexpr int kThemeCount = 10;
 constexpr Theme kThemes[kThemeCount] = {
     {"Indigo", C2D_Color32(96, 100, 236, 255), C2D_Color32(160, 170, 255, 255), C2D_Color32(45, 49, 100, 255)},
     {"Émeraude", C2D_Color32(30, 136, 94, 255), C2D_Color32(122, 224, 174, 255), C2D_Color32(26, 72, 60, 255)},
     {"Framboise", C2D_Color32(194, 54, 110, 255), C2D_Color32(255, 148, 190, 255), C2D_Color32(84, 34, 64, 255)},
     {"Mandarine", C2D_Color32(190, 92, 22, 255), C2D_Color32(255, 184, 108, 255), C2D_Color32(84, 52, 30, 255)},
     {"Océan", C2D_Color32(22, 116, 178, 255), C2D_Color32(120, 204, 250, 255), C2D_Color32(24, 60, 92, 255)},
+    {"Violet", C2D_Color32(128, 82, 214, 255), C2D_Color32(196, 166, 255, 255), C2D_Color32(62, 42, 104, 255)},
+    {"Rubis", C2D_Color32(186, 44, 58, 255), C2D_Color32(255, 142, 150, 255), C2D_Color32(86, 30, 40, 255)},
+    {"Turquoise", C2D_Color32(12, 132, 132, 255), C2D_Color32(104, 226, 220, 255), C2D_Color32(18, 70, 74, 255)},
+    {"Or", C2D_Color32(154, 116, 12, 255), C2D_Color32(250, 214, 96, 255), C2D_Color32(76, 60, 22, 255)},
+    {"Rose", C2D_Color32(214, 82, 160, 255), C2D_Color32(255, 170, 220, 255), C2D_Color32(92, 38, 72, 255)},
+};
+struct Background {
+    const char* name;
+    u32 bg, top, bottom, bar, surface, surface2, border;
+};
+constexpr int kBackgroundCount = 5;
+constexpr Background kBackgrounds[kBackgroundCount] = {
+    {"Ardoise", C2D_Color32(13, 15, 23, 255), C2D_Color32(19, 22, 34, 255), C2D_Color32(12, 14, 22, 255), C2D_Color32(23, 26, 40, 255), C2D_Color32(29, 33, 50, 255), C2D_Color32(44, 50, 74, 255), C2D_Color32(62, 70, 101, 255)},
+    {"Noir", C2D_Color32(0, 0, 0, 255), C2D_Color32(4, 4, 6, 255), C2D_Color32(0, 0, 0, 255), C2D_Color32(12, 12, 15, 255), C2D_Color32(22, 22, 27, 255), C2D_Color32(40, 40, 48, 255), C2D_Color32(66, 66, 78, 255)},
+    {"Nuit", C2D_Color32(8, 16, 36, 255), C2D_Color32(14, 28, 60, 255), C2D_Color32(7, 13, 30, 255), C2D_Color32(17, 32, 66, 255), C2D_Color32(25, 42, 80, 255), C2D_Color32(40, 62, 108, 255), C2D_Color32(64, 90, 142, 255)},
+    {"Prune", C2D_Color32(24, 11, 30, 255), C2D_Color32(40, 19, 50, 255), C2D_Color32(20, 9, 26, 255), C2D_Color32(46, 23, 56, 255), C2D_Color32(58, 31, 70, 255), C2D_Color32(82, 47, 98, 255), C2D_Color32(112, 70, 132, 255)},
+    {"Forêt", C2D_Color32(9, 22, 18, 255), C2D_Color32(15, 36, 29, 255), C2D_Color32(8, 19, 15, 255), C2D_Color32(18, 42, 34, 255), C2D_Color32(26, 54, 44, 255), C2D_Color32(42, 78, 64, 255), C2D_Color32(66, 110, 92, 255)},
 };
 constexpr u32 kWhite = C2D_Color32(255, 255, 255, 255);
 constexpr u32 kGold = C2D_Color32(255, 201, 76, 255);
@@ -180,7 +197,7 @@ constexpr float kClearCacheH = 30.0f;
 // Reglages, regroupes par categorie (l'ordre de l'enum est celui de l'affichage).
 enum SettingId : int {
     kSetLanguage = 0, kSetStartPage, kSetAutoCheck, kSetScreenSaver, kSetReset,  // General
-    kSetTheme, kSetContrast, kSetLargeText, kSetAnimations,                      // Affichage
+    kSetTheme, kSetBackground, kSetContrast, kSetLargeText, kSetAnimations,                      // Affichage
     kSetFormat, kSetSort, kSetPlayableOnly,                                      // Boutique
     kSettingsCount,
 };
@@ -351,6 +368,7 @@ std::size_t gFiltered[GameCatalog::kMaxGames]{};
 std::size_t gGroupCount[GameCatalog::kMaxGames]{};  // nombre de jeux regroupes dans chaque ligne
 bool gGroupMixed[GameCatalog::kMaxGames]{};         // statuts differents dans le groupe
 std::size_t gFilteredCount = 0;
+unsigned gFilterGeneration = 1;  // change a chaque reconstruction de la liste
 std::size_t gStoreSel = 0;
 std::size_t gStoreScroll = 0;
 std::size_t gLibrarySel = 0;
@@ -364,6 +382,7 @@ QueuedPackage gDownloadQueue[InstalledGameList::kMaxGames]{};
 std::size_t gDownloadQueueCount = 0;
 bool gQueuedPackageActive = false;
 bool gQueueIsUpdateAll = false;
+unsigned gQueueFailures = 0;  // echecs pendant "Tout mettre a jour"
 char gCurrentGamePackageId[64]{};
 
 char gFavoriteIds[kMaxFavorites][64]{};
@@ -398,6 +417,7 @@ struct UiPrefs {
     bool playableOnly = false;
     bool startOnLibrary = false;
     int screenSaver = 0;  // index dans kScreenSaverSeconds
+    int background = 0;
 };
 constexpr int kScreenSaverCount = 4;
 constexpr int kScreenSaverSeconds[kScreenSaverCount] = {0, 30, 60, 180};
@@ -408,335 +428,360 @@ UiPrefs gPrefs{};
 struct Translation {
     const char* fr;
     const char* en;
+    const char* it;
+    const char* es;
 };
 constexpr Translation kTranslations[] = {
-    {"Disponible", "Available"},
-    {"Indisponible", "Unavailable"},
-    {"Bientôt", "Coming soon"},
-    {"En dev.", "In dev."},
-    {"En développement", "In development"},
-    {"Terminé", "Finished"},
-    {"Arrêté", "Discontinued"},
-    {"Inconnu", "Unknown"},
-    {"Compatible", "Compatible"},
-    {"Non compatible", "Incompatible"},
-    {"Non vérifié", "Unverified"},
-    {"Retiré des favoris", "Removed from favorites"},
-    {"Échec de l'écriture sur la carte SD", "SD card write failed"},
-    {"Limite de favoris atteinte", "Favorites limit reached"},
-    {"Ajouté aux favoris", "Added to favorites"},
-    {"Nom, genre ou description", "Name, genre or description"},
-    {"Annuler", "Cancel"},
-    {"Cache catalogue  %s", "Catalog cache  %s"},
-    {"Capture indisponible", "Screenshot unavailable"},
-    {"Téléchargement indisponible", "Download unavailable"},
-    {"Jeu ajouté à la file", "Game added to queue"},
-    {"Jeu déjà dans la file", "Game is already queued"},
-    {"File de téléchargements pleine", "Download queue is full"},
-    {"File terminée", "Queue finished"},
-    {"File", "Queue"},
-    {"File : %u paquet(s)", "Queue: %u package(s)"},
-    {"Réinstallation via A uniquement", "Use A to confirm a reinstall"},
-    {"Format", "Format"},
-    {"Genre", "Genre"},
-    {"Effacer", "Clear"},
-    {"Chercher", "Search"},
-    {"Manifeste indisponible", "Manifest unavailable"},
-    {"Aucune version publiée", "No published version"},
-    {"Nouvelle version disponible", "New version available"},
-    {"Hub à jour", "Hub up to date"},
-    {"Synchronisation", "Syncing"},
-    {"En ligne", "Online"},
-    {"Hors ligne", "Offline"},
-    {"Cache du %02u/%02u", "Cached %02u/%02u"},
-    {"Catalogue absent", "No catalog"},
-    {"Catalogue local", "Local catalog"},
-    {"Aucune information", "No information"},
-    {"Aucune description.", "No description."},
-    {"Favori", "Favorite"},
-    {"Chargement du catalogue", "Loading catalog"},
-    {"Connexion en cours...", "Connecting..."},
-    {"Catalogue indisponible", "Catalog unavailable"},
-    {"Vérifiez la connexion Wi-Fi, puis actualisez.", "Check your Wi-Fi connection, then refresh."},
-    {"Aucun résultat", "No results"},
-    {"Aucun jeu ne correspond à la recherche ou aux filtres.", "No game matches the search or filters."},
-    {"Aucun jeu installé", "No installed games"},
-    {"Les jeux installés apparaîtront ici.", "Installed games will appear here."},
-    {"Mise à jour", "Update"},
-    {"À jour", "Up to date"},
-    {"VERSION INSTALLÉE", "INSTALLED VERSION"},
-    {"VERSION DU CATALOGUE", "CATALOG VERSION"},
-    {"Inconnue", "Unknown"},
-    {"TAILLE SUR LA CARTE SD", "SIZE ON SD CARD"},
-    {"Dernière version  %s", "Latest version  %s"},
-    {"Minimum requis  %s", "Minimum required  %s"},
-    {"Connectez-vous pour vérifier les versions.", "Connect to check versions."},
-    {"JEUX", "GAMES"},
-    {"mises à jour", "updates"},
-    {"mise à jour", "update"},
-    {"disponible", "available"},
-    {"Aucune donnée", "No data"},
-    {"Carte SD indisponible", "SD card unavailable"},
-    {"Insérez une carte SD pour voir l'espace disponible.", "Insert an SD card to see free space."},
-    {"CARTE SD", "SD CARD"},
-    {"libres", "free"},
-    {"%s utilisés (%u %%)", "%s used (%u %%)"},
-    {"Jeux installés  %s", "Installed games  %s"},
-    {"Genre : %s", "Genre: %s"},
-    {"Tous", "All"},
-    {"Rechercher", "Search"},
-    {"Favoris", "Favorites"},
-    {"Réessayer", "Retry"},
-    {"Réinitialiser", "Reset"},
-    {"Aucun catalogue valide n'est chargé.", "No valid catalog is loaded."},
-    {"Le catalogue dépasse la limite de taille.", "The catalog exceeds the size limit."},
-    {"Le catalogue reçu est invalide.", "The downloaded catalog is invalid."},
-    {"Signature du catalogue invalide.", "Catalog signature is invalid."},
-    {"Le catalogue distant est plus ancien; cache conservé.", "The remote catalog is older; cached catalog kept."},
-    {"Catalogue trop volumineux", "Catalog too large"},
-    {"Catalogue invalide", "Invalid catalog"},
-    {"Aucun jeu à découvrir", "No games to discover"},
-    {"Modifiez la recherche ou les filtres.", "Change the search or filters."},
-    {"Jeu %u sur %u", "Game %u of %u"},
-    {"%u jeu(x) installé(s)", "%u installed game(s)"},
-    {"Installée %s  ·  Dernière %s", "Installed %s  ·  Latest %s"},
-    {"Installée %s", "Installed %s"},
-    {"JEUX INSTALLÉS", "INSTALLED GAMES"},
-    {"Tout est à jour", "Everything is up to date"},
-    {"%u mise(s) à jour disponible(s)", "%u update(s) available"},
-    {"Actualisation...", "Refreshing..."},
-    {"Actualiser", "Refresh"},
-    {"Télécharger la mise à jour", "Download update"},
-    {"Notes de version", "Release notes"},
-    {"Télécharger", "Download"},
-    {"Installer CIA", "Install CIA"},
-    {"Format .3dsx", ".3dsx format"},
-    {"Format .cia", ".cia format"},
-    {"Installation CIA...", "Installing CIA..."},
-    {"Vérification SHA-256...", "Verifying SHA-256..."},
-    {"Fiche du jeu", "Game details"},
-    {"Retour", "Back"},
-    {"Épisodes", "Episodes"},
-    {"Captures d’écran", "Screenshots"},
-    {"Aucune capture publiée", "No screenshots published"},
-    {"Chargement de la capture...", "Loading screenshot..."},
-    {"Ouvrir la fiche", "Open details"},
-    {"Télécharger .3dsx", "Download .3dsx"},
-    {"Jeu installé", "Game installed"},
-    {"Échec de l'installation", "Installation failed"},
-    {"Désinstallation indisponible", "Uninstall unavailable"},
-    {"Jeu supprimé, bibliothèque à actualiser", "Game removed; refresh library"},
-    {"Boutique", "Store"},
-    {"A classer", "Uncategorized"},
-    {"Arcade / labyrinthe", "Arcade / maze"},
-    {"Total %s", "Total %s"},
-    {"Ép. %u", "Ep. %u"},
-    {"Titre CIA introuvable", "CIA title not found"},
-    {"Lancement CIA impossible", "Cannot launch CIA"},
-    {"Compatibilité non vérifiée", "Compatibility is unverified"},
-    {"Modèle de console indisponible", "Console model unavailable"},
-    {"Clavier de recherche indisponible", "Search keyboard unavailable"},
-    {"Téléchargement terminé", "Download complete"},
-    {"Téléchargement  %u %%", "Downloading  %u %%"},
-    {"Reste %s", "%s left"},
-    {"Calcul du débit...", "Calculating speed..."},
-    {"Jeu déjà installé", "Game already installed"},
-    {"Déjà installé", "Already installed"},
-    {"Installer", "Install"},
-    {"Réinstallation", "Reinstall"},
-    {"Réinstaller", "Reinstall"},
-    {"Voulez-vous réinstaller cette application ?", "Do you want to reinstall this app?"},
-    {"Catalogue plus ancien. Continuer ?", "Older catalog version. Continue?"},
-    {"Oui", "Yes"},
-    {"Non", "No"},
-    {"Réinstallation annulée", "Reinstallation cancelled"},
-    {"Mise à jour annulée", "Update cancelled"},
-    {"Une version plus récente est déjà installée", "A newer version is already installed"},
-    {"Mettre à jour", "Update"},
-    {"Hub mis à jour", "Hub updated"},
-    {"Échec de la mise à jour du Hub", "Hub update failed"},
-    {"Màj Hub", "Update Hub"},
-    {"Màj Jeux", "Update Games"},
-    {"Captures", "Screenshots"},
-    {"Téléchargement...", "Downloading..."},
-    {"Aucune mise à jour", "No update available"},
-    {"Mise à jour installée", "Update installed"},
-    {"Échec, version précédente conservée", "Failed; previous version kept"},
-    {"Cache catalogue", "Catalog cache"},
-    {"Vider le cache", "Clear cache"},
-    {"Cache vidé", "Cache cleared"},
-    {"Échec du vidage du cache", "Failed to clear cache"},
-    {"Fichier vérifié", "File verified"},
-    {"Espace libre", "Free space"},
-    {"Espace utilisé", "Used space"},
-    {"Capacité totale", "Total capacity"},
-    {"Jeux installés", "Installed games"},
-    {"Les mesures s'afficheront ici.", "Measurements will appear here."},
-    {"Synchronisation...", "Syncing..."},
-    {"Jeux", "Games"},
-    {"Màj", "Updates"},
-    {"Stockage", "Storage"},
-    {"Réglages", "Settings"},
-    {"Onglets", "Tabs"},
-    {"Quitter", "Quit"},
-    {"Divers", "Mixed"},
-    {"LANGUE", "LANGUAGE"},
-    {"Vérification auto", "Auto-check updates"},
-    {"Format par défaut", "Default format"},
-    {"Tri boutique", "Store sorting"},
-    {"Contraste élevé", "High contrast"},
-    {"Texte agrandi", "Larger text"},
-    {"Réglages enregistrés", "Settings saved"},
-    {"Hasard", "Random"},
-    {"Reprendre", "Resume"},
-    {"Toucher", "Tap"},
-    {"Y : conserver les sauvegardes", "Y: keep saves"},
-    {"Y : supprimer les sauvegardes", "Y: delete saves"},
-    {"Sauvegardes CIA gérées par le système", "CIA saves are managed by the system"},
-    {"Exportation des sauvegardes échouée", "Save export failed"},
-    {"Restauration des sauvegardes impossible", "Could not restore saves"},
-    {"Jeu désinstallé, sauvegardes conservées", "Game uninstalled; saves kept"},
-    {"Aucun jeu récemment joué", "No recently played game"},
-    {"Découvrir des jeux", "Browse games"},
-    {"Activée", "On"},
-    {"Désactivée", "Off"},
-    {"Nom", "Name"},
-    {"Taille", "Size"},
-    {"Date", "Date"},
-    {"Nouveau", "New"},
-    {"Statut", "Status"},
-    {"Langue", "Language"},
-    {"Langue enregistrée", "Language saved"},
-    {"Choisissez la langue de l'interface.", "Choose the interface language."},
-    {"Appuyez sur A ou touchez un bouton pour changer.", "Press A or tap a button to change."},
-    {"Chargeur Homebrew indisponible", "Homebrew loader unavailable"},
-    {"Fichier de jeu introuvable", "Game file not found"},
-    {"A pour confirmer la désinstallation", "Press A to confirm uninstall"},
-    {"Désinstallation annulée", "Uninstall cancelled"},
-    {"Jeu désinstallé", "Game uninstalled"},
-    {"Échec de la désinstallation", "Uninstall failed"},
-    {"Jeu désinstallé, dossier non supprimé", "Game uninstalled; folder could not be removed"},
-    {"Restauration de la désinstallation échouée", "Uninstall rollback failed"},
-    {"Aucun fichier de jeu trouvé", "Game file not found"},
-    {"Lancer", "Launch"},
-    {"Retirer", "Remove"},
-    {"Désinstaller", "Uninstall"},
-    {"Confirmer la désinstallation", "Confirm uninstall"},
-    {"Tout mettre à jour", "Update all"},
-    {"Tout màj", "Update all"},
-    {"Mises à jour terminées", "Updates finished"},
-    {"Mise à jour suivante...", "Next update..."},
-    {"Installation en cours...", "Installation in progress..."},
-    {"Liste des jeux installés illisible", "Installed games list unreadable"},
-    {"Jeu indisponible", "Game unavailable"},
-    {"Format inconnu", "Unknown format"},
-    {"Pas de version .3dsx", "No .3dsx version"},
-    {"Informations du jeu incomplètes", "Incomplete game information"},
-    {"Format différent de l'installation", "Format differs from installed one"},
-    {"Déjà à jour", "Already up to date"},
-    {"Annulé", "Cancelled"},
-    {"Espace SD insuffisant", "Not enough SD space"},
-    {"Espace SD indisponible", "SD free space unavailable"},
-    {"Téléchargement échoué", "Download failed"},
-    {"Écriture SD impossible", "SD write failed"},
-    {"Taille du fichier inattendue", "Unexpected file size"},
-    {"Fichier corrompu (SHA-256)", "Corrupted file (SHA-256)"},
-    {"Fichier introuvable sur le serveur", "File not found on server"},
-    {"Erreur de certificat HTTPS", "HTTPS certificate error"},
-    {"Connexion trop lente", "Connection too slow"},
-    {"Connexion impossible", "Cannot connect"},
-    {"Installation impossible", "Installation failed"},
-    {"Service AM indisponible", "AM service unavailable"},
-    {"CIA invalide", "Invalid CIA"},
-    {"CIA d'un autre jeu", "CIA belongs to another game"},
-    {"Démarrage de l'installation refusé", "Install start refused"},
-    {"Le système a refusé le CIA", "System rejected the CIA"},
-    {"Écriture de l'installation échouée", "Install write failed"},
-    {"Lecture du CIA impossible", "Could not read the CIA"},
-    {"Mémoire insuffisante", "Not enough memory"},
-    {"Finalisation du CIA échouée", "Could not finalize the CIA"},
-    {"Installé, liste non mise à jour", "Installed, list not updated"},
-    {"Impossible de remplacer l'ancienne version", "Cannot replace old version"},
-    {"Liste des jeux non mise à jour", "Games list not updated"},
-    {"Manifeste du Hub invalide", "Invalid Hub manifest"},
-    {"B : annuler", "B: cancel"},
-    {"Téléchargement suivant", "Next download"},
-    {"Mode sans échec", "Safe mode"},
-    {"Téléchargement %u %% · %s/s · reste %s", "Downloading %u %% · %s/s · %s left"},
-    {"Catalogue plus ancien", "Older catalog"},
-    {"Installé", "Installed"},
-    {"Autre", "Other"},
-    {"Téléchargement annulé", "Download cancelled"},
-    {"Annulé — reprise possible", "Cancelled — can resume"},
-    {"Tampon de téléchargement indisponible", "Download buffer unavailable"},
-    {"Buffer SD indisponible", "SD buffer unavailable"},
-    {"Vérification SHA indisponible", "SHA verification unavailable"},
-    {"Installée", "Installed"},
-    {"Catalogue", "Catalog"},
-    {"Dernière partie", "Last played"},
-    {"Jamais", "Never"},
-    {"disponibles", "available"},
-    {"%u jeu(x)", "%u game(s)"},
-    {"Ouvrir", "Open"},
-    {"Choisir", "Select"},
-    {"Modifier", "Change"},
-    {"+ File", "+ Queue"},
-    {"Capture %u / %u", "Screenshot %u / %u"},
-    {"Cherche les nouveautés à chaque démarrage.", "Looks for new content at every start."},
-    {"Format proposé pour les nouveaux jeux.", "Format offered for new games."},
-    {"Ordre des jeux dans la boutique.", "Order of the games in the store."},
-    {"Rend les textes secondaires plus lisibles.", "Makes secondary text easier to read."},
-    {"Agrandit les textes de l'interface.", "Makes interface text larger."},
-    {"Général", "General"},
-    {"Affichage", "Display"},
-    {"Émeraude", "Emerald"},
-    {"Framboise", "Raspberry"},
-    {"Mandarine", "Tangerine"},
-    {"Océan", "Ocean"},
-    {"Couleur du thème", "Theme colour"},
-    {"Change la couleur d'accent de l'application.", "Changes the accent colour of the app."},
-    {"Animations", "Animations"},
-    {"Glissements et transitions de l'interface.", "Interface slides and transitions."},
-    {"Page de démarrage", "Start page"},
-    {"Page affichée au lancement de l'application.", "Page shown when the app starts."},
-    {"Veille des écrans", "Screen timeout"},
-    {"Éteint les écrans pendant un téléchargement.", "Turns screens off during a download."},
-    {"Jeux affichés", "Shown games"},
-    {"Jouables : masque les jeux non installables ici.", "Playable: hides games you cannot install here."},
-    {"Jouables", "Playable"},
-    {"Réinitialiser les réglages", "Reset settings"},
-    {"Remet tout par défaut, sauf la langue.", "Restores defaults, except the language."},
-    {"Réglages réinitialisés", "Settings reset"},
-    {"Remettre les réglages par défaut ?", "Restore default settings?"},
-    {"Quitter l'application ?", "Quit the app?"},
-    {"Le téléchargement sera interrompu. Vous pourrez le reprendre.", "The download will stop. You can resume it later."},
-    {"La sauvegarde de ce jeu CIA peut être effacée. Continuer ?", "This CIA game's save data may be erased. Continue?"},
-    {"Captures en pause pendant le téléchargement", "Screenshots paused while downloading"},
-    {"Seuls les jeux jouables sont affichés.", "Only playable games are shown."},
-    {"Tout afficher", "Show all"},
-    {"+ %u autres", "+ %u more"},
-    {"Jeu retiré de la bibliothèque", "Game removed from library"},
-    {"Démarrage en cours...", "Starting..."},
-    {"Initialisation...", "Initialising..."},
-    {"Ouverture des données...", "Opening data..."},
-    {"Lecture des paramètres...", "Reading settings..."},
-    {"Lecture des favoris...", "Reading favorites..."},
-    {"Lecture de la bibliothèque...", "Reading library..."},
-    {"Lecture du manifeste Hub...", "Reading Hub manifest..."},
-    {"Vérification du catalogue SD...", "Checking SD catalog..."},
-    {"Vérification du catalogue intégré...", "Checking built-in catalog..."},
-    {"Lecture de l'historique...", "Reading history..."},
-    {"Calcul du stockage...", "Measuring storage..."},
-    {"Vérification des jeux installés...", "Checking installed games..."},
-    {"Refusé, jeu conservé", "Rejected, game kept"},
-    {"Démarrage refusé", "Install start refused"},
-    {"Écriture CIA échouée", "CIA write failed"},
-    {"Écriture CIA invalide", "Invalid CIA write"},
-    {"CIA refusé", "CIA rejected"},
-    {"Désinstallation échouée", "Uninstall failed"},
+    {"Disponible", "Available", "Disponibile", "Disponible"},
+    {"Indisponible", "Unavailable", "Non disponibile", "No disponible"},
+    {"Bientôt", "Coming soon", "In arrivo", "Próximamente"},
+    {"En dev.", "In dev.", "In svil.", "En des."},
+    {"En développement", "In development", "In sviluppo", "En desarrollo"},
+    {"Terminé", "Finished", "Completato", "Terminado"},
+    {"Arrêté", "Discontinued", "Interrotto", "Abandonado"},
+    {"Inconnu", "Unknown", "Sconosciuto", "Desconocido"},
+    {"Compatible", "Compatible", "Compatibile", "Compatible"},
+    {"Non compatible", "Incompatible", "Non compatibile", "No compatible"},
+    {"Non vérifié", "Unverified", "Non verificato", "Sin verificar"},
+    {"Retiré des favoris", "Removed from favorites", "Rimosso dai preferiti", "Quitado de favoritos"},
+    {"Échec de l'écriture sur la carte SD", "SD card write failed", "Scrittura sulla SD fallita", "Error al escribir en la SD"},
+    {"Limite de favoris atteinte", "Favorites limit reached", "Limite di preferiti raggiunto", "Límite de favoritos alcanzado"},
+    {"Ajouté aux favoris", "Added to favorites", "Aggiunto ai preferiti", "Añadido a favoritos"},
+    {"Nom, genre ou description", "Name, genre or description", "Nome, genere o descrizione", "Nombre, género o descripción"},
+    {"Annuler", "Cancel", "Annulla", "Cancelar"},
+    {"Cache catalogue  %s", "Catalog cache  %s", "Cache catalogo  %s", "Caché del catálogo  %s"},
+    {"Capture indisponible", "Screenshot unavailable", "Schermata non disponibile", "Captura no disponible"},
+    {"Téléchargement indisponible", "Download unavailable", "Download non disponibile", "Descarga no disponible"},
+    {"Jeu ajouté à la file", "Game added to queue", "Gioco aggiunto alla coda", "Juego añadido a la cola"},
+    {"Jeu déjà dans la file", "Game is already queued", "Gioco già in coda", "El juego ya está en cola"},
+    {"File de téléchargements pleine", "Download queue is full", "Coda di download piena", "Cola de descargas llena"},
+    {"File terminée", "Queue finished", "Coda completata", "Cola terminada"},
+    {"File", "Queue", "Coda", "Cola"},
+    {"File : %u paquet(s)", "Queue: %u package(s)", "Coda: %u pacchetto/i", "Cola: %u paquete(s)"},
+    {"Réinstallation via A uniquement", "Use A to confirm a reinstall", "Premi A per reinstallare", "Usa A para reinstalar"},
+    {"Format", "Format", "Formato", "Formato"},
+    {"Genre", "Genre", "Genere", "Género"},
+    {"Effacer", "Clear", "Cancella", "Borrar"},
+    {"Chercher", "Search", "Cerca", "Buscar"},
+    {"Manifeste indisponible", "Manifest unavailable", "Manifest non disponibile", "Manifiesto no disponible"},
+    {"Aucune version publiée", "No published version", "Nessuna versione pubblicata", "Ninguna versión publicada"},
+    {"Nouvelle version disponible", "New version available", "Nuova versione disponibile", "Nueva versión disponible"},
+    {"Hub à jour", "Hub up to date", "Hub aggiornato", "Hub actualizado"},
+    {"Synchronisation", "Syncing", "Sincronizzazione", "Sincronizando"},
+    {"En ligne", "Online", "Online", "En línea"},
+    {"Hors ligne", "Offline", "Offline", "Sin conexión"},
+    {"Cache du %02u/%02u", "Cached %02u/%02u", "Cache del %02u/%02u", "Caché del %02u/%02u"},
+    {"Catalogue absent", "No catalog", "Catalogo assente", "Sin catálogo"},
+    {"Catalogue local", "Local catalog", "Catalogo locale", "Catálogo local"},
+    {"Aucune information", "No information", "Nessuna informazione", "Sin información"},
+    {"Aucune description.", "No description.", "Nessuna descrizione.", "Sin descripción."},
+    {"Favori", "Favorite", "Preferito", "Favorito"},
+    {"Chargement du catalogue", "Loading catalog", "Caricamento catalogo", "Cargando catálogo"},
+    {"Connexion en cours...", "Connecting...", "Connessione in corso...", "Conectando..."},
+    {"Catalogue indisponible", "Catalog unavailable", "Catalogo non disponibile", "Catálogo no disponible"},
+    {"Vérifiez la connexion Wi-Fi, puis actualisez.", "Check your Wi-Fi connection, then refresh.", "Controlla il Wi-Fi, poi aggiorna.", "Revisa el Wi-Fi y actualiza."},
+    {"Aucun résultat", "No results", "Nessun risultato", "Sin resultados"},
+    {"Aucun jeu ne correspond à la recherche ou aux filtres.", "No game matches the search or filters.", "Nessun gioco corrisponde alla ricerca o ai filtri.", "Ningún juego coincide con la búsqueda o los filtros."},
+    {"Aucun jeu installé", "No installed games", "Nessun gioco installato", "Ningún juego instalado"},
+    {"Les jeux installés apparaîtront ici.", "Installed games will appear here.", "I giochi installati appariranno qui.", "Los juegos instalados aparecerán aquí."},
+    {"Mise à jour", "Update", "Aggiornamento", "Actualización"},
+    {"À jour", "Up to date", "Aggiornato", "Al día"},
+    {"VERSION INSTALLÉE", "INSTALLED VERSION", "VERSIONE INSTALLATA", "VERSIÓN INSTALADA"},
+    {"VERSION DU CATALOGUE", "CATALOG VERSION", "VERSIONE DEL CATALOGO", "VERSIÓN DEL CATÁLOGO"},
+    {"Inconnue", "Unknown", "Sconosciuta", "Desconocida"},
+    {"TAILLE SUR LA CARTE SD", "SIZE ON SD CARD", "SPAZIO SULLA SD", "TAMAÑO EN LA SD"},
+    {"Dernière version  %s", "Latest version  %s", "Ultima versione  %s", "Última versión  %s"},
+    {"Minimum requis  %s", "Minimum required  %s", "Minimo richiesto  %s", "Mínimo requerido  %s"},
+    {"Connectez-vous pour vérifier les versions.", "Connect to check versions.", "Connettiti per controllare le versioni.", "Conéctate para comprobar las versiones."},
+    {"JEUX", "GAMES", "GIOCHI", "JUEGOS"},
+    {"mises à jour", "updates", "aggiornamenti", "actualizaciones"},
+    {"mise à jour", "update", "aggiornamento", "actualización"},
+    {"disponible", "available", "disponibile", "disponible"},
+    {"Aucune donnée", "No data", "Nessun dato", "Sin datos"},
+    {"Carte SD indisponible", "SD card unavailable", "Scheda SD non disponibile", "Tarjeta SD no disponible"},
+    {"Insérez une carte SD pour voir l'espace disponible.", "Insert an SD card to see free space.", "Inserisci una SD per vedere lo spazio libero.", "Inserta una SD para ver el espacio libre."},
+    {"CARTE SD", "SD CARD", "SCHEDA SD", "TARJETA SD"},
+    {"libres", "free", "liberi", "libres"},
+    {"%s utilisés (%u %%)", "%s used (%u %%)", "%s usati (%u %%)", "%s usados (%u %%)"},
+    {"Jeux installés  %s", "Installed games  %s", "Giochi installati  %s", "Juegos instalados  %s"},
+    {"Genre : %s", "Genre: %s", "Genere: %s", "Género: %s"},
+    {"Tous", "All", "Tutti", "Todos"},
+    {"Rechercher", "Search", "Cerca", "Buscar"},
+    {"Favoris", "Favorites", "Preferiti", "Favoritos"},
+    {"Réessayer", "Retry", "Riprova", "Reintentar"},
+    {"Réinitialiser", "Reset", "Ripristina", "Restablecer"},
+    {"Aucun catalogue valide n'est chargé.", "No valid catalog is loaded.", "Nessun catalogo valido caricato.", "No hay un catálogo válido."},
+    {"Le catalogue dépasse la limite de taille.", "The catalog exceeds the size limit.", "Il catalogo supera il limite di dimensione.", "El catálogo supera el tamaño límite."},
+    {"Le catalogue reçu est invalide.", "The downloaded catalog is invalid.", "Il catalogo ricevuto non è valido.", "El catálogo recibido no es válido."},
+    {"Signature du catalogue invalide.", "Catalog signature is invalid.", "Firma del catalogo non valida.", "Firma del catálogo no válida."},
+    {"Le catalogue distant est plus ancien; cache conservé.", "The remote catalog is older; cached catalog kept.", "Catalogo remoto più vecchio; cache conservata.", "Catálogo remoto más antiguo; se conserva la caché."},
+    {"Catalogue trop volumineux", "Catalog too large", "Catalogo troppo grande", "Catálogo demasiado grande"},
+    {"Catalogue invalide", "Invalid catalog", "Catalogo non valido", "Catálogo no válido"},
+    {"Aucun jeu à découvrir", "No games to discover", "Nessun gioco da scoprire", "No hay juegos que descubrir"},
+    {"Modifiez la recherche ou les filtres.", "Change the search or filters.", "Modifica la ricerca o i filtri.", "Cambia la búsqueda o los filtros."},
+    {"Jeu %u sur %u", "Game %u of %u", "Gioco %u di %u", "Juego %u de %u"},
+    {"%u jeu(x) installé(s)", "%u installed game(s)", "%u gioco/i installato/i", "%u juego(s) instalado(s)"},
+    {"Installée %s  ·  Dernière %s", "Installed %s  ·  Latest %s", "Installata %s  ·  Ultima %s", "Instalada %s  ·  Última %s"},
+    {"Installée %s", "Installed %s", "Installata %s", "Instalada %s"},
+    {"JEUX INSTALLÉS", "INSTALLED GAMES", "GIOCHI INSTALLATI", "JUEGOS INSTALADOS"},
+    {"Tout est à jour", "Everything is up to date", "Tutto aggiornato", "Todo está al día"},
+    {"%u mise(s) à jour disponible(s)", "%u update(s) available", "%u aggiornamento/i disponibile/i", "%u actualización(es) disponible(s)"},
+    {"Actualisation...", "Refreshing...", "Aggiorno...", "Actualizando..."},
+    {"Actualiser", "Refresh", "Aggiorna", "Actualizar"},
+    {"Télécharger la mise à jour", "Download update", "Scarica aggiornamento", "Descargar actualización"},
+    {"Notes de version", "Release notes", "Note di versione", "Notas de la versión"},
+    {"Télécharger", "Download", "Scarica", "Descargar"},
+    {"Installer CIA", "Install CIA", "Installa CIA", "Instalar CIA"},
+    {"Format .3dsx", ".3dsx format", "Formato .3dsx", "Formato .3dsx"},
+    {"Format .cia", ".cia format", "Formato .cia", "Formato .cia"},
+    {"Installation CIA...", "Installing CIA...", "Installazione CIA...", "Instalando CIA..."},
+    {"Vérification SHA-256...", "Verifying SHA-256...", "Verifica SHA-256...", "Verificando SHA-256..."},
+    {"Fiche du jeu", "Game details", "Scheda del gioco", "Ficha del juego"},
+    {"Retour", "Back", "Indietro", "Atrás"},
+    {"Épisodes", "Episodes", "Episodi", "Episodios"},
+    {"Captures d’écran", "Screenshots", "Schermate", "Capturas de pantalla"},
+    {"Aucune capture publiée", "No screenshots published", "Nessuna schermata pubblicata", "No hay capturas publicadas"},
+    {"Chargement de la capture...", "Loading screenshot...", "Caricamento schermata...", "Cargando captura..."},
+    {"Ouvrir la fiche", "Open details", "Apri scheda", "Abrir ficha"},
+    {"Télécharger .3dsx", "Download .3dsx", "Scarica .3dsx", "Descargar .3dsx"},
+    {"Jeu installé", "Game installed", "Gioco installato", "Juego instalado"},
+    {"Échec de l'installation", "Installation failed", "Installazione fallita", "Error de instalación"},
+    {"Désinstallation indisponible", "Uninstall unavailable", "Disinstallazione non disponibile", "Desinstalación no disponible"},
+    {"Jeu supprimé, bibliothèque à actualiser", "Game removed; refresh library", "Gioco rimosso; aggiorna la libreria", "Juego eliminado; actualiza la biblioteca"},
+    {"Boutique", "Store", "Negozio", "Tienda"},
+    {"A classer", "Uncategorized", "Da classificare", "Sin clasificar"},
+    {"Arcade / labyrinthe", "Arcade / maze", "Arcade / labirinto", "Arcade / laberinto"},
+    {"Total %s", "Total %s", "Totale %s", "Total %s"},
+    {"Ép. %u", "Ep. %u", "Ep. %u", "Ep. %u"},
+    {"Titre CIA introuvable", "CIA title not found", "Titolo CIA non trovato", "Título CIA no encontrado"},
+    {"Lancement CIA impossible", "Cannot launch CIA", "Impossibile avviare il CIA", "No se puede iniciar el CIA"},
+    {"Compatibilité non vérifiée", "Compatibility is unverified", "Compatibilità non verificata", "Compatibilidad sin verificar"},
+    {"Modèle de console indisponible", "Console model unavailable", "Modello di console non disponibile", "Modelo de consola no disponible"},
+    {"Clavier de recherche indisponible", "Search keyboard unavailable", "Tastiera non disponibile", "Teclado no disponible"},
+    {"Téléchargement terminé", "Download complete", "Download completato", "Descarga completada"},
+    {"Téléchargement  %u %%", "Downloading  %u %%", "Download  %u %%", "Descargando  %u %%"},
+    {"Reste %s", "%s left", "Restano %s", "Quedan %s"},
+    {"Calcul du débit...", "Calculating speed...", "Calcolo velocità...", "Calculando velocidad..."},
+    {"Jeu déjà installé", "Game already installed", "Gioco già installato", "Juego ya instalado"},
+    {"Déjà installé", "Already installed", "Già installato", "Ya instalado"},
+    {"Installer", "Install", "Installa", "Instalar"},
+    {"Réinstallation", "Reinstall", "Reinstallazione", "Reinstalación"},
+    {"Réinstaller", "Reinstall", "Reinstalla", "Reinstalar"},
+    {"Voulez-vous réinstaller cette application ?", "Do you want to reinstall this app?", "Vuoi reinstallare questa applicazione?", "¿Quieres reinstalar esta aplicación?"},
+    {"Catalogue plus ancien. Continuer ?", "Older catalog version. Continue?", "Catalogo più vecchio. Continuare?", "Catálogo más antiguo. ¿Continuar?"},
+    {"Oui", "Yes", "Sì", "Sí"},
+    {"Non", "No", "No", "No"},
+    {"Réinstallation annulée", "Reinstallation cancelled", "Reinstallazione annullata", "Reinstalación cancelada"},
+    {"Mise à jour annulée", "Update cancelled", "Aggiornamento annullato", "Actualización cancelada"},
+    {"Une version plus récente est déjà installée", "A newer version is already installed", "È già installata una versione più recente", "Ya hay una versión más reciente"},
+    {"Mettre à jour", "Update", "Aggiorna", "Actualizar"},
+    {"Hub mis à jour", "Hub updated", "Hub aggiornato", "Hub actualizado"},
+    {"Échec de la mise à jour du Hub", "Hub update failed", "Aggiornamento Hub fallito", "Error al actualizar el Hub"},
+    {"Màj Hub", "Update Hub", "Agg. Hub", "Act. Hub"},
+    {"Màj Jeux", "Update Games", "Agg. giochi", "Act. juegos"},
+    {"Captures", "Screenshots", "Schermate", "Capturas"},
+    {"Téléchargement...", "Downloading...", "Download...", "Descargando..."},
+    {"Aucune mise à jour", "No update available", "Nessun aggiornamento", "Sin actualizaciones"},
+    {"Mise à jour installée", "Update installed", "Aggiornamento installato", "Actualización instalada"},
+    {"Échec, version précédente conservée", "Failed; previous version kept", "Fallito; versione precedente conservata", "Error; se conserva la versión anterior"},
+    {"Cache catalogue", "Catalog cache", "Cache catalogo", "Caché del catálogo"},
+    {"Vider le cache", "Clear cache", "Svuota cache", "Vaciar caché"},
+    {"Cache vidé", "Cache cleared", "Cache svuotata", "Caché vaciada"},
+    {"Échec du vidage du cache", "Failed to clear cache", "Impossibile svuotare la cache", "No se pudo vaciar la caché"},
+    {"Fichier vérifié", "File verified", "File verificato", "Archivo verificado"},
+    {"Espace libre", "Free space", "Spazio libero", "Espacio libre"},
+    {"Espace utilisé", "Used space", "Spazio usato", "Espacio usado"},
+    {"Capacité totale", "Total capacity", "Capacità totale", "Capacidad total"},
+    {"Jeux installés", "Installed games", "Giochi installati", "Juegos instalados"},
+    {"Les mesures s'afficheront ici.", "Measurements will appear here.", "Le misure appariranno qui.", "Aquí aparecerán las medidas."},
+    {"Synchronisation...", "Syncing...", "Sincronizzo...", "Sincronizando..."},
+    {"Jeux", "Games", "Giochi", "Juegos"},
+    {"Màj", "Updates", "Agg.", "Act."},
+    {"Stockage", "Storage", "Memoria", "Espacio"},
+    {"Réglages", "Settings", "Opzioni", "Ajustes"},
+    {"Onglets", "Tabs", "Schede", "Pestañas"},
+    {"Quitter", "Quit", "Esci", "Salir"},
+    {"Divers", "Mixed", "Vari", "Varios"},
+    {"LANGUE", "LANGUAGE", "LINGUA", "IDIOMA"},
+    {"Vérification auto", "Auto-check updates", "Controllo automatico", "Comprobación auto"},
+    {"Format par défaut", "Default format", "Formato predefinito", "Formato por defecto"},
+    {"Tri boutique", "Store sorting", "Ordine del negozio", "Orden de la tienda"},
+    {"Contraste élevé", "High contrast", "Contrasto elevato", "Alto contraste"},
+    {"Texte agrandi", "Larger text", "Testo grande", "Texto grande"},
+    {"Réglages enregistrés", "Settings saved", "Impostazioni salvate", "Ajustes guardados"},
+    {"Hasard", "Random", "A caso", "Al azar"},
+    {"Reprendre", "Resume", "Riprendi", "Continuar"},
+    {"Toucher", "Tap", "Tocca", "Toca"},
+    {"Y : conserver les sauvegardes", "Y: keep saves", "Y: conserva salvataggi", "Y: conservar partidas"},
+    {"Y : supprimer les sauvegardes", "Y: delete saves", "Y: elimina salvataggi", "Y: borrar partidas"},
+    {"Sauvegardes CIA gérées par le système", "CIA saves are managed by the system", "Salvataggi CIA gestiti dal sistema", "Partidas CIA gestionadas por el sistema"},
+    {"Exportation des sauvegardes échouée", "Save export failed", "Esportazione salvataggi fallita", "Error al exportar partidas"},
+    {"Restauration des sauvegardes impossible", "Could not restore saves", "Impossibile ripristinare i salvataggi", "No se pudieron restaurar las partidas"},
+    {"Jeu désinstallé, sauvegardes conservées", "Game uninstalled; saves kept", "Gioco disinstallato, salvataggi conservati", "Juego desinstalado; partidas conservadas"},
+    {"Aucun jeu récemment joué", "No recently played game", "Nessun gioco recente", "Ningún juego reciente"},
+    {"Découvrir des jeux", "Browse games", "Scopri giochi", "Descubrir juegos"},
+    {"Activée", "On", "Attivo", "Activado"},
+    {"Désactivée", "Off", "Disattivo", "Desactivado"},
+    {"Nom", "Name", "Nome", "Nombre"},
+    {"Taille", "Size", "Peso", "Tamaño"},
+    {"Date", "Date", "Data", "Fecha"},
+    {"Nouveau", "New", "Nuovo", "Nuevo"},
+    {"Statut", "Status", "Stato", "Estado"},
+    {"Langue", "Language", "Lingua", "Idioma"},
+    {"Langue enregistrée", "Language saved", "Lingua salvata", "Idioma guardado"},
+    {"Choisissez la langue de l'interface.", "Choose the interface language.", "Scegli la lingua dell'interfaccia.", "Elige el idioma de la interfaz."},
+    {"Appuyez sur A ou touchez un bouton pour changer.", "Press A or tap a button to change.", "Premi A o tocca un pulsante.", "Pulsa A o toca un botón."},
+    {"Chargeur Homebrew indisponible", "Homebrew loader unavailable", "Homebrew loader non disponibile", "Cargador homebrew no disponible"},
+    {"Fichier de jeu introuvable", "Game file not found", "File di gioco non trovato", "Archivo del juego no encontrado"},
+    {"A pour confirmer la désinstallation", "Press A to confirm uninstall", "Premi A per disinstallare", "Pulsa A para desinstalar"},
+    {"Désinstallation annulée", "Uninstall cancelled", "Disinstallazione annullata", "Desinstalación cancelada"},
+    {"Jeu désinstallé", "Game uninstalled", "Gioco disinstallato", "Juego desinstalado"},
+    {"Échec de la désinstallation", "Uninstall failed", "Disinstallazione fallita", "Error al desinstalar"},
+    {"Jeu désinstallé, dossier non supprimé", "Game uninstalled; folder could not be removed", "Disinstallato; cartella non rimossa", "Desinstalado; carpeta no eliminada"},
+    {"Restauration de la désinstallation échouée", "Uninstall rollback failed", "Ripristino disinstallazione fallito", "Error al revertir la desinstalación"},
+    {"Aucun fichier de jeu trouvé", "Game file not found", "File di gioco non trovato", "Archivo del juego no encontrado"},
+    {"Lancer", "Launch", "Avvia", "Jugar"},
+    {"Retirer", "Remove", "Rimuovi", "Quitar"},
+    {"Désinstaller", "Uninstall", "Disinstalla", "Desinstalar"},
+    {"Confirmer la désinstallation", "Confirm uninstall", "Conferma disinstallazione", "Confirmar desinstalación"},
+    {"Tout mettre à jour", "Update all", "Aggiorna tutto", "Actualizar todo"},
+    {"Tout màj", "Update all", "Agg. tutto", "Act. todo"},
+    {"Mises à jour terminées", "Updates finished", "Aggiornamenti completati", "Actualizaciones terminadas"},
+    {"Mise à jour suivante...", "Next update...", "Prossimo aggiornamento...", "Siguiente actualización..."},
+    {"Installation en cours...", "Installation in progress...", "Installazione in corso...", "Instalación en curso..."},
+    {"Liste des jeux installés illisible", "Installed games list unreadable", "Elenco giochi illeggibile", "Lista de juegos ilegible"},
+    {"Jeu indisponible", "Game unavailable", "Gioco non disponibile", "Juego no disponible"},
+    {"Format inconnu", "Unknown format", "Formato sconosciuto", "Formato desconocido"},
+    {"Pas de version .3dsx", "No .3dsx version", "Nessuna versione .3dsx", "No hay versión .3dsx"},
+    {"Informations du jeu incomplètes", "Incomplete game information", "Informazioni del gioco incomplete", "Información del juego incompleta"},
+    {"Format différent de l'installation", "Format differs from installed one", "Formato diverso da quello installato", "Formato distinto al instalado"},
+    {"Déjà à jour", "Already up to date", "Già aggiornato", "Ya está al día"},
+    {"Annulé", "Cancelled", "Annullato", "Cancelado"},
+    {"Espace SD insuffisant", "Not enough SD space", "Spazio SD insufficiente", "Espacio SD insuficiente"},
+    {"Espace SD indisponible", "SD free space unavailable", "Spazio SD non leggibile", "Espacio SD no disponible"},
+    {"Téléchargement échoué", "Download failed", "Download fallito", "Error de descarga"},
+    {"Écriture SD impossible", "SD write failed", "Impossibile scrivere sulla SD", "No se puede escribir en la SD"},
+    {"Taille du fichier inattendue", "Unexpected file size", "Dimensione file inattesa", "Tamaño de archivo inesperado"},
+    {"Fichier corrompu (SHA-256)", "Corrupted file (SHA-256)", "File corrotto (SHA-256)", "Archivo dañado (SHA-256)"},
+    {"Fichier introuvable sur le serveur", "File not found on server", "File non trovato sul server", "Archivo no encontrado en el servidor"},
+    {"Erreur de certificat HTTPS", "HTTPS certificate error", "Errore certificato HTTPS", "Error de certificado HTTPS"},
+    {"Connexion trop lente", "Connection too slow", "Connessione troppo lenta", "Conexión demasiado lenta"},
+    {"Connexion impossible", "Cannot connect", "Impossibile connettersi", "No se puede conectar"},
+    {"Installation impossible", "Installation failed", "Installazione impossibile", "No se puede instalar"},
+    {"Service AM indisponible", "AM service unavailable", "Servizio AM non disponibile", "Servicio AM no disponible"},
+    {"CIA invalide", "Invalid CIA", "CIA non valido", "CIA no válido"},
+    {"CIA d'un autre jeu", "CIA belongs to another game", "CIA di un altro gioco", "CIA de otro juego"},
+    {"Démarrage de l'installation refusé", "Install start refused", "Avvio installazione rifiutato", "Inicio de instalación rechazado"},
+    {"Le système a refusé le CIA", "System rejected the CIA", "Il sistema ha rifiutato il CIA", "El sistema rechazó el CIA"},
+    {"Écriture de l'installation échouée", "Install write failed", "Scrittura installazione fallita", "Error al escribir la instalación"},
+    {"Lecture du CIA impossible", "Could not read the CIA", "Impossibile leggere il CIA", "No se puede leer el CIA"},
+    {"Mémoire insuffisante", "Not enough memory", "Memoria insufficiente", "Memoria insuficiente"},
+    {"Finalisation du CIA échouée", "Could not finalize the CIA", "Finalizzazione CIA fallita", "No se pudo finalizar el CIA"},
+    {"Installé, liste non mise à jour", "Installed, list not updated", "Installato, elenco non aggiornato", "Instalado; lista no actualizada"},
+    {"Impossible de remplacer l'ancienne version", "Cannot replace old version", "Impossibile sostituire la vecchia versione", "No se puede reemplazar la versión anterior"},
+    {"Liste des jeux non mise à jour", "Games list not updated", "Elenco giochi non aggiornato", "Lista de juegos no actualizada"},
+    {"Manifeste du Hub invalide", "Invalid Hub manifest", "Manifest Hub non valido", "Manifiesto del Hub no válido"},
+    {"B : annuler", "B: cancel", "B: annulla", "B: cancelar"},
+    {"Téléchargement suivant", "Next download", "Prossimo download", "Siguiente descarga"},
+    {"Mode sans échec", "Safe mode", "Modalità provvisoria", "Modo seguro"},
+    {"Téléchargement %u %% · %s/s · reste %s", "Downloading %u %% · %s/s · %s left", "Download %u %% · %s/s · restano %s", "Descarga %u %% · %s/s · quedan %s"},
+    {"Catalogue plus ancien", "Older catalog", "Catalogo più vecchio", "Catálogo antiguo"},
+    {"Installé", "Installed", "Installato", "Instalado"},
+    {"Autre", "Other", "Altro", "Otros"},
+    {"Téléchargement annulé", "Download cancelled", "Download annullato", "Descarga cancelada"},
+    {"Annulé — reprise possible", "Cancelled — can resume", "Annullato — riprendibile", "Cancelado — se puede reanudar"},
+    {"Tampon de téléchargement indisponible", "Download buffer unavailable", "Buffer download non disponibile", "Búfer de descarga no disponible"},
+    {"Buffer SD indisponible", "SD buffer unavailable", "Buffer SD non disponibile", "Búfer SD no disponible"},
+    {"Vérification SHA indisponible", "SHA verification unavailable", "Verifica SHA non disponibile", "Verificación SHA no disponible"},
+    {"Installée", "Installed", "Installata", "Instalado"},
+    {"Catalogue", "Catalog", "Catalogo", "Catálogo"},
+    {"Dernière partie", "Last played", "Ultima partita", "Última partida"},
+    {"Jamais", "Never", "Mai", "Nunca"},
+    {"disponibles", "available", "disponibili", "disponibles"},
+    {"%u jeu(x)", "%u game(s)", "%u gioco/i", "%u juego(s)"},
+    {"Ouvrir", "Open", "Apri", "Abrir"},
+    {"Choisir", "Select", "Scegli", "Elegir"},
+    {"Modifier", "Change", "Cambia", "Cambiar"},
+    {"+ File", "+ Queue", "+ Coda", "+ Cola"},
+    {"Capture %u / %u", "Screenshot %u / %u", "Schermata %u / %u", "Captura %u / %u"},
+    {"Cherche les nouveautés à chaque démarrage.", "Looks for new content at every start.", "Cerca novità a ogni avvio.", "Busca novedades en cada inicio."},
+    {"Format proposé pour les nouveaux jeux.", "Format offered for new games.", "Formato proposto per i nuovi giochi.", "Formato para juegos nuevos."},
+    {"Ordre des jeux dans la boutique.", "Order of the games in the store.", "Ordine dei giochi nel negozio.", "Orden de los juegos en la tienda."},
+    {"Rend les textes secondaires plus lisibles.", "Makes secondary text easier to read.", "Testi secondari più leggibili.", "Textos secundarios más legibles."},
+    {"Agrandit les textes de l'interface.", "Makes interface text larger.", "Ingrandisce i testi dell'interfaccia.", "Agranda los textos de la interfaz."},
+    {"Général", "General", "Generale", "General"},
+    {"Affichage", "Display", "Schermo", "Pantalla"},
+    {"Émeraude", "Emerald", "Smeraldo", "Esmeralda"},
+    {"Framboise", "Raspberry", "Lampone", "Frambuesa"},
+    {"Mandarine", "Tangerine", "Mandarino", "Mandarina"},
+    {"Océan", "Ocean", "Oceano", "Océano"},
+    {"Couleur du thème", "Theme colour", "Colore del tema", "Color del tema"},
+    {"Change la couleur d'accent de l'application.", "Changes the accent colour of the app.", "Cambia il colore principale dell'app.", "Cambia el color principal de la app."},
+    {"Animations", "Animations", "Animazioni", "Animaciones"},
+    {"Glissements et transitions de l'interface.", "Interface slides and transitions.", "Scorrimenti e transizioni.", "Desplazamientos y transiciones."},
+    {"Page de démarrage", "Start page", "Pagina iniziale", "Página inicial"},
+    {"Page affichée au lancement de l'application.", "Page shown when the app starts.", "Pagina mostrata all'avvio.", "Página que se muestra al iniciar."},
+    {"Veille des écrans", "Screen timeout", "Sospensione schermi", "Apagado de pantalla"},
+    {"Éteint les écrans pendant un téléchargement.", "Turns screens off during a download.", "Spegne gli schermi durante i download.", "Apaga las pantallas al descargar."},
+    {"Jeux affichés", "Shown games", "Giochi mostrati", "Juegos visibles"},
+    {"Jouables : masque les jeux non installables ici.", "Playable: hides games you cannot install here.", "Giocabili: nasconde i giochi non installabili.", "Jugables: oculta los no instalables."},
+    {"Jouables", "Playable", "Giocabili", "Jugables"},
+    {"Réinitialiser les réglages", "Reset settings", "Ripristina impostazioni", "Restablecer ajustes"},
+    {"Remet tout par défaut, sauf la langue.", "Restores defaults, except the language.", "Tutto predefinito, tranne la lingua.", "Todo por defecto, salvo el idioma."},
+    {"Réglages réinitialisés", "Settings reset", "Impostazioni ripristinate", "Ajustes restablecidos"},
+    {"Remettre les réglages par défaut ?", "Restore default settings?", "Ripristinare le impostazioni?", "¿Restablecer los ajustes?"},
+    {"Quitter l'application ?", "Quit the app?", "Uscire dall'app?", "¿Salir de la app?"},
+    {"Le téléchargement sera interrompu. Vous pourrez le reprendre.", "The download will stop. You can resume it later.", "Il download si fermerà. Potrai riprenderlo.", "La descarga se detendrá. Podrás reanudarla."},
+    {"La sauvegarde de ce jeu CIA peut être effacée. Continuer ?", "This CIA game's save data may be erased. Continue?", "I salvataggi di questo CIA possono andare persi. Continuare?", "Las partidas de este CIA pueden borrarse. ¿Continuar?"},
+    {"Captures en pause pendant le téléchargement", "Screenshots paused while downloading", "Schermate in pausa durante il download", "Capturas en pausa durante la descarga"},
+    {"Seuls les jeux jouables sont affichés.", "Only playable games are shown.", "Sono mostrati solo i giochi giocabili.", "Solo se muestran los juegos jugables."},
+    {"Tout afficher", "Show all", "Mostra tutto", "Mostrar todo"},
+    {"+ %u autres", "+ %u more", "+ %u altri", "+ %u más"},
+    {"Jeu retiré de la bibliothèque", "Game removed from library", "Gioco rimosso dalla libreria", "Juego quitado de la biblioteca"},
+    {"Démarrage en cours...", "Starting...", "Avvio in corso...", "Iniciando..."},
+    {"Initialisation...", "Initialising...", "Inizializzazione...", "Inicializando..."},
+    {"Ouverture des données...", "Opening data...", "Apertura dati...", "Abriendo datos..."},
+    {"Lecture des paramètres...", "Reading settings...", "Lettura impostazioni...", "Leyendo ajustes..."},
+    {"Lecture des favoris...", "Reading favorites...", "Lettura preferiti...", "Leyendo favoritos..."},
+    {"Lecture de la bibliothèque...", "Reading library...", "Lettura libreria...", "Leyendo biblioteca..."},
+    {"Lecture du manifeste Hub...", "Reading Hub manifest...", "Lettura manifest Hub...", "Leyendo manifiesto del Hub..."},
+    {"Vérification du catalogue SD...", "Checking SD catalog...", "Controllo catalogo SD...", "Comprobando catálogo SD..."},
+    {"Vérification du catalogue intégré...", "Checking built-in catalog...", "Controllo catalogo integrato...", "Comprobando catálogo integrado..."},
+    {"Lecture de l'historique...", "Reading history...", "Lettura cronologia...", "Leyendo historial..."},
+    {"Calcul du stockage...", "Measuring storage...", "Calcolo spazio...", "Calculando espacio..."},
+    {"Vérification des jeux installés...", "Checking installed games...", "Controllo giochi installati...", "Comprobando juegos instalados..."},
+    {"Refusé, jeu conservé", "Rejected, game kept", "Rifiutato, gioco conservato", "Rechazado; juego conservado"},
+    {"Démarrage refusé", "Install start refused", "Avvio rifiutato", "Inicio rechazado"},
+    {"Écriture CIA échouée", "CIA write failed", "Scrittura CIA fallita", "Error al escribir el CIA"},
+    {"Écriture CIA invalide", "Invalid CIA write", "Scrittura CIA non valida", "Escritura CIA no válida"},
+    {"CIA refusé", "CIA rejected", "CIA rifiutato", "CIA rechazado"},
+    {"Désinstallation échouée", "Uninstall failed", "Disinstallazione fallita", "Error al desinstalar"},
+    {"Cache", "Cache", "Cache", "Caché"},
+    {"%u résultat(s)", "%u result(s)", "%u risultato/i", "%u resultado(s)"},
+    {"Rechercher...", "Search...", "Cerca...", "Buscar..."},
+    {"Vider", "Clear", "Svuota", "Vaciar"},
+    {"espace", "space", "spazio", "espacio"},
+    {"Aujourd'hui", "Today", "Oggi", "Hoy"},
+    {"Hier", "Yesterday", "Ieri", "Ayer"},
+    {"Il y a %ld j", "%ld days ago", "%ld giorni fa", "Hace %ld días"},
+    {"Terminé : %u échec(s)", "Done: %u failed", "Finito: %u errore/i", "Hecho: %u error(es)"},
+    {"Violet", "Purple", "Viola", "Violeta"},
+    {"Rubis", "Ruby", "Rubino", "Rubí"},
+    {"Turquoise", "Turquoise", "Turchese", "Turquesa"},
+    {"Or", "Gold", "Oro", "Oro"},
+    {"Rose", "Pink", "Rosa", "Rosa"},
+    {"Ardoise", "Slate", "Ardesia", "Pizarra"},
+    {"Noir", "Black", "Nero", "Negro"},
+    {"Nuit", "Night", "Notte", "Noche"},
+    {"Prune", "Plum", "Prugna", "Ciruela"},
+    {"Forêt", "Forest", "Foresta", "Bosque"},
+    {"Couleur du fond", "Background", "Colore sfondo", "Color de fondo"},
+    {"Change la couleur du fond et des cartes.", "Changes the background and card colours.", "Cambia il colore di sfondo e riquadri.", "Cambia el fondo y las tarjetas."},
 };
 
-constexpr std::size_t kTranslationIndexCapacity = 512;
+constexpr std::size_t kTranslationIndexCapacity = 1024;
+static_assert(sizeof(kTranslations) / sizeof(kTranslations[0]) < kTranslationIndexCapacity / 2,
+              "Agrandir kTranslationIndexCapacity");
 
 struct TranslationIndex {
     u32 hashes[kTranslationIndexCapacity];
@@ -774,7 +819,8 @@ const char* L(const char* fr) {
         const std::size_t entryIndex = kTranslationIndex.entries[slot] - 1;
         if (kTranslationIndex.hashes[slot] == hash &&
             std::strcmp(kTranslations[entryIndex].fr, fr) == 0) {
-            return kTranslations[entryIndex].en;
+            const Translation& t = kTranslations[entryIndex];
+            return gLang == 2 ? t.it : gLang == 3 ? t.es : t.en;
         }
         slot = (slot + 1) & (kTranslationIndexCapacity - 1);
     }
@@ -1118,18 +1164,18 @@ void formatSize(u64 bytes, char* out, std::size_t capacity) {
     constexpr u64 kKi = 1024;
     constexpr u64 kMi = kKi * 1024;
     constexpr u64 kGi = kMi * 1024;
-    if (bytes >= kGi) {
-        const u64 tenths = bytes * 10 / kGi;
-        std::snprintf(out, capacity, gLang == 0 ? "%u,%u Go" : "%u.%u GB",
-                      static_cast<unsigned>(tenths / 10), static_cast<unsigned>(tenths % 10));
-    } else if (bytes >= kMi) {
-        const u64 tenths = bytes * 10 / kMi;
-        std::snprintf(out, capacity, gLang == 0 ? "%u,%u Mo" : "%u.%u MB",
-                      static_cast<unsigned>(tenths / 10), static_cast<unsigned>(tenths % 10));
+    const bool french = gLang == 0;
+    const char separator = gLang == 1 ? '.' : ',';
+    if (bytes >= kMi) {
+        const bool giga = bytes >= kGi;
+        const u64 tenths = bytes * 10 / (giga ? kGi : kMi);
+        std::snprintf(out, capacity, "%u%c%u %s", static_cast<unsigned>(tenths / 10), separator,
+                      static_cast<unsigned>(tenths % 10),
+                      giga ? (french ? "Go" : "GB") : (french ? "Mo" : "MB"));
     } else if (bytes >= kKi) {
-        std::snprintf(out, capacity, gLang == 0 ? "%u Ko" : "%u KB", static_cast<unsigned>(bytes / kKi));
+        std::snprintf(out, capacity, "%u %s", static_cast<unsigned>(bytes / kKi), french ? "Ko" : "KB");
     } else {
-        std::snprintf(out, capacity, gLang == 0 ? "%u o" : "%u B", static_cast<unsigned>(bytes));
+        std::snprintf(out, capacity, "%u %s", static_cast<unsigned>(bytes), french ? "o" : "B");
     }
 }
 
@@ -1555,6 +1601,14 @@ void applyAppearance() {
     kAccent = theme.accent;
     kAccentText = theme.text;
     kAccentDim = theme.dim;
+    const Background& back = kBackgrounds[gPrefs.background];
+    kBg = back.bg;
+    kBgTop = back.top;
+    kBgBottom = back.bottom;
+    kBar = back.bar;
+    kSurface = back.surface;
+    kSurface2 = back.surface2;
+    kBorder = back.border;
     kMuted = gHighContrast ? kText : kMutedDefault;
     kFaint = gHighContrast ? kText : kFaintDefault;
 }
@@ -1573,6 +1627,8 @@ void loadUiPrefs() {
             gPrefs.playableOnly = value != 0;
         } else if (std::sscanf(line, "start_library=%d", &value) == 1) {
             gPrefs.startOnLibrary = value != 0;
+        } else if (std::sscanf(line, "background=%d", &value) == 1) {
+            if (value >= 0 && value < kBackgroundCount) gPrefs.background = value;
         } else if (std::sscanf(line, "screen_saver=%d", &value) == 1) {
             if (value >= 0 && value < kScreenSaverCount) gPrefs.screenSaver = value;
         }
@@ -1585,9 +1641,9 @@ bool saveUiPrefs() {
     mkdir(kDataDirectory, 0777);
     FILE* file = std::fopen(kUiPrefsTempPath, "wb");
     if (!file) return false;
-    bool ok = std::fprintf(file, "theme=%d\nanimations=%d\nplayable_only=%d\nstart_library=%d\nscreen_saver=%d\n",
+    bool ok = std::fprintf(file, "theme=%d\nanimations=%d\nplayable_only=%d\nstart_library=%d\nscreen_saver=%d\nbackground=%d\n",
                            gPrefs.theme, gPrefs.animations ? 1 : 0, gPrefs.playableOnly ? 1 : 0,
-                           gPrefs.startOnLibrary ? 1 : 0, gPrefs.screenSaver) >= 0;
+                           gPrefs.startOnLibrary ? 1 : 0, gPrefs.screenSaver, gPrefs.background) >= 0;
     if (std::fclose(file) != 0) ok = false;
     if (ok) ok = replaceSavedPreference(kUiPrefsTempPath, kUiPrefsPath, kUiPrefsBackupPath);
     if (!ok) std::remove(kUiPrefsTempPath);
@@ -1792,6 +1848,7 @@ void rebuildFilter() {
     if (gStoreSel < gFilteredCount && gFiltered[gStoreSel] < gCatalog.count) {
         std::snprintf(previousId, sizeof(previousId), "%s", gCatalog.games[gFiltered[gStoreSel]].id);
     }
+    ++gFilterGeneration;
     gFilteredCount = 0;
     if (gCatalogLoaded) {
         std::size_t orderedIndices[GameCatalog::kMaxGames]{};
@@ -1837,7 +1894,7 @@ void rebuildFilter() {
 }
 
 // Indices (dans le catalogue) des jeux de la ligne `position` de la liste.
-std::size_t groupMembers(std::size_t position, std::size_t* out, std::size_t capacity) {
+std::size_t computeGroupMembers(std::size_t position, std::size_t* out, std::size_t capacity) {
     if (position >= gFilteredCount) return 0;
     const CatalogGame& selected = gCatalog.games[gFiltered[position]];
     std::size_t count = 0;
@@ -1861,6 +1918,25 @@ std::size_t groupMembers(std::size_t position, std::size_t* out, std::size_t cap
         const unsigned right = gCatalog.games[b].episode ? gCatalog.games[b].episode : 0xFFFFu;
         return left < right;
     });
+    return count;
+}
+
+// Appelee plusieurs fois par image : on memorise au lieu de reparcourir le catalogue.
+std::size_t groupMembers(std::size_t position, std::size_t* out, std::size_t capacity) {
+    struct Entry {
+        unsigned generation;
+        std::size_t position, count;
+        std::size_t members[kMaxGroup];
+    };
+    static Entry cache[8]{};
+    Entry& entry = cache[position % 8];
+    if (entry.generation != gFilterGeneration || entry.position != position) {
+        entry.count = computeGroupMembers(position, entry.members, kMaxGroup);
+        entry.position = position;
+        entry.generation = gFilterGeneration;
+    }
+    const std::size_t count = std::min(entry.count, capacity);
+    std::copy(entry.members, entry.members + count, out);
     return count;
 }
 
@@ -2112,13 +2188,12 @@ void drawSearchKeyboard() {
     C2D_DrawCircleSolid(20, 21, kDepth, 4, kSurface);
     C2D_DrawLine(24, 25, kMuted, 29, 30, kMuted, 2, kDepth);
     char count[32];
-    std::snprintf(count, sizeof(count), "%u %s%s", static_cast<unsigned>(gFilteredCount),
-                  gLang == 1 ? "result" : "résultat", gFilteredCount > 1 ? "s" : "");
+    std::snprintf(count, sizeof(count), L("%u résultat(s)"), static_cast<unsigned>(gFilteredCount));
     drawRight(count, 305, 16, 0.42f, gFilteredCount ? kMuted : kBad);
     const char* shown = gSearchQuery;  // fin du texte visible si la saisie est longue
     while (*shown && textWidth(shown, 0.47f) > 170.0f) ++shown;
     if (*shown) drawText(shown, 37, 16, 0.47f, kText);
-    else drawText(gLang == 1 ? "Search..." : "Rechercher...", 42, 16, 0.47f, kFaint);
+    else drawText(L("Rechercher..."), 42, 16, 0.47f, kFaint);
     if ((gFrame / 30) % 2 == 0) drawRect(38 + textWidth(shown, 0.47f), 15, 2, 16, kAccent);
 
     KeyRect keys[kKeyCount];
@@ -2141,8 +2216,8 @@ void drawSearchKeyboard() {
         }
         char label[16] = {static_cast<char>(k.value >= 'a' && k.value <= 'z' ? k.value - 32 : k.value), '\0'};
         float scale = 0.55f;
-        if (k.value == '\f') std::snprintf(label, sizeof(label), "%s", gLang == 1 ? "Clear" : "Vider");
-        if (k.value == ' ') std::snprintf(label, sizeof(label), "%s", gLang == 1 ? "space" : "espace");
+        if (k.value == '\f') std::snprintf(label, sizeof(label), "%s", L("Vider"));
+        if (k.value == ' ') std::snprintf(label, sizeof(label), "%s", L("espace"));
         if (k.value == '\n') std::snprintf(label, sizeof(label), "OK");
         if (k.value == '\f' || k.value == ' ') scale = 0.44f;
         drawCentered(label, cx, y + (k.h - lineHeight(scale)) / 2.0f, scale, ink);
@@ -2250,6 +2325,7 @@ bool startNextQueuedPackage() {
             gQueuedPackageActive = true;
             return true;
         }
+        if (gQueueIsUpdateAll) ++gQueueFailures;
         removeFirstQueuedPackage();
     }
     return false;
@@ -2328,6 +2404,7 @@ void requestAllGameUpdates() {
     }
     if (getGamePackageState() != GamePackageState::Idle || gDownloadQueueCount > 0) return;
     gQueueIsUpdateAll = true;
+    gQueueFailures = 0;
     for (std::size_t i = 0; i < gInstalledGames.count; ++i) {
         const CatalogGame* update = nullptr;
         if (!findGameUpdate(i, &update) || !update) continue;
@@ -2347,19 +2424,25 @@ void requestHubUpdate() {
         showToast(L("Aucune mise à jour"));
         return;
     }
-    if (getGamePackageState() != GamePackageState::Idle) return;
+    if (getGamePackageState() != GamePackageState::Idle) {
+        showToast(L("Téléchargement..."));
+        return;
+    }
     if (!startHubUpdateDownload(&gHubManifest)) showToast(L("Téléchargement indisponible"));
 }
 
 void requestSelectedGameUpdate() {
     if (!gInstalledGamesLoaded || gLibrarySel >= gInstalledGames.count) return;
-    if (getGamePackageState() != GamePackageState::Idle) return;
     const CatalogGame* update = nullptr;
     if (!findGameUpdate(gLibrarySel, &update) || !update) {
         showToast(L("Aucune mise à jour"));
         return;
     }
     const char* format = gInstalledGames.games[gLibrarySel].format[0] ? gInstalledGames.games[gLibrarySel].format : "3dsx";
+    if (getGamePackageState() != GamePackageState::Idle) {
+        showToast(L(appendQueuedPackage(update, format) ? "Jeu ajouté à la file" : "Jeu déjà dans la file"));
+        return;
+    }
     if (!startTrackedGameDownload(update, format)) showToast(L("Téléchargement indisponible"));
 }
 
@@ -2394,7 +2477,10 @@ bool storeGameAlreadyInstalled(const CatalogGame* game) {
 void requestSelectedStoreDownload(bool reinstallConfirmed = false, bool notesConfirmed = false) {
     const CatalogGame* game = activeStoreGame();
     if (!game) return;
-    if (getGamePackageState() != GamePackageState::Idle) return;
+    if (getGamePackageState() != GamePackageState::Idle) {
+        enqueueSelectedStoreGame(notesConfirmed);  // un transfert est en cours : mise en file
+        return;
+    }
     if (!gConsoleModelKnown) {
         showToast(L("Modèle de console indisponible"));
         return;
@@ -3254,7 +3340,7 @@ void drawGameDetail(const CatalogGame& game) {
     else std::snprintf(meta, sizeof(meta), "%s", L("Aucune information"));
     drawFitted(meta, columnX, 64, columnWidth, kSmall, kAccentText);
 
-    const char* description = gLang == 1 && game.descriptionEn[0] ? game.descriptionEn : game.description;
+    const char* description = gLang != 0 && game.descriptionEn[0] ? game.descriptionEn : game.description;
     if (description[0]) {
         const int lines = gLargeText ? 3 : 4;
         const float step = lineHeight(kSmall) + 2.0f;
@@ -3414,8 +3500,14 @@ void drawTopLibrary() {
     if (installed.lastPlayed) {
         const std::time_t stamp = static_cast<std::time_t>(installed.lastPlayed);
         if (const std::tm* date = std::localtime(&stamp))
-            std::snprintf(played, sizeof(played), "%02d/%02d/%04d", gLang == 0 ? date->tm_mday : date->tm_mon + 1,
-                          gLang == 0 ? date->tm_mon + 1 : date->tm_mday, date->tm_year + 1900);
+            std::snprintf(played, sizeof(played), "%02d/%02d/%04d", gLang != 1 ? date->tm_mday : date->tm_mon + 1,
+                          gLang != 1 ? date->tm_mon + 1 : date->tm_mday, date->tm_year + 1900);
+        // Dates recentes en clair.
+        const long days = static_cast<long>(std::time(nullptr) / 86400) - static_cast<long>(stamp / 86400);
+        if (days == 0) std::snprintf(played, sizeof(played), "%s", L("Aujourd'hui"));
+        else if (days == 1) std::snprintf(played, sizeof(played), "%s", L("Hier"));
+        else if (days > 1 && days < 30)
+            std::snprintf(played, sizeof(played), L("Il y a %ld j"), days);
     }
     drawStatTile(138, 86, 120, L("Installée"), installed.version);
     drawStatTile(266, 86, 120, L("Catalogue"), current && current->version[0] ? current->version : L("Inconnue"),
@@ -3553,6 +3645,7 @@ constexpr SettingInfo kSettingInfo[kSettingsCount] = {
     {"Veille des écrans", "Éteint les écrans pendant un téléchargement."},
     {"Réinitialiser les réglages", "Remet tout par défaut, sauf la langue."},
     {"Couleur du thème", "Change la couleur d'accent de l'application."},
+    {"Couleur du fond", "Change la couleur du fond et des cartes."},
     {"Contraste élevé", "Rend les textes secondaires plus lisibles."},
     {"Texte agrandi", "Agrandit les textes de l'interface."},
     {"Animations", "Glissements et transitions de l'interface."},
@@ -3569,7 +3662,10 @@ int settingCategory(int row) {
 
 const char* settingValue(int row) {
     switch (row) {
-        case kSetLanguage: return gLang == 0 ? "Français" : "English";
+        case kSetLanguage: {
+            static const char* const names[4] = {"Français", "English", "Italiano", "Español"};
+            return names[gLang >= 0 && gLang < 4 ? gLang : 0];
+        }
         case kSetStartPage: return gPrefs.startOnLibrary ? L("Jeux") : L("Boutique");
         case kSetAutoCheck: return gAutoCheckUpdates ? L("Activée") : L("Désactivée");
         case kSetScreenSaver: {
@@ -3577,6 +3673,7 @@ const char* settingValue(int row) {
             return gPrefs.screenSaver == 0 ? L("Désactivée") : delays[gPrefs.screenSaver];
         }
         case kSetTheme: return L(kThemes[gPrefs.theme].name);
+        case kSetBackground: return L(kBackgrounds[gPrefs.background].name);
         case kSetContrast: return gHighContrast ? L("Activée") : L("Désactivée");
         case kSetLargeText: return gLargeText ? L("Activée") : L("Désactivée");
         case kSetAnimations: return gPrefs.animations ? L("Activée") : L("Désactivée");
@@ -3839,7 +3936,7 @@ void drawBottomStoreDetail() {
     const float bottom = pager ? kPagerY - 1.0f : 165.0f;
     int lines = static_cast<int>((bottom - descriptionY) / step);
     if (lines > 5) lines = 5;
-    const char* localizedDescription = gLang == 1 && game->descriptionEn[0] ? game->descriptionEn : game->description;
+    const char* localizedDescription = gLang != 0 && game->descriptionEn[0] ? game->descriptionEn : game->description;
     const char* description = localizedDescription[0] ? localizedDescription : L("Aucune description.");
     drawWrapped(cachedWrap(gDescriptionWrap, description, 286, kSmall, lines), 16, descriptionY, step, kSmall, kMuted);
 
@@ -3901,6 +3998,7 @@ void drawListHighlight(float top, float rowHeight) {
     // Surbrillance unique qui glisse d'une ligne a l'autre (au lieu de sauter).
     fillRound(6, top, 302, kRowVisibleHeight, kAccentText);
     fillRound(8, top + 1, 299, kRowVisibleHeight - 2, kSurface2, 6.0f);
+    fillRound(8, top + 5, 3, kRowVisibleHeight - 10, kAccent, 1.5f);  // repere de selection
     (void)rowHeight;
 }
 
@@ -4234,7 +4332,6 @@ void drawBottomSettings() {
         drawFitted(L(kSettingInfo[row].title), 16, cy - lineHeight(kSmall) / 2.0f, titleWidth, kSmall,
                    row == kSetReset ? kBad : kText);
         switch (row) {
-            case kSetLanguage: drawSegmented(cy - 9.5f, "FR", "EN", gLang == 1); break;
             case kSetAutoCheck: drawSwitch(270, cy - 9, gAutoCheckUpdates); break;
             case kSetContrast: drawSwitch(270, cy - 9, gHighContrast); break;
             case kSetLargeText: drawSwitch(270, cy - 9, gLargeText); break;
@@ -4360,7 +4457,7 @@ void goToPage(int page) {
 // Pour les interrupteurs : gauche = desactiver, droite = activer, 0 = inverser.
 void activateSetting(int row, int direction) {
     if (row == kSetLanguage) {
-        setLanguage(direction < 0 ? 0 : direction > 0 ? 1 : (gLang == 0 ? 1 : 0));
+        setLanguage((gLang + (direction < 0 ? 3 : 1)) % 4);
         return;
     }
     if (row == kSetReset) {
@@ -4376,6 +4473,10 @@ void activateSetting(int row, int direction) {
         case kSetStartPage: gPrefs.startOnLibrary = toggled(gPrefs.startOnLibrary); break;
         case kSetScreenSaver: gPrefs.screenSaver = cycled(gPrefs.screenSaver, kScreenSaverCount); break;
         case kSetTheme: gPrefs.theme = cycled(gPrefs.theme, kThemeCount); applyAppearance(); break;
+        case kSetBackground:
+            gPrefs.background = cycled(gPrefs.background, kBackgroundCount);
+            applyAppearance();
+            break;
         case kSetAnimations: gPrefs.animations = toggled(gPrefs.animations); break;
         case kSetPlayableOnly:
             gPrefs.playableOnly = toggled(gPrefs.playableOnly);
@@ -4684,6 +4785,7 @@ void handleTouch(const touchPosition& touch) {
             const bool twoSided = gSettingsSel == kSetLanguage || gSettingsSel == kSetStartPage ||
                                   gSettingsSel == kSetFormat || gSettingsSel == kSetPlayableOnly ||
                                   gSettingsSel == kSetTheme || gSettingsSel == kSetSort ||
+                                  gSettingsSel == kSetBackground ||
                                   gSettingsSel == kSetScreenSaver;
             if (twoSided && touch.px >= kSegmentX) direction = touch.px < kSegmentX + kSegmentW / 2.0f ? -1 : 1;
             activateSetting(gSettingsSel, direction);
@@ -4773,6 +4875,17 @@ void handleInput() {
         gHoldFrames = 0;
     }
     if (move != 0) moveSelection(move);
+    // ZL / ZR (New 3DS) : debut / fin de la liste.
+    if ((down & (KEY_ZL | KEY_ZR)) && !gStoreDetailOpen) {
+        const bool first = (down & KEY_ZL) != 0;
+        if (gCurrentPage == kPageStore && gFilteredCount > 0) {
+            gStoreSel = first ? 0 : gFilteredCount - 1;
+            clampScroll(gStoreSel, gFilteredCount, kStoreRows, &gStoreScroll);
+        } else if (gCurrentPage == kPageLibrary && gInstalledGamesLoaded && gInstalledGames.count > 0) {
+            gLibrarySel = first ? 0 : gInstalledGames.count - 1;
+            clampScroll(gLibrarySel, gInstalledGames.count, kLibraryRows, &gLibraryScroll);
+        }
+    }
 
     if (gCurrentPage == kPageStore) {
         if (gStoreDetailOpen) {
@@ -4894,18 +5007,23 @@ void updateAnimation() {
             syncInstalledCiaGames();  // une reinstallation ratee a pu retirer le titre
         }
         gCurrentGamePackageId[0] = '\0';
+        if (!installed && !packageResult.isHubUpdate && gQueueIsUpdateAll) ++gQueueFailures;
         const bool hadQueuedPackage = gDownloadQueueCount > 0;
         if (!gQuit && !gQueuedPackageActive && hadQueuedPackage && startNextQueuedPackage()) {
             if (installed) showToast(L("Téléchargement suivant"));
-        } else if (!packageResult.isHubUpdate && installed) {
-            if (gQueueIsUpdateAll) {
-                gQueueIsUpdateAll = false;
+        } else if (gQueueIsUpdateAll && !packageResult.isHubUpdate && gDownloadQueueCount == 0) {
+            // Bilan reel : un dernier succes ne doit pas masquer les echecs precedents.
+            gQueueIsUpdateAll = false;
+            if (gQueueFailures == 0) {
                 showToast(L("Mises à jour terminées"));
             } else {
-                showToast(L("Jeu installé"));
+                char message[64];
+                std::snprintf(message, sizeof(message), L("Terminé : %u échec(s)"),
+                              gQueueFailures);
+                showToast(message);
             }
-        } else if (gQueueIsUpdateAll && gDownloadQueueCount == 0) {
-            gQueueIsUpdateAll = false;
+        } else if (!packageResult.isHubUpdate && installed) {
+            showToast(L("Jeu installé"));
         }
     }
     ScreenshotCacheResult screenshotResult{};
@@ -5167,7 +5285,7 @@ int main() {
         applyDownloadedCatalog();
         handleInput();
         updateAnimation();
-        invalidateUpdateCache();  // recalcule une seule fois par image
+        if (hidKeysDown()) invalidateUpdateCache();  // recalcul seulement apres une action
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         flushRetiredTileSheets();
         flushRetiredScreenshots();

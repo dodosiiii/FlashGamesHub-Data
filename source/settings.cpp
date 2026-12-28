@@ -43,7 +43,9 @@ void loadHubSettings(HubSettings* settings) {
         u8 systemLanguage = CFG_LANGUAGE_FR;
         if (R_SUCCEEDED(cfguInit())) {
             if (R_SUCCEEDED(CFGU_GetSystemLanguage(&systemLanguage))) {
-                settings->language = systemLanguage == CFG_LANGUAGE_FR ? 0 : 1;
+                settings->language = systemLanguage == CFG_LANGUAGE_FR ? 0 :
+                                     systemLanguage == CFG_LANGUAGE_IT ? 2 :
+                                     systemLanguage == CFG_LANGUAGE_ES ? 3 : 1;
             }
             cfguExit();
         }
@@ -55,6 +57,8 @@ void loadHubSettings(HubSettings* settings) {
         while (length && (line[length - 1] == '\n' || line[length - 1] == '\r')) line[--length] = '\0';
         if (std::strcmp(line, "en") == 0 || std::strcmp(line, "lang=en") == 0) settings->language = 1;
         else if (std::strcmp(line, "fr") == 0 || std::strcmp(line, "lang=fr") == 0) settings->language = 0;
+        else if (std::strcmp(line, "lang=it") == 0) settings->language = 2;
+        else if (std::strcmp(line, "lang=es") == 0) settings->language = 3;
         else if (std::strcmp(line, "auto_updates=0") == 0) settings->autoCheckUpdates = false;
         else if (std::strcmp(line, "auto_updates=1") == 0) settings->autoCheckUpdates = true;
         else if (std::strcmp(line, "format=cia") == 0) settings->defaultCiaFormat = true;
@@ -80,7 +84,8 @@ bool saveHubSettings(const HubSettings& settings) {
                            settings.storeSortMode == 2 ? "size" :
                            settings.storeSortMode == 3 ? "date" : "status";
     bool ok = std::fprintf(file, "lang=%s\nauto_updates=%u\nformat=%s\nsort=%s\ncontrast=%u\nlarge_text=%u\n",
-                           settings.language == 1 ? "en" : "fr", settings.autoCheckUpdates ? 1u : 0u,
+                           settings.language == 1 ? "en" : settings.language == 2 ? "it" :
+                           settings.language == 3 ? "es" : "fr", settings.autoCheckUpdates ? 1u : 0u,
                            settings.defaultCiaFormat ? "cia" : "3dsx", sortMode,
                            settings.highContrast ? 1u : 0u, settings.largeText ? 1u : 0u) >= 0;
     if (std::fclose(file) != 0) ok = false;
