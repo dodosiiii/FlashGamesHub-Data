@@ -395,3 +395,9 @@ their timelines is not evidence that a movie is playable: ActionScript and
 many display features are still missing. All fourteen contain a
 `SetBackgroundColor` tag and define sounds. This does not execute game
 ActionScript or guarantee that a complete game is playable.
+
+## Credits
+
+Certaines optimisations et approches de rendu 3DS de Flash3DS s'inspirent de :
+
+- [FlashPorter](https://github.com/flashporter/flashporter) (gestion des `blendMode` sur PICA200, mise en cache par génération de `BitmapData`, inline `fminf`/`fmaxf` et organisation du pipeline GPU 3DS).

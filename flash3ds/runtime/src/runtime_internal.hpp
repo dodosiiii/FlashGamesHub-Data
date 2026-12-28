@@ -366,6 +366,7 @@ void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
                                 int32_t width, int32_t height);
 void f3d_platform_set_blend_mode(uint8_t mode);
 // Nested GPU stencil mask helpers (no-op on software/GDI host).
+bool f3d_platform_supports_stencil(void);
 void f3d_platform_stencil_begin_mask(void);
 void f3d_platform_stencil_apply_mask(void);
 void f3d_platform_stencil_end_mask(void);

@@ -195,10 +195,13 @@ struct DynamicArgbTex {
     uint32_t width = 0;
     uint32_t height = 0;
     uint32_t version = 0;
+    size_t bytes = 0;
     uint64_t last_used = 0;
     bool valid = false;
 };
 std::unordered_map<uintptr_t, DynamicArgbTex> g_dynamic_argb_textures;
+size_t g_dynamic_argb_bytes = 0;
+size_t g_dynamic_argb_budget = 4 * 1024 * 1024;
 std::unordered_map<uint32_t, BitmapSheetEntry> g_bitmap_sheets;
 std::unordered_set<uint32_t> g_missing_bitmap_sheets;
 std::unordered_set<uint32_t> g_reported_bitmap_load_failures;
@@ -1534,6 +1537,7 @@ int f3d_platform_init(const F3DConfig *config)
     }
     g_bitmap_cache_limit = is_new_3ds ? (36 * 1024 * 1024) : (12 * 1024 * 1024);
     g_preload_budget_bytes = is_new_3ds ? (12 * 1024 * 1024) : (4 * 1024 * 1024);
+    g_dynamic_argb_budget = is_new_3ds ? (12 * 1024 * 1024) : (4 * 1024 * 1024);
     g_max_parsed_text_cache_entries = is_new_3ds ? 1536 : 512;
     g_texture_filter = GPU_LINEAR;
 
@@ -1575,10 +1579,22 @@ int f3d_platform_init(const F3DConfig *config)
         }
         fprintf(stderr, "Flash3DS: impossible de creer le tampon de texte.\n");
     }
-    g_target = C2D_CreateScreenTarget(
-        config->use_bottom_screen ? GFX_BOTTOM : GFX_TOP, GFX_LEFT);
-    g_hud_target = C2D_CreateScreenTarget(
-        config->use_bottom_screen ? GFX_TOP : GFX_BOTTOM, GFX_LEFT);
+    auto create_stencil_screen_target = [](gfxScreen_t screen) -> C3D_RenderTarget * {
+        const int width = (screen == GFX_BOTTOM) ? 320 : 400;
+        C3D_RenderTarget *rt = C3D_RenderTargetCreate(
+            240, width, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+        if (!rt) return NULL;
+        C3D_RenderTargetSetOutput(rt, screen, GFX_LEFT,
+            GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) |
+            GX_TRANSFER_RAW_COPY(0) | GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
+            GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
+            GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO));
+        return rt;
+    };
+    g_target = create_stencil_screen_target(
+        config->use_bottom_screen ? GFX_BOTTOM : GFX_TOP);
+    g_hud_target = create_stencil_screen_target(
+        config->use_bottom_screen ? GFX_TOP : GFX_BOTTOM);
     if (!g_target || !g_hud_target) {
         if (g_target) C3D_RenderTargetDelete(g_target);
         if (g_hud_target) C3D_RenderTargetDelete(g_hud_target);
@@ -1649,6 +1665,7 @@ void f3d_platform_shutdown(void)
         if (it->second.valid) C3D_TexDelete(&it->second.tex);
     }
     g_dynamic_argb_textures.clear();
+    g_dynamic_argb_bytes = 0;
     g_bitmap_sheets.clear();
     g_missing_bitmap_sheets.clear();
     g_reported_bitmap_load_failures.clear();
@@ -2260,6 +2277,11 @@ void f3d_platform_set_blend_mode(uint8_t mode)
                        GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
         break;
     }
+}
+
+bool f3d_platform_supports_stencil(void)
+{
+    return g_graphics_ready && g_target != NULL;
 }
 
 void f3d_platform_stencil_begin_mask(void)
@@ -2964,15 +2986,21 @@ void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
     while (tw < src_w) tw *= 2;
     while (th < src_h) th *= 2;
 
+    const size_t new_bytes = (size_t)tw * (size_t)th * 4u;
+    if (new_bytes > g_dynamic_argb_budget) return;
+
     DynamicArgbTex &entry = g_dynamic_argb_textures[cache_id];
     const bool needs_realloc = !entry.valid || entry.tex.width != tw || entry.tex.height != th;
     if (needs_realloc) {
         if (entry.valid) {
+            if (g_dynamic_argb_bytes >= entry.bytes) g_dynamic_argb_bytes -= entry.bytes;
+            else g_dynamic_argb_bytes = 0;
             C3D_TexDelete(&entry.tex);
             entry.valid = false;
+            entry.bytes = 0;
         }
-        // Simple cap so dynamic BitmapData cannot exhaust VRAM on Old 3DS.
-        if (g_dynamic_argb_textures.size() > (g_is_new_3ds ? 64u : 24u)) {
+        // Evict oldest dynamic BitmapData textures until total byte budget fits.
+        while (g_dynamic_argb_bytes + new_bytes > g_dynamic_argb_budget) {
             auto victim = g_dynamic_argb_textures.end();
             uint64_t oldest_tick = UINT64_MAX;
             for (auto it = g_dynamic_argb_textures.begin(); it != g_dynamic_argb_textures.end(); ++it) {
@@ -2981,14 +3009,18 @@ void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
                     victim = it;
                 }
             }
-            if (victim != g_dynamic_argb_textures.end()) {
-                C3D_TexDelete(&victim->second.tex);
-                g_dynamic_argb_textures.erase(victim);
-            }
+            if (victim == g_dynamic_argb_textures.end()) break;
+            if (g_dynamic_argb_bytes >= victim->second.bytes) g_dynamic_argb_bytes -= victim->second.bytes;
+            else g_dynamic_argb_bytes = 0;
+            C3D_TexDelete(&victim->second.tex);
+            g_dynamic_argb_textures.erase(victim);
         }
+        if (g_dynamic_argb_bytes + new_bytes > g_dynamic_argb_budget) return;
         if (!C3D_TexInit(&entry.tex, (u16)tw, (u16)th, GPU_RGBA8)) return;
         C3D_TexSetFilter(&entry.tex, g_texture_filter, g_texture_filter);
         entry.valid = true;
+        entry.bytes = (size_t)entry.tex.size;
+        g_dynamic_argb_bytes += entry.bytes;
         entry.version = 0;
     }
     entry.last_used = ++g_bitmap_clock;

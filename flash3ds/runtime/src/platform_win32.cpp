@@ -1222,6 +1222,7 @@ void f3d_platform_set_blend_mode(uint8_t mode)
     (void)mode;
 }
 
+bool f3d_platform_supports_stencil(void) { return false; }
 void f3d_platform_stencil_begin_mask(void) {}
 void f3d_platform_stencil_apply_mask(void) {}
 void f3d_platform_stencil_end_mask(void) {}
@@ -1235,7 +1236,9 @@ void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
     (void)version;
     HDC device = frame_dc();
     if (!device || !rect || !pixels || width == 0 || height == 0) return;
-    if ((rect->color & 0xFFu) == 0u) return;
+    const uint8_t node_alpha = static_cast<uint8_t>(rect->color & 0xFFu);
+    if (node_alpha == 0u) return;
+
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = static_cast<LONG>(width);
@@ -1243,13 +1246,43 @@ void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
-    const int dx = rect->x;
-    const int dy = rect->y;
-    const int dw = rect->width > 0 ? rect->width : static_cast<int>(width);
-    const int dh = rect->height > 0 ? rect->height : static_cast<int>(height);
-    StretchDIBits(device, dx, dy, dw, dh,
-                  0, 0, static_cast<int>(width), static_cast<int>(height),
-                  pixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
+
+    void *dib_bits = nullptr;
+    HBITMAP dib = CreateDIBSection(device, &bmi, DIB_RGB_COLORS, &dib_bits, NULL, 0);
+    if (!dib || !dib_bits) {
+        if (dib) DeleteObject(dib);
+        return;
+    }
+    // Premultiply ARGB32 pixels for GDI AlphaBlend.
+    uint32_t *dst = static_cast<uint32_t *>(dib_bits);
+    const size_t total = static_cast<size_t>(width) * static_cast<size_t>(height);
+    for (size_t i = 0; i < total; ++i) {
+        const uint32_t px = pixels[i];
+        const uint32_t a = (px >> 24) & 0xFFu;
+        const uint32_t r = (((px >> 16) & 0xFFu) * a) / 255u;
+        const uint32_t g = (((px >> 8) & 0xFFu) * a) / 255u;
+        const uint32_t b = ((px & 0xFFu) * a) / 255u;
+        dst[i] = (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    HDC mem_dc = CreateCompatibleDC(device);
+    if (mem_dc) {
+        HGDIOBJ old_obj = SelectObject(mem_dc, dib);
+        const int dx = rect->x;
+        const int dy = rect->y;
+        const int dw = rect->width > 0 ? rect->width : static_cast<int>(width);
+        const int dh = rect->height > 0 ? rect->height : static_cast<int>(height);
+        BLENDFUNCTION bf{};
+        bf.BlendOp = AC_SRC_OVER;
+        bf.BlendFlags = 0;
+        bf.SourceConstantAlpha = node_alpha;
+        bf.AlphaFormat = AC_SRC_ALPHA;
+        AlphaBlend(device, dx, dy, dw, dh, mem_dc, 0, 0,
+                   static_cast<int>(width), static_cast<int>(height), bf);
+        SelectObject(mem_dc, old_obj);
+        DeleteDC(mem_dc);
+    }
+    DeleteObject(dib);
 }
 
 int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,

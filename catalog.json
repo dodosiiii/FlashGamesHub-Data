@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": 32,
-  "updated_at": "2026-12-28",
+  "catalog_version": 33,
+  "updated_at": "2026-12-28T21:44:54Z",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -1304,14 +1304,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 176118736,
+      "size_bytes": 177337340,
       "download_url": "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.3dsx",
-      "sha256": "f52833d8ced614ae2bf65d0eb846e453b70752fffbf109965c05e3d2c98e7481",
+      "sha256": "b77b6bd56b780bd05478760878854f4ce6c85c75063d8acb400b5ca5fa8700f4",
       "cia_url": "https://github.com/flashporter/anodyne/releases/download/latest/anodyne.cia",
-      "cia_size_bytes": 174715840,
-      "cia_sha256": "3666c35dc76310404b361ddfb064862d2a21d43316266f6d80d61f9cdedcb63d",
-      "description_fr": "Anodyne est un jeu d’action-aventure surréaliste inspiré des classiques 16-bits, explorant des donjons et des paysages oniriques.",
-      "description_en": "Anodyne is a surreal top-down action-adventure game inspired by 16-bit classics, exploring dreamlike dungeons and surreal worlds."
+      "cia_size_bytes": 175412160,
+      "cia_sha256": "a7b1643f887688390a68482e5bb5ffdb530bb5d2e2d186cc3e210905ba436492",
+      "description_fr": "Anodyne est un jeu d’action-aventure surréaliste inspiré des classiques 16-bits, explorant des donjons et des paysages oniriques. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "Anodyne is a surreal top-down action-adventure game inspired by 16-bit classics, exploring dreamlike dungeons and surreal worlds. 3DS port by FlashPorter (github.com/flashporter)."
     },
     {
       "id": "snailiad",
@@ -1327,14 +1327,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 34826936,
+      "size_bytes": 41376040,
       "download_url": "https://github.com/flashporter/snailiad/releases/download/latest/snailiad.3dsx",
-      "sha256": "3595fce34513aebfb2e07cdc25e72ca1ab6f84549c68adf8e86e25251830568e",
+      "sha256": "f9cebdec8813df3b08411541053e618e5dc1917d05f8c03ee836b64c5894ebc3",
       "cia_url": "https://github.com/flashporter/snailiad/releases/download/latest/snailiad.cia",
-      "cia_size_bytes": 29758400,
-      "cia_sha256": "a90d234c206ea4462b48910f6e0fb949c480b67533bff16d38f501ce37704dbb",
-      "description_fr": "Snailiad est un jeu de plateforme d’exploration (metroidvania) où un courageux escargot combat des créatures souterraines.",
-      "description_en": "Snailiad is an exploratory platformer (metroidvania) featuring a brave snail fighting underground creatures."
+      "cia_size_bytes": 35566528,
+      "cia_sha256": "b17031d5e22ad01ca939756fc287af83118788f657d5dd6158e089ebce0ac2ba",
+      "description_fr": "Snailiad est un jeu de plateforme d’exploration (metroidvania) où un courageux escargot combat des créatures souterraines. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "Snailiad is an exploratory platformer (metroidvania) featuring a brave snail fighting underground creatures. 3DS port by FlashPorter (github.com/flashporter)."
     },
     {
       "id": "canabalt",
@@ -1350,14 +1350,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 13059908,
+      "size_bytes": 13278904,
       "download_url": "https://github.com/flashporter/canabalt/releases/download/latest/canabalt.3dsx",
-      "sha256": "5f331891d9ef4a8dda8e9f9c9651b34bf4a7a93d1b985ab7a1bc124157025ac8",
+      "sha256": "8d0ac90abe786db9fda2f879d03c52fe8d66b32f64d560370b7eaaa6b21005fc",
       "cia_url": "https://github.com/flashporter/canabalt/releases/download/latest/canabalt.cia",
-      "cia_size_bytes": 12379072,
-      "cia_sha256": "5f33b05985b268274ae8d3b91daa4a697a905b2d3434af7141c279a4426db91f",
-      "description_fr": "Canabalt est le pionnier du genre endless runner, où le joueur doit fuir à travers les toits d’une ville en ruine.",
-      "description_en": "Canabalt is the pioneering endless runner game where the player flees across the rooftops of a crumbling city."
+      "cia_size_bytes": 12035008,
+      "cia_sha256": "fc7b9c0072045b9aceb36a330f4b30ba955a85c88bff5c10b8d55abe45b36b83",
+      "description_fr": "Canabalt est le pionnier du genre endless runner, où le joueur doit fuir à travers les toits d’une ville en ruine. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "Canabalt is the pioneering endless runner game where the player flees across the rooftops of a crumbling city. 3DS port by FlashPorter (github.com/flashporter)."
     },
     {
       "id": "robot-wants-kitty",
@@ -1373,14 +1373,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 7030080,
+      "size_bytes": 7224604,
       "download_url": "https://github.com/flashporter/robotwantskitty/releases/download/latest/robotwantskitty.3dsx",
-      "sha256": "4d48ee4181000ea85b5633774faed48d1f79749c96e2a9c8198e44d41ab9edf4",
+      "sha256": "ff4a37426bcc0601ca3523fddfe90c7427c2342bb8ee7897815328d3814ebb61",
       "cia_url": "https://github.com/flashporter/robotwantskitty/releases/download/latest/robotwantskitty.cia",
-      "cia_size_bytes": 6341568,
-      "cia_sha256": "701f67bdcec575f64c40d79a1596658e6f4dcaa98b49703eaf826c7f86edf776",
-      "description_fr": "Robot Wants Kitty est un jeu de plateforme metroidvania où un petit robot cherche à retrouver son chat dans une station spatiale.",
-      "description_en": "Robot Wants Kitty is a platform metroidvania game where a little robot aims to find its kitty in a space station."
+      "cia_size_bytes": 5989312,
+      "cia_sha256": "1fe1337cd61ee8d94a733792af1d7c53783eab068c3f1927489965c48e609724",
+      "description_fr": "Robot Wants Kitty est un jeu de plateforme metroidvania où un petit robot cherche à retrouver son chat dans une station spatiale. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "Robot Wants Kitty is a platform metroidvania game where a little robot aims to find its kitty in a space station. 3DS port by FlashPorter (github.com/flashporter)."
     },
     {
       "id": "kingdom",
@@ -1396,14 +1396,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 44388816,
+      "size_bytes": 45622916,
       "download_url": "https://github.com/flashporter/kingdom/releases/download/latest/kingdom.3dsx",
-      "sha256": "bcbafd26d54dd6849e5c1bc034c4cb80ae0f591cff8699b52e7e0567b11a7f1e",
+      "sha256": "a7b19b616a064039bee79ee7726ff6560b8dd30555eddb9892d741c83bcfb5c0",
       "cia_url": "https://github.com/flashporter/kingdom/releases/download/latest/kingdom.cia",
-      "cia_size_bytes": 43676608,
-      "cia_sha256": "682c1e65a533cea86eb784e42cad6fe54a77dbecc18fed5bd1daf8b404db4c49",
-      "description_fr": "Kingdom est un jeu minimaliste de gestion et de stratégie où le monarque doit construire, défendre et étendre son royaume.",
-      "description_en": "Kingdom is a minimalist strategy and management game where the monarch must build, defend and expand their realm."
+      "cia_size_bytes": 44385216,
+      "cia_sha256": "8e070571ad23477e56c65e5588ab5e3bfa4eca676076ec180ffd5ac3ca95a211",
+      "description_fr": "Kingdom est un jeu minimaliste de gestion et de stratégie où le monarque doit construire, défendre et étendre son royaume. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "Kingdom is a minimalist strategy and management game where the monarch must build, defend and expand their realm. 3DS port by FlashPorter (github.com/flashporter)."
     },
     {
       "id": "fear-less",
@@ -1414,19 +1414,19 @@
       "screenshots": [],
       "status": "available",
       "compatibility": {
-        "3ds": "supported",
+        "3ds": "unsupported",
         "new_3ds": "supported"
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 21689752,
+      "size_bytes": 21879452,
       "download_url": "https://github.com/flashporter/fearless/releases/download/latest/fearless.3dsx",
-      "sha256": "8842c701757e4ceb41eb467141a51e8390e9a8578be22a9da45607c0c9121410",
+      "sha256": "591994c97b7378f3c0231d8b2e11bf5f8945abc4920f7ca7988897c26cd79205",
       "cia_url": "https://github.com/flashporter/fearless/releases/download/latest/fearless.cia",
-      "cia_size_bytes": 20263872,
-      "cia_sha256": "7aa5876f3d198e69a2648a098c89acc6d8b810dba3f8723770c2302835a56e41",
-      "description_fr": "Fear Less! est un jeu d’action intense et rythmé centré sur la bravoure face aux dangers.",
-      "description_en": "Fear Less! is an intense and fast-paced action game centered on facing fears and obstacles."
+      "cia_size_bytes": 19919808,
+      "cia_sha256": "ca53bf3e7ef2c78634c75c922a1c816c7681afcc1b49315db0eaaa104ce6e3b9",
+      "description_fr": "Fear Less! est un jeu d’action intense et rythmé centré sur la bravoure face aux dangers. Portage 3DS par FlashPorter (github.com/flashporter). Recommandé sur New 3DS (problèmes de textures signalés sur Old 3DS 64 Mo).",
+      "description_en": "Fear Less! is an intense and fast-paced action game centered on facing fears and obstacles. 3DS port by FlashPorter (github.com/flashporter). Recommended on New 3DS (missing textures reported on Old 3DS 64 MB)."
     },
     {
       "id": "level-up",
@@ -1442,14 +1442,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 30602688,
+      "size_bytes": 30699136,
       "download_url": "https://github.com/flashporter/levelup/releases/download/latest/levelup.3dsx",
-      "sha256": "20bcc81dd0ad5773b850d61d047afeaf66057a90c8dd172616de747942262fb1",
+      "sha256": "a1c5302fcff1126ba7b3c06431c71207af018e629cc662b74821f525e46d58f8",
       "cia_url": "https://github.com/flashporter/levelup/releases/download/latest/levelup.cia",
-      "cia_size_bytes": 29311936,
-      "cia_sha256": "0b895a486d10e6344a1c03d6cb8e10f7b0e28065ed53f2faa3b80802b198cc28",
-      "description_fr": "Level Up! est un jeu de plateforme captivant où chaque niveau apporte de nouvelles mécaniques et défis.",
-      "description_en": "Level Up! is an engaging platform game where each level introduces fresh mechanics and challenges."
+      "cia_size_bytes": 28861376,
+      "cia_sha256": "c03c686214943be86e896c3457c76c8fd5c4a34aebb89d09276eb65270024264",
+      "description_fr": "Level Up! est un jeu de plateforme captivant où chaque niveau apporte de nouvelles mécaniques et défis. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "Level Up! is an engaging platform game where each level introduces fresh mechanics and challenges. 3DS port by FlashPorter (github.com/flashporter)."
     },
     {
       "id": "the-blocks-cometh",
@@ -1465,14 +1465,14 @@
       },
       "version": "1.0.0",
       "file_type": "3dsx",
-      "size_bytes": 15423024,
+      "size_bytes": 18879568,
       "download_url": "https://github.com/flashporter/blockscometh/releases/download/latest/blockscometh.3dsx",
-      "sha256": "db142be224d0d3554ec2d922a7aa83b0ee380fa72f37bc0d9ad771f2326a1d85",
+      "sha256": "36308612db5864153c26ad82c1c16ffc6bcc5b932e8ea3561fb9c45499a6a7b2",
       "cia_url": "https://github.com/flashporter/blockscometh/releases/download/latest/blockscometh.cia",
-      "cia_size_bytes": 14365632,
-      "cia_sha256": "c97a794f2a2e08def9b6dd42dddb8e3854b5ded71287d8c5e56a954d5e40ad0d",
-      "description_fr": "The Blocks Cometh est un jeu d’arcade d’action vertical où des blocs géants tombent du ciel et qu’il faut esquiver ou escalader.",
-      "description_en": "The Blocks Cometh is a vertical action arcade game where giant blocks rain down and you must climb and survive."
+      "cia_size_bytes": 17286080,
+      "cia_sha256": "22c34178bf4b6866a26fdcb9b8d266943a0162a0cbbf4c710ea93df658534177",
+      "description_fr": "The Blocks Cometh est un jeu d’arcade d’action vertical où des blocs géants tombent du ciel et qu’il faut esquiver ou escalader. Portage 3DS par FlashPorter (github.com/flashporter).",
+      "description_en": "The Blocks Cometh is a vertical action arcade game where giant blocks rain down and you must climb and survive. 3DS port by FlashPorter (github.com/flashporter)."
     }
   ]
 }

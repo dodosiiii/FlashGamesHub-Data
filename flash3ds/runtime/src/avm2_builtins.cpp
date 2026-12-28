@@ -993,8 +993,12 @@ void install_avm2_builtins(Avm2VM &vm) {
         if (self.obj) {
             self.obj->gfx_has_fill = true;
             self.obj->gfx_fill_is_gradient = false;
+            self.obj->gfx_fill_is_radial = false;
             self.obj->gfx_fill_bitmap.reset();
             self.obj->gfx_path.clear();
+            if (!args.empty() && args[0].to_string() == "radial") {
+                self.obj->gfx_fill_is_radial = true;
+            }
             double a0 = 1.0, a1 = 1.0;
             if (args.size() > 2 && args[2].obj && args[2].obj->is_array && !args[2].obj->array_items.empty()) {
                 a0 = std::max(0.0, std::min(1.0, args[2].obj->array_items[0].to_number()));
@@ -1028,6 +1032,7 @@ void install_avm2_builtins(Avm2VM &vm) {
                 cmd.color = self.obj->gfx_fill_color;
                 cmd.color_end = self.obj->gfx_fill_color_end;
                 cmd.is_gradient = self.obj->gfx_fill_is_gradient;
+                cmd.is_radial_gradient = self.obj->gfx_fill_is_radial;
                 cmd.alpha = self.obj->gfx_fill_alpha;
                 cmd.bitmap_data = self.obj->gfx_fill_bitmap;
                 cmd.points = self.obj->gfx_path;
@@ -1036,6 +1041,7 @@ void install_avm2_builtins(Avm2VM &vm) {
             self.obj->gfx_path.clear();
             self.obj->gfx_has_fill = false;
             self.obj->gfx_fill_is_gradient = false;
+            self.obj->gfx_fill_is_radial = false;
             self.obj->gfx_fill_bitmap.reset();
         }
         return Avm2Value::make_undefined();
@@ -1204,6 +1210,7 @@ void install_avm2_builtins(Avm2VM &vm) {
             cmd.color = self.obj->gfx_has_fill ? self.obj->gfx_fill_color : self.obj->gfx_line_color;
             cmd.color_end = self.obj->gfx_has_fill ? self.obj->gfx_fill_color_end : self.obj->gfx_line_color;
             cmd.is_gradient = self.obj->gfx_has_fill && self.obj->gfx_fill_is_gradient;
+            cmd.is_radial_gradient = self.obj->gfx_has_fill && self.obj->gfx_fill_is_radial;
             cmd.alpha = self.obj->gfx_fill_alpha;
             cmd.bitmap_data = self.obj->gfx_has_fill ? self.obj->gfx_fill_bitmap : nullptr;
             self.obj->gfx_commands.push_back(std::move(cmd));

@@ -16385,7 +16385,9 @@ void v14_render_node(uint32_t clip_id, const F3DMatrix2D &parent_m,
                                         child_w != clip_w || child_h != clip_h))) {
                 f3d_platform_set_clip_rect(child_clip_enabled, child_x, child_y, child_w, child_h);
             }
-            const bool use_stencil = !active_mask_ids.empty() && s_stencil_mask_recursion == 0;
+            const bool use_stencil = f3d_platform_supports_stencil() &&
+                                     !active_mask_ids.empty() &&
+                                     s_stencil_mask_recursion == 0;
             if (use_stencil) {
                 ++s_stencil_mask_recursion;
                 for (uint32_t mask_id : active_mask_ids) {
@@ -17259,19 +17261,41 @@ static int run_impl(void)
                                     &r);
                             }
                         } else if (g.is_gradient && g.w > 0 && g.h > 0) {
-                            const int strips = 8;
                             const uint32_t c0 = tint_rgba(g.color);
                             const uint32_t c1 = tint_rgba(g.color_end);
-                            const double sw = g.w / strips;
-                            for (int si = 0; si < strips; ++si) {
-                                F3DRect r{};
-                                r.x = static_cast<int32_t>(std::floor(g.x + si * sw));
-                                r.y = static_cast<int32_t>(g.y);
-                                r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(sw)));
-                                r.height = static_cast<int32_t>(g.h);
-                                r.color = lerp_rgba(c0, c1, static_cast<float>(si) / (strips - 1));
-                                r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
-                                f3d_platform_draw_rect(&r);
+                            if (g.is_radial_gradient) {
+                                const int rings = 6;
+                                const int segments = 16;
+                                const double two_pi = 6.28318530717958647692;
+                                const double cx = g.x + g.w * 0.5;
+                                const double cy = g.y + g.h * 0.5;
+                                for (int ri = rings; ri >= 1; --ri) {
+                                    const double frac = static_cast<double>(ri) / rings;
+                                    const double rx = g.w * 0.5 * frac;
+                                    const double ry = g.h * 0.5 * frac;
+                                    const uint32_t col = lerp_rgba(c0, c1, static_cast<float>(frac));
+                                    for (int i = 0; i < segments; ++i) {
+                                        const double a0 = two_pi * i / segments;
+                                        const double a1 = two_pi * (i + 1) / segments;
+                                        emit_avm2_tri(cx, cy,
+                                                      cx + std::cos(a0) * rx, cy + std::sin(a0) * ry,
+                                                      cx + std::cos(a1) * rx, cy + std::sin(a1) * ry,
+                                                      col);
+                                    }
+                                }
+                            } else {
+                                const int strips = 8;
+                                const double sw = g.w / strips;
+                                for (int si = 0; si < strips; ++si) {
+                                    F3DRect r{};
+                                    r.x = static_cast<int32_t>(std::floor(g.x + si * sw));
+                                    r.y = static_cast<int32_t>(g.y);
+                                    r.width = std::max<int32_t>(1, static_cast<int32_t>(std::ceil(sw)));
+                                    r.height = static_cast<int32_t>(g.h);
+                                    r.color = lerp_rgba(c0, c1, static_cast<float>(si) / (strips - 1));
+                                    r = transform_avm2_rect(r, node.x, node.y, node.scale_x, node.scale_y, node.rotation);
+                                    f3d_platform_draw_rect(&r);
+                                }
                             }
                         } else {
                             F3DRect r{};

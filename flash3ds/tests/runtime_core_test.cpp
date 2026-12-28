@@ -576,6 +576,23 @@ void f3d_platform_set_blend_mode(uint8_t mode)
     (void)mode;
 }
 
+bool f3d_platform_supports_stencil(void)
+{
+    return false;
+}
+
+void f3d_platform_stencil_begin_mask(void) {}
+void f3d_platform_stencil_apply_mask(void) {}
+void f3d_platform_stencil_end_mask(void) {}
+void f3d_platform_stencil_close_mask(void) {}
+
+void f3d_platform_draw_argb_bitmap(uintptr_t, uint32_t, uint32_t, uint32_t,
+                                   const uint32_t *, const F3DRect *rect)
+{
+    ++g_draw_calls;
+    if (rect) g_last_rect = *rect;
+}
+
 void f3d_platform_end_frame(void)
 {
 }

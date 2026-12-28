@@ -159,12 +159,14 @@ struct Avm2Object {
         uint32_t color = 0xFFFFFFFFu;
         uint32_t color_end = 0xFFFFFFFFu;
         bool is_gradient = false;
+        bool is_radial_gradient = false;
         double alpha = 1.0;
         std::shared_ptr<Avm2Object> bitmap_data;
         std::vector<std::pair<double, double>> points;
     };
     bool gfx_has_fill = false;
     bool gfx_fill_is_gradient = false;
+    bool gfx_fill_is_radial = false;
     uint32_t gfx_fill_color = 0xFFFFFFFFu;
     uint32_t gfx_fill_color_end = 0xFFFFFFFFu;
     double gfx_fill_alpha = 1.0;
