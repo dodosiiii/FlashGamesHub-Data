@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <list>
 #include <map>
 #include <set>
 #include <string>
@@ -29,6 +30,19 @@ const size_t kAudioStreamThresholdBytes = 512 * 1024;
 const float kMinReadableTextPixels = 11.0f;
 const int kZoomHeaderHeight = 18;
 const float kZoomFactor = 1.6f;
+int g_stencil_depth = 0;
+bool g_gpu_trace_enabled = false;
+static inline float f3d_minf(float a, float b) { return a < b ? a : b; }
+static inline float f3d_maxf(float a, float b) { return a > b ? a : b; }
+void f3d_gpu_init_log(const char *msg)
+{
+    if (!g_gpu_trace_enabled) return;
+    FILE *f = fopen("sdmc:/3ds/flash3ds/gpu_trace.log", "a");
+    if (f) {
+        fprintf(f, "%s\n", msg);
+        fclose(f);
+    }
+}
 bool g_is_new_3ds = false;
 size_t g_max_parsed_text_cache_entries = 512;
 size_t g_bitmap_cache_limit = 12 * 1024 * 1024;
@@ -165,6 +179,7 @@ struct BitmapSheetEntry {
     C2D_SpriteSheet sheet;
     size_t bytes;
     uint64_t last_used;
+    std::list<uint32_t>::iterator lru_it;
 };
 struct DeferredSheetFree {
     C2D_SpriteSheet sheet;
@@ -178,9 +193,10 @@ std::unordered_map<uint32_t, BitmapSheetEntry> g_bitmap_sheets;
 std::unordered_set<uint32_t> g_missing_bitmap_sheets;
 std::unordered_set<uint32_t> g_reported_bitmap_load_failures;
 std::unordered_set<uint32_t> g_failed_bitmap_sheets_this_frame;
-std::map<uint64_t, uint32_t> g_bitmap_lru;
+std::list<uint32_t> g_bitmap_lru;
 std::unordered_map<uint32_t, AtlasMapping> g_atlas_map;
 std::string g_atlas_index_dir;
+const char *g_atlas_index_dir_ptr = nullptr;
 bool g_atlas_index_loaded = false;
 std::vector<DeferredSheetFree> g_deferred_sheet_frees;
 size_t g_bitmap_cache_bytes = 0;
@@ -232,18 +248,17 @@ size_t evict_unused_bitmap_sheets(size_t bytes_to_free)
 {
     size_t freed = 0;
     while (!g_bitmap_lru.empty() && freed < bytes_to_free) {
-        std::map<uint64_t, uint32_t>::iterator oldest = g_bitmap_lru.begin();
-        if (oldest->first >= g_frame_start_clock) break;
-        auto evicted =
-            g_bitmap_sheets.find(oldest->second);
+        const uint32_t oldest_key = g_bitmap_lru.front();
+        auto evicted = g_bitmap_sheets.find(oldest_key);
         if (evicted != g_bitmap_sheets.end()) {
+            if (evicted->second.last_used >= g_frame_start_clock) break;
             const size_t entry_bytes = evicted->second.bytes;
             g_bitmap_cache_bytes -= entry_bytes;
             C2D_SpriteSheetFree(evicted->second.sheet);
             g_bitmap_sheets.erase(evicted);
             freed += entry_bytes;
         }
-        g_bitmap_lru.erase(oldest);
+        g_bitmap_lru.pop_front();
     }
     return freed;
 }
@@ -1499,6 +1514,14 @@ int f3d_platform_init(const F3DConfig *config)
     for (uint8_t code : learned_codes) map_learned_key(code);
     rebuild_virtual_keys();
     osSetSpeedupEnable(is_new_3ds);
+    {
+        FILE *trace_flag = fopen("sdmc:/3ds/flash3ds/gpu_trace", "r");
+        if (trace_flag) {
+            g_gpu_trace_enabled = true;
+            fclose(trace_flag);
+            f3d_gpu_init_log("gpu init: begin");
+        }
+    }
     g_bitmap_cache_limit = is_new_3ds ? (36 * 1024 * 1024) : (12 * 1024 * 1024);
     g_preload_budget_bytes = is_new_3ds ? (12 * 1024 * 1024) : (4 * 1024 * 1024);
     g_max_parsed_text_cache_entries = is_new_3ds ? 1536 : 512;
@@ -1525,6 +1548,7 @@ int f3d_platform_init(const F3DConfig *config)
     }
     C2D_Prepare();
     C2D_SetTintMode(C2D_TintMult);
+    f3d_gpu_init_log("gpu init: ready");
     if (g_cfgu_ready) {
         g_system_font = C2D_FontLoadSystem(CFG_REGION_USA);
     }
@@ -1617,6 +1641,7 @@ void f3d_platform_shutdown(void)
     g_bitmap_lru.clear();
     g_atlas_map.clear();
     g_atlas_index_dir.clear();
+    g_atlas_index_dir_ptr = nullptr;
     g_atlas_index_loaded = false;
     g_bitmap_cache_bytes = 0;
     g_parsed_text_cache.clear();
@@ -2083,6 +2108,7 @@ void f3d_platform_begin_frame(uint32_t background_color)
     g_diag_x = g_diag_y = g_diag_w = g_diag_h = g_diag_alpha = 0;
     g_clip_enabled = false;
     g_frame_clip_count = 0;
+    g_stencil_depth = 0;
     g_blend_mode = F3D_BLEND_NORMAL;
     g_failed_bitmap_sheets_this_frame.clear();
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
@@ -2097,6 +2123,8 @@ void f3d_platform_begin_frame(uint32_t background_color)
     C2D_TargetClear(g_target, C2D_Color32(0, 0, 0, 255));
     C2D_SceneBegin(g_target);
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_StencilTest(false, GPU_ALWAYS, 0, 0xFF, 0);
+    C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_KEEP);
     C2D_ViewReset();
     C2D_ViewTranslate(g_view_offset_x, g_view_offset_y);
     C2D_ViewScale(g_view_scale, g_view_scale);
@@ -2187,12 +2215,74 @@ void f3d_platform_set_blend_mode(uint8_t mode)
                        GPU_ZERO, GPU_ONE_MINUS_SRC_ALPHA,
                        GPU_ZERO, GPU_ONE_MINUS_SRC_ALPHA);
         break;
+    case F3D_BLEND_INVERT:
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                       GPU_ONE_MINUS_DST_COLOR, GPU_ZERO,
+                       GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+        break;
+    case F3D_BLEND_ALPHA:
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                       GPU_ZERO, GPU_ONE,
+                       GPU_ZERO, GPU_SRC_ALPHA);
+        break;
+    case F3D_BLEND_OVERLAY:
+    case F3D_BLEND_HARDLIGHT:
+        // Single-pass PICA200 approximation: 2 * src * dst (matches Flashporter's
+        // single-pass overlay/hardlight path when no scene copy is bound).
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                       GPU_DST_COLOR, GPU_SRC_COLOR,
+                       GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+        break;
+    case F3D_BLEND_DIFFERENCE:
+        // Single-pass PICA200 reverse subtract (dst - src).
+        C3D_AlphaBlend(GPU_BLEND_REVERSE_SUBTRACT, GPU_BLEND_ADD,
+                       GPU_SRC_ALPHA, GPU_ONE,
+                       GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+        break;
     default:
         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
                        GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
                        GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
         break;
     }
+}
+
+void f3d_platform_stencil_begin_mask(void)
+{
+    if (!g_graphics_ready || g_stencil_depth >= 254) return;
+    C2D_Flush();
+    C3D_DepthTest(false, GPU_ALWAYS, (GPU_WRITEMASK)0);
+    C3D_StencilTest(true, GPU_EQUAL, g_stencil_depth, 0xFF, 0xFF);
+    C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_INCR);
+}
+
+void f3d_platform_stencil_apply_mask(void)
+{
+    if (!g_graphics_ready || g_stencil_depth >= 254) return;
+    C2D_Flush();
+    ++g_stencil_depth;
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_StencilTest(true, GPU_EQUAL, g_stencil_depth, 0xFF, 0);
+    C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_KEEP);
+}
+
+void f3d_platform_stencil_end_mask(void)
+{
+    if (!g_graphics_ready || g_stencil_depth <= 0) return;
+    C2D_Flush();
+    C3D_DepthTest(false, GPU_ALWAYS, (GPU_WRITEMASK)0);
+    C3D_StencilTest(true, GPU_EQUAL, g_stencil_depth, 0xFF, 0xFF);
+    C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_DECR);
+}
+
+void f3d_platform_stencil_close_mask(void)
+{
+    if (!g_graphics_ready || g_stencil_depth <= 0) return;
+    C2D_Flush();
+    --g_stencil_depth;
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_StencilTest(g_stencil_depth > 0, GPU_EQUAL, g_stencil_depth, 0xFF, 0);
+    C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_KEEP);
 }
 
 bool f3d_platform_begin_zoom_pass(uint32_t background_color)
@@ -2521,9 +2611,44 @@ void f3d_platform_stop_sounds(void)
     }
 }
 
+static inline bool f3d_bounds_visible(float min_x, float min_y, float max_x, float max_y)
+{
+    if (max_x <= min_x || max_y <= min_y) return false;
+    const float cull_x0 = g_clip_enabled ? (float)g_clip_x : 0.0f;
+    const float cull_y0 = g_clip_enabled ? (float)g_clip_y : 0.0f;
+    const float cull_x1 = g_clip_enabled ? (float)(g_clip_x + g_clip_w) : (float)g_stage_width;
+    const float cull_y1 = g_clip_enabled ? (float)(g_clip_y + g_clip_h) : (float)g_stage_height;
+    return max_x > cull_x0 && min_x < cull_x1 && max_y > cull_y0 && min_y < cull_y1;
+}
+
+static inline bool f3d_rect_visible(const F3DRect *rect)
+{
+    if (rect->is_polygon) {
+        const float min_x = f3d_minf(f3d_minf(rect->points[0], rect->points[2]),
+                                     f3d_minf(rect->points[4], rect->points[6]));
+        const float max_x = f3d_maxf(f3d_maxf(rect->points[0], rect->points[2]),
+                                     f3d_maxf(rect->points[4], rect->points[6]));
+        const float min_y = f3d_minf(f3d_minf(rect->points[1], rect->points[3]),
+                                     f3d_minf(rect->points[5], rect->points[7]));
+        const float max_y = f3d_maxf(f3d_maxf(rect->points[1], rect->points[3]),
+                                     f3d_maxf(rect->points[5], rect->points[7]));
+        return f3d_bounds_visible(min_x, min_y, max_x, max_y);
+    }
+    const bool has_float_bounds =
+        rect->points[2] > rect->points[0] && rect->points[5] > rect->points[1];
+    const float rx = has_float_bounds ? rect->points[0] : (float)rect->x;
+    const float ry = has_float_bounds ? rect->points[1] : (float)rect->y;
+    const float rw = has_float_bounds
+        ? (rect->points[2] - rect->points[0]) : (float)rect->width;
+    const float rh = has_float_bounds
+        ? (rect->points[5] - rect->points[1]) : (float)rect->height;
+    return f3d_bounds_visible(rx, ry, rx + rw, ry + rh);
+}
+
 void f3d_platform_draw_rect(const F3DRect *rect)
 {
-    if (!g_graphics_ready || !rect) {
+    if (!g_graphics_ready || !rect || (rect->color & 0xFFu) == 0u ||
+        !f3d_rect_visible(rect)) {
         return;
     }
     ++g_diag_rects;
@@ -2551,9 +2676,13 @@ void f3d_platform_draw_rect(const F3DRect *rect)
 void ensure_atlas_index_loaded(const char *asset_directory)
 {
     const char *dir = (asset_directory && asset_directory[0]) ? asset_directory : "";
-    if (g_atlas_index_loaded && g_atlas_index_dir == dir) return;
+    if (g_atlas_index_loaded && (dir == g_atlas_index_dir_ptr || g_atlas_index_dir == dir)) {
+        g_atlas_index_dir_ptr = dir;
+        return;
+    }
     g_atlas_index_loaded = true;
     g_atlas_index_dir = dir;
+    g_atlas_index_dir_ptr = dir;
     g_atlas_map.clear();
     char path[256];
     if (dir[0]) {
@@ -2598,9 +2727,8 @@ C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_direc
     auto it = g_bitmap_sheets.find(cache_key);
     if (it != g_bitmap_sheets.end()) {
         if (it->second.last_used < g_frame_start_clock) {
-            g_bitmap_lru.erase(it->second.last_used);
             it->second.last_used = ++g_bitmap_clock;
-            g_bitmap_lru[it->second.last_used] = cache_key;
+            g_bitmap_lru.splice(g_bitmap_lru.end(), g_bitmap_lru, it->second.lru_it);
         }
         return it->second.sheet;
     }
@@ -2672,20 +2800,23 @@ C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_direc
     } else {
         while (!g_bitmap_lru.empty() &&
                g_bitmap_cache_bytes + g_deferred_sheet_bytes + bytes > g_bitmap_cache_limit) {
-            std::map<uint64_t, uint32_t>::iterator oldest = g_bitmap_lru.begin();
-            if (oldest->first >= g_frame_start_clock) break;
-            auto evicted = g_bitmap_sheets.find(oldest->second);
-            g_bitmap_cache_bytes -= evicted->second.bytes;
-            g_deferred_sheet_bytes += evicted->second.bytes;
-            g_deferred_sheet_frees.push_back({evicted->second.sheet, evicted->second.bytes});
-            g_bitmap_sheets.erase(evicted);
-            g_bitmap_lru.erase(oldest);
+            const uint32_t oldest_key = g_bitmap_lru.front();
+            auto evicted = g_bitmap_sheets.find(oldest_key);
+            if (evicted != g_bitmap_sheets.end()) {
+                if (evicted->second.last_used >= g_frame_start_clock) break;
+                g_bitmap_cache_bytes -= evicted->second.bytes;
+                g_deferred_sheet_bytes += evicted->second.bytes;
+                g_deferred_sheet_frees.push_back({evicted->second.sheet, evicted->second.bytes});
+                g_bitmap_sheets.erase(evicted);
+            }
+            g_bitmap_lru.pop_front();
         }
         const uint64_t last_used = ++g_bitmap_clock;
-        BitmapSheetEntry entry = {sheet, bytes, last_used};
+        g_bitmap_lru.push_back(cache_key);
+        auto lru_it = std::prev(g_bitmap_lru.end());
+        BitmapSheetEntry entry = {sheet, bytes, last_used, lru_it};
         g_bitmap_cache_bytes += bytes;
         g_bitmap_sheets[cache_key] = entry;
-        g_bitmap_lru[last_used] = cache_key;
     }
     return sheet;
 }
@@ -2718,7 +2849,7 @@ void f3d_platform_draw_bitmap(uint16_t bitmap_id, uint8_t bitmap_format,
         g_diag_h = rect->height;
         g_diag_alpha = (int32_t)(rect->color & 0xFF);
     }
-    if ((rect->color & 0xFF) == 0) return;
+    if ((rect->color & 0xFF) == 0 || !f3d_rect_visible(rect)) return;
     bool defer_sheet_free = false;
     uint16_t subtex_index = 0;
     C2D_SpriteSheet sheet = acquire_bitmap_sheet(

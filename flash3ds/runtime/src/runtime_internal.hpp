@@ -365,6 +365,11 @@ enum F3DBlendMode : uint8_t {
 void f3d_platform_set_clip_rect(bool enabled, int32_t x, int32_t y,
                                 int32_t width, int32_t height);
 void f3d_platform_set_blend_mode(uint8_t mode);
+// Nested GPU stencil mask helpers (no-op on software/GDI host).
+void f3d_platform_stencil_begin_mask(void);
+void f3d_platform_stencil_apply_mask(void);
+void f3d_platform_stencil_end_mask(void);
+void f3d_platform_stencil_close_mask(void);
 // loops : 1 = une lecture, 2..65534 = répétitions, 65535 = en boucle infinie.
 // flags : F3D_SOUND_EVENT_NO_MULTIPLE accepté ; volume : 0..100.
 // Retourne 0 si le son joue ; un échec (fichier absent, plus de voix libre) n'est pas fatal.

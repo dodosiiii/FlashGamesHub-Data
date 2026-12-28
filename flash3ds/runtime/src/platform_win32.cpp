@@ -1222,6 +1222,11 @@ void f3d_platform_set_blend_mode(uint8_t mode)
     (void)mode;
 }
 
+void f3d_platform_stencil_begin_mask(void) {}
+void f3d_platform_stencil_apply_mask(void) {}
+void f3d_platform_stencil_end_mask(void) {}
+void f3d_platform_stencil_close_mask(void) {}
+
 int f3d_platform_play_sound(uint16_t sound_id, uint16_t loops, uint8_t flags,
                             uint8_t volume, uint32_t instance_id,
                             const char *asset_directory, uint16_t asset_file_id)

@@ -94,6 +94,12 @@ struct Avm2TraitBinding {
     uint32_t slot_id = 0;
     const AbcFile *abc = nullptr;
     uint32_t method_index = 0;
+    bool has_getter = false;
+    bool has_setter = false;
+    const AbcFile *getter_abc = nullptr;
+    uint32_t getter_method = 0;
+    const AbcFile *setter_abc = nullptr;
+    uint32_t setter_method = 0;
     NativeFn native_get;
     NativeFn native_set;
     NativeFn native_method;

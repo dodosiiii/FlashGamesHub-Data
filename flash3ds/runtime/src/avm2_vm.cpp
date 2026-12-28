@@ -1,5 +1,6 @@
 #include "avm2_vm.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -491,6 +492,22 @@ void Avm2VM::register_class_from_abc(
     for (const auto &tr : inst.traits) {
         std::string tname = abc.multiname_name(tr.name);
         if (tname.empty()) continue;
+        if (tr.kind == TRAIT_Getter || tr.kind == TRAIT_Setter) {
+            Avm2TraitBinding &tb = cls->instance_traits[tname];
+            if (tb.kind != TRAIT_Getter && tb.kind != TRAIT_Setter) tb.kind = tr.kind;
+            tb.abc = &abc;
+            tb.method_index = tr.method_or_class;
+            if (tr.kind == TRAIT_Getter) {
+                tb.has_getter = true;
+                tb.getter_abc = &abc;
+                tb.getter_method = tr.method_or_class;
+            } else {
+                tb.has_setter = true;
+                tb.setter_abc = &abc;
+                tb.setter_method = tr.method_or_class;
+            }
+            continue;
+        }
         Avm2TraitBinding tb;
         tb.kind = tr.kind;
         tb.abc = &abc;
@@ -498,7 +515,7 @@ void Avm2VM::register_class_from_abc(
             tb.slot_id = tr.slot_id != 0 ? tr.slot_id : next_slot++;
             if (tb.slot_id > cls->max_instance_slot) cls->max_instance_slot = tb.slot_id;
             tb.default_val = resolve_const_value(abc, tr.vindex, tr.vkind);
-        } else if (tr.kind == TRAIT_Method || tr.kind == TRAIT_Getter || tr.kind == TRAIT_Setter) {
+        } else if (tr.kind == TRAIT_Method) {
             tb.method_index = tr.method_or_class;
         }
         cls->instance_traits[tname] = std::move(tb);
@@ -509,6 +526,22 @@ void Avm2VM::register_class_from_abc(
     for (const auto &tr : cinfo.traits) {
         std::string tname = abc.multiname_name(tr.name);
         if (tname.empty()) continue;
+        if (tr.kind == TRAIT_Getter || tr.kind == TRAIT_Setter) {
+            Avm2TraitBinding &tb = cls->static_traits[tname];
+            if (tb.kind != TRAIT_Getter && tb.kind != TRAIT_Setter) tb.kind = tr.kind;
+            tb.abc = &abc;
+            tb.method_index = tr.method_or_class;
+            if (tr.kind == TRAIT_Getter) {
+                tb.has_getter = true;
+                tb.getter_abc = &abc;
+                tb.getter_method = tr.method_or_class;
+            } else {
+                tb.has_setter = true;
+                tb.setter_abc = &abc;
+                tb.setter_method = tr.method_or_class;
+            }
+            continue;
+        }
         Avm2TraitBinding tb;
         tb.kind = tr.kind;
         tb.abc = &abc;
@@ -516,7 +549,7 @@ void Avm2VM::register_class_from_abc(
             tb.slot_id = tr.slot_id != 0 ? tr.slot_id : next_s_slot++;
             if (tb.slot_id > cls->max_static_slot) cls->max_static_slot = tb.slot_id;
             tb.default_val = resolve_const_value(abc, tr.vindex, tr.vkind);
-        } else if (tr.kind == TRAIT_Method || tr.kind == TRAIT_Getter || tr.kind == TRAIT_Setter) {
+        } else if (tr.kind == TRAIT_Method) {
             tb.method_index = tr.method_or_class;
         }
         cls->static_traits[tname] = std::move(tb);
@@ -809,21 +842,48 @@ std::shared_ptr<Avm2Object> Avm2VM::instantiate_document_class(
     }
     if (doc_name.empty()) record_compat("AVM2.no_document_class:using_MovieClip_root");
     reset_steps();
-    Avm2Value inst = construct_class(cls, {});
-    if (inst.type == Avm2ValueType::Object && inst.obj) {
-        root_ = inst.obj;
-        root_->is_display_object = true;
-        if (stage_) {
-            stage_->children.push_back(root_);
-            root_->parent = stage_;
-            if (dispatch_added_events) {
-                dispatch_event(root_, "added");
-                dispatch_event(root_, "addedToStage");
+    // Attach the root DisplayObject to stage BEFORE running the document class
+    // constructor (iinit), so `stage`, `root`, `parent`, and `loaderInfo` are
+    // valid during constructor execution just like in Flash Player.
+    auto obj = create_object(cls);
+    if (!obj) return nullptr;
+    const Avm2Class *cur = cls.get();
+    while (cur) {
+        for (const auto &kv : cur->instance_traits) {
+            if ((kv.second.kind == TRAIT_Slot || kv.second.kind == TRAIT_Const) &&
+                kv.second.slot_id < obj->slots.size()) {
+                obj->slots[kv.second.slot_id] = kv.second.default_val;
             }
         }
-        return root_;
+        cur = cur->super_class.get();
     }
-    return nullptr;
+    root_ = obj;
+    root_->is_display_object = true;
+    if (stage_) {
+        stage_->children.push_back(root_);
+        root_->parent = stage_;
+    }
+    Avm2Value obj_val = Avm2Value::make_object(obj);
+    if (cls->native_ctor) {
+        Avm2Value r = cls->native_ctor(*this, obj_val, {});
+        if (r.type == Avm2ValueType::Object && r.obj && r.obj != root_) {
+            if (stage_) {
+                auto &ch = stage_->children;
+                ch.erase(std::remove(ch.begin(), ch.end(), root_), ch.end());
+                r.obj->is_display_object = true;
+                r.obj->parent = stage_;
+                ch.push_back(r.obj);
+            }
+            root_ = r.obj;
+        }
+    } else if (cls->iinit) {
+        call_function(cls->iinit, obj_val, {});
+    }
+    if (stage_ && dispatch_added_events) {
+        dispatch_event(root_, "added");
+        dispatch_event(root_, "addedToStage");
+    }
+    return root_;
 }
 
 bool Avm2VM::dispatch_event(const std::shared_ptr<Avm2Object> &target, const std::string &type,
@@ -1208,6 +1268,12 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
                 fn->bound_this = obj_val;
                 return Avm2Value::make_function(fn);
             }
+            if (tb->has_getter && tb->getter_abc) {
+                return execute_method(*tb->getter_abc, tb->getter_method, obj_val, {}, cls->captured_scope, cls);
+            }
+            if (tb->native_get) {
+                return tb->native_get(*this, obj_val, {});
+            }
             if (tb->kind == TRAIT_Getter && tb->abc) {
                 return execute_method(*tb->abc, tb->method_index, obj_val, {}, cls->captured_scope, cls);
             }
@@ -1243,9 +1309,13 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
                     if (tb->slot_id < obj->slots.size()) return obj->slots[tb->slot_id];
                     return tb->default_val;
                 }
-                if (tb->kind == TRAIT_Getter || (tb->native_get && tb->kind == TRAIT_Setter)) {
+                if (tb->has_getter || tb->kind == TRAIT_Getter || tb->native_get) {
                     if (tb->native_get) return tb->native_get(*this, obj_val, {});
-                    if (tb->abc) {
+                    if (tb->has_getter && tb->getter_abc) {
+                        return execute_method(*tb->getter_abc, tb->getter_method, obj_val, {},
+                                              obj->cls->captured_scope, obj->cls);
+                    }
+                    if (tb->kind == TRAIT_Getter && tb->abc) {
                         return execute_method(*tb->abc, tb->method_index, obj_val, {},
                                               obj->cls->captured_scope, obj->cls);
                     }
@@ -1274,6 +1344,10 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
                         if (tb->slot_id < obj->slots.size()) return obj->slots[tb->slot_id];
                         return tb->default_val;
                     }
+                    if (tb->has_getter && tb->getter_abc) {
+                        return execute_method(*tb->getter_abc, tb->getter_method, Avm2Value::make_class(obj->cls), {},
+                                              obj->cls->captured_scope, obj->cls);
+                    }
                     if (tb->kind == TRAIT_Getter && tb->abc) {
                         return execute_method(*tb->abc, tb->method_index, Avm2Value::make_class(obj->cls), {},
                                               obj->cls->captured_scope, obj->cls);
@@ -1299,6 +1373,11 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
         }
         auto it = obj->props.find(name);
         if (it != obj->props.end()) return it->second;
+        if (obj->is_display_object) {
+            for (const auto &child : obj->children) {
+                if (child && child->name == name) return Avm2Value::make_object(child);
+            }
+        }
         const auto proxy_class = find_class("flash.utils.Proxy");
         for (auto cls = obj->cls; cls && proxy_class; cls = cls->super_class) {
             if (cls == proxy_class) {
@@ -1323,6 +1402,20 @@ void Avm2VM::set_property(const Avm2Value &obj_val, const std::string &name, con
                     cls->static_object->slots.resize(tb->slot_id + 1, Avm2Value::make_undefined());
                 }
                 cls->static_object->slots[tb->slot_id] = val;
+                return;
+            }
+            if (tb->native_set) {
+                tb->native_set(*this, obj_val, {val});
+                return;
+            }
+            if (tb->has_setter && tb->setter_abc) {
+                execute_method(*tb->setter_abc, tb->setter_method, obj_val, {val},
+                               cls->captured_scope, cls);
+                return;
+            }
+            if (tb->kind == TRAIT_Setter && tb->abc) {
+                execute_method(*tb->abc, tb->method_index, obj_val, {val},
+                               cls->captured_scope, cls);
                 return;
             }
         }
@@ -1363,6 +1456,11 @@ void Avm2VM::set_property(const Avm2Value &obj_val, const std::string &name, con
                 }
                 if (tb->native_set) {
                     tb->native_set(*this, obj_val, {val});
+                    return;
+                }
+                if (tb->has_setter && tb->setter_abc) {
+                    execute_method(*tb->setter_abc, tb->setter_method, obj_val, {val},
+                                   obj->cls->captured_scope, obj->cls);
                     return;
                 }
                 if (tb->kind == TRAIT_Setter && tb->abc) {
@@ -1518,6 +1616,10 @@ Avm2Value Avm2VM::get_lex(const std::string &name,
                 static_owner = candidate;
             }
             if (static_owner && !ambiguous) {
+                if (!static_owner->initialized && static_owner->cinit && !static_owner->is_interface) {
+                    static_owner->initialized = true;
+                    call_function(static_owner->cinit, Avm2Value::make_class(static_owner), {});
+                }
                 val = get_property(Avm2Value::make_class(static_owner), name);
                 if (val.type != Avm2ValueType::Undefined) return val;
             }
