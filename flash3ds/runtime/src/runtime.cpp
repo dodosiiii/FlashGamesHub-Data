@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <set>
 #include <string>
+#include <cstring>
 #include <string.h>
 #include <time.h>
 #include <unordered_map>

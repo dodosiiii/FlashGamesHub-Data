@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": 30,
-  "updated_at": "2026-12-25",
+  "catalog_version": 32,
+  "updated_at": "2026-12-28",
   "games": [
     {
       "id": "worlds-hardest-game-1",
@@ -840,16 +840,17 @@
         "3ds": "supported",
         "new_3ds": "supported"
       },
-      "version": "0.5.0",
+      "version": "0.5.1",
       "file_type": "3dsx",
-      "size_bytes": 24737560,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.5.0.3dsx",
-      "sha256": "b7fdd1d05629bbd90c4713315507e4327eadbff600e02986598a120e905e79da",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.5.0.cia",
-      "cia_size_bytes": 24630208,
-      "cia_sha256": "7e5c40f74ffbfbf83b0b1248eaccdee7cf40659d9d53ee5ac56091d50322067c",
+      "size_bytes": 25541084,
+      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.5.1.3dsx",
+      "sha256": "9f0c4601cb6781feb2d22ee596a36dbf69135b3bf1e409a9a611eca14a2f885a",
+      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/age-of-war-0.5.1.cia",
+      "cia_size_bytes": 25048000,
+      "cia_sha256": "da3376f8e46b5d169526f174757d7a882ae7273bde22890f53a4ad3b53cc2039",
       "description_fr": "Age of War est un jeu de stratégie et de défense de base créé initialement en Flash par Louissi / Max Games Studios en octobre 2007",
-      "description_en": "Age of War is a base-building strategy game originally created in Flash by Louissi in 2007, later remastered by Max Games Studios"
+      "description_en": "Age of War is a base-building strategy game originally created in Flash by Louissi in 2007, later remastered by Max Games Studios",
+      "icon": null
     },
     {
       "id": "dino-run",
@@ -1267,31 +1268,8 @@
       "description_en": "Work-in-progress catalog entry; game details and Nintendo 3DS port are yet to be confirmed."
     },
     {
-      "id": "binding-of-isaac",
-      "name": "binding of isaac",
-      "genre": "aventure",
-      "developer": null,
-      "cover": null,
-      "screenshots": [],
-      "status": "development",
-      "compatibility": {
-        "3ds": "supported",
-        "new_3ds": "supported"
-      },
-      "version": "0.2.0",
-      "file_type": "3dsx",
-      "size_bytes": 245564664,
-      "download_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.3dsx",
-      "sha256": "93a2133e554b534533957d6cb2f68947637dd45f104e389d97406adacc2de475",
-      "description_fr": "a faire",
-      "description_en": "a faire",
-      "cia_url": "https://github.com/dodosiiii/FlashGamesHub-Data/releases/download/games/binding-of-isaac-0.2.0.cia",
-      "cia_size_bytes": 280388544,
-      "cia_sha256": "19f851d943d13cd657d5746f627aa16073a057744076723a44ac51e4710b2374"
-    },
-    {
       "id": "7",
-      "name": "binding-of-isaac",
+      "name": "The Binding of Isaac",
       "genre": "aventure",
       "developer": null,
       "cover": null,

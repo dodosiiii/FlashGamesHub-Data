@@ -134,6 +134,9 @@ def sync():
         for model in ("3ds","new_3ds"):
             if entry.get("compatibility",{}).get(model) not in {"supported","unsupported","unverified"}:
                 raise ValueError(f"Invalid {model} compatibility in {name}")
+        # Legacy release identifier: the 7-assets published for The Binding of Isaac.
+        if game_id == "7" and str(entry.get("name", "")).lower() in {"binding-of-isaac", "binding of isaac"}:
+            entry["name"] = "The Binding of Isaac"
         meta[game_id] = entry
     package_info = {}
     for asset in assets:
@@ -155,7 +158,7 @@ def sync():
             games[gid] = entry.copy()
             changed = True
         else:
-            for key in ("name", "genre", "developer", "cover", "screenshots", "status",
+            for key in ("name", "genre", "developer", "cover", "icon", "screenshots", "status",
                         "compatibility", "description_fr", "description_en", "file_type"):
                 if key in entry and games[gid].get(key) != entry[key]:
                     games[gid][key] = entry[key]

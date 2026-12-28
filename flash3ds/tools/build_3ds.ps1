@@ -236,6 +236,46 @@ function Test-FullyTransparentPng([string]$Path) {
         $bitmap.Dispose()
     }
 }
+
+function Get-Tex3dsPowerOfTwo([int]$Value) {
+    if ($Value -le 0) { return 1 }
+    if ($Value -gt 1024) { return 1024 }
+    $power = 1
+    while ($power -lt $Value) { $power *= 2 }
+    if ($power -gt 1024) { return 1024 }
+    return $power
+}
+
+function Get-Tex3dsInput([string]$Path) {
+    $bitmap = [System.Drawing.Bitmap]::FromFile($Path)
+    try {
+        $width = $bitmap.Width
+        $height = $bitmap.Height
+        $widthPowerOfTwo = ($width -gt 0) -and (($width -band ($width - 1)) -eq 0)
+        $heightPowerOfTwo = ($height -gt 0) -and (($height -band ($height - 1)) -eq 0)
+        if ($width -le 1024 -and $height -le 1024 -and $widthPowerOfTwo -and $heightPowerOfTwo) {
+            return $Path
+        }
+
+        $targetWidth = Get-Tex3dsPowerOfTwo $width
+        $targetHeight = Get-Tex3dsPowerOfTwo $height
+        $normalized = [IO.Path]::Combine([IO.Path]::GetTempPath(), ("flash3ds-{0}-{1}x{2}.png" -f ([IO.Path]::GetFileNameWithoutExtension($Path)), $targetWidth, $targetHeight))
+        $target = New-Object System.Drawing.Bitmap($targetWidth, $targetHeight, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $graphics = [System.Drawing.Graphics]::FromImage($target)
+        try {
+            $graphics.Clear([System.Drawing.Color]::Transparent)
+            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.DrawImage($bitmap, 0, 0, $targetWidth, $targetHeight)
+            $target.Save($normalized, [System.Drawing.Imaging.ImageFormat]::Png)
+        } finally {
+            $graphics.Dispose()
+            $target.Dispose()
+        }
+        return $normalized
+    } finally {
+        $bitmap.Dispose()
+    }
+}
 $atlasCandidates = [System.Collections.Generic.List[object]]::new()
 $individualImages = [System.Collections.Generic.List[object]]::new()
 foreach ($image in $images) {
@@ -338,9 +378,13 @@ foreach ($image in $individualImages) {
     } else {
         $textureFormat = 'auto-etc1'
     }
-    & $tex3ds -q high -f $textureFormat -o $t3x $image.FullName
+    $tex3dsInput = Get-Tex3dsInput $image.FullName
+    & $tex3ds -q high -f $textureFormat -o $t3x $tex3dsInput
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $t3x -PathType Leaf)) {
         throw "Conversion T3X impossible pour $($image.FullName) (code $LASTEXITCODE)."
+    }
+    if ($tex3dsInput -ne $image.FullName -and (Test-Path -LiteralPath $tex3dsInput)) {
+        Remove-Item -LiteralPath $tex3dsInput -Force -ErrorAction SilentlyContinue
     }
 }
 [IO.File]::WriteAllText(
