@@ -318,6 +318,11 @@ public:
     std::function<void(uint32_t instance_id)> sound_stopper;
     std::function<void()> sound_stop_all;
 
+    // Optional hook fired BEFORE a DisplayObject's constructor (iinit) runs when it has a
+    // non-zero SWF symbol_id, so the runtime can populate named timeline children (TextField,
+    // SimpleButton, nested MovieClips, frame labels) from timeline.bin (like FlashPorter's SwfTimeline.create).
+    std::function<void(const std::shared_ptr<Avm2Object> &obj, uint16_t symbol_id)> on_symbol_created;
+
     // Optional hook when the document root MovieClip changes frame or play state
     std::function<void(uint32_t frame_1based, bool playing)> on_root_timeline_changed;
     void sync_root_timeline(const std::shared_ptr<Avm2Object> &mc) {
@@ -434,6 +439,7 @@ private:
     std::unordered_map<std::string, std::shared_ptr<Avm2Class>> short_class_names_;
     std::unordered_map<std::string, uint16_t> symbol_to_id_;
     std::unordered_map<uint16_t, uint32_t> symbol_frame_counts_;
+    std::unordered_set<uint16_t> populating_symbols_;
     std::unordered_map<std::string, ScriptRef> script_index_by_name_;
     // key = abc pointer + script_index -> 0=not run, 1=running, 2=done
     std::map<std::pair<const AbcFile *, uint32_t>, uint8_t> script_state_;

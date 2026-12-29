@@ -1124,9 +1124,24 @@ bool avm1_to_boolean(const AVM1Value &value)
     return false;
 }
 
+static int avm1_ascii_ci_compare(const std::string &a, const std::string &b)
+{
+    const size_t n = std::min(a.size(), b.size());
+    for (size_t i = 0; i < n; ++i) {
+        const unsigned char ca = static_cast<unsigned char>(tolower(static_cast<unsigned char>(a[i])));
+        const unsigned char cb = static_cast<unsigned char>(tolower(static_cast<unsigned char>(b[i])));
+        if (ca != cb) return ca < cb ? -1 : 1;
+    }
+    if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+    return 0;
+}
+
 bool avm1_abstract_less(const AVM1Value &left, const AVM1Value &right)
 {
     if (left.type == AVM1ValueType::String && right.type == AVM1ValueType::String) {
+        if (g_state.swf_version <= 6) {
+            return avm1_ascii_ci_compare(left.string, right.string) < 0;
+        }
         return left.string < right.string;
     }
     double left_number = avm1_to_number(left);
@@ -1137,19 +1152,12 @@ bool avm1_abstract_less(const AVM1Value &left, const AVM1Value &right)
 
 uint32_t avm1_to_uint32(const AVM1Value &value)
 {
-    double number = avm1_to_number(value);
-    if (!isfinite(number) || number == 0.0) return 0;
-    double wrapped = fmod(trunc(number), 4294967296.0);
-    if (wrapped < 0.0) wrapped += 4294967296.0;
-    return (uint32_t)wrapped;
+    return f3d_as3::as3_to_uint32(avm1_to_number(value));
 }
 
 int32_t avm1_to_int32(const AVM1Value &value)
 {
-    uint32_t bits = avm1_to_uint32(value);
-    int32_t result;
-    memcpy(&result, &bits, sizeof(result));
-    return result;
+    return f3d_as3::as3_to_int32(avm1_to_number(value));
 }
 
 bool avm1_abstract_equal(const AVM1Value &left, const AVM1Value &right)
@@ -1164,6 +1172,9 @@ bool avm1_abstract_equal(const AVM1Value &left, const AVM1Value &right)
         case AVM1ValueType::Number:
             return left.number == right.number;
         case AVM1ValueType::String:
+            if (g_state.swf_version <= 6) {
+                return avm1_ascii_ci_compare(left.string, right.string) == 0;
+            }
             return left.string == right.string;
         case AVM1ValueType::Object:
         case AVM1ValueType::Function:
@@ -1174,6 +1185,11 @@ bool avm1_abstract_equal(const AVM1Value &left, const AVM1Value &right)
     if ((left.type == AVM1ValueType::Null && right.type == AVM1ValueType::Undefined) ||
         (left.type == AVM1ValueType::Undefined && right.type == AVM1ValueType::Null)) {
         return true;
+    }
+    // Ruffle / Flash Player: null and undefined are never equal to false, 0, or "".
+    if (left.type == AVM1ValueType::Null || left.type == AVM1ValueType::Undefined ||
+        right.type == AVM1ValueType::Null || right.type == AVM1ValueType::Undefined) {
+        return false;
     }
     if (left.type == AVM1ValueType::Boolean || right.type == AVM1ValueType::Boolean ||
         (left.type == AVM1ValueType::Number && right.type == AVM1ValueType::String) ||
@@ -9360,6 +9376,7 @@ int execute_avm1_action_script(
     }
 
     std::vector<AVM1Value> stack;
+    stack.reserve(64);
     std::vector<std::string> local_constants = function
         ? function->constants
         : (shared_constants ? *shared_constants : std::vector<std::string>());
@@ -14723,6 +14740,91 @@ static int load_movie_impl(const char *path)
                             vm->set_symbol_frame_count(sym.character_id, static_cast<uint32_t>(sym.frames.size()));
                         }
                     }
+                    if (g_state.has_v14_tree) {
+                        for (const auto &kv : g_state.v14_sprites) {
+                            if (!kv.second.frames.empty()) {
+                                vm->set_symbol_frame_count(kv.first,
+                                    static_cast<uint32_t>(kv.second.frames.size()));
+                            }
+                        }
+                    }
+                    // Populate named timeline instances (TextField, SimpleButton, nested MovieClip)
+                    // directly from timeline.bin whenever a SymbolClass DisplayObject is constructed,
+                    // matching FlashPorter's SwfTimeline.create(id) behavior so constructors can access
+                    // `playButton`, `progressTf`, `creditsButton`, etc. immediately.
+                    std::function<void(const F3DSpriteDef *, const std::shared_ptr<f3d_avm2::Avm2Object> &, int)> attach_v14_named;
+                    attach_v14_named = [&](const F3DSpriteDef *sdef,
+                                           const std::shared_ptr<f3d_avm2::Avm2Object> &parent,
+                                           int depth) {
+                        if (!sdef || !parent || depth > 8) return;
+                        if (!sdef->frames.empty()) {
+                            parent->total_frames = std::max<uint32_t>(
+                                parent->total_frames, static_cast<uint32_t>(sdef->frames.size()));
+                        }
+                        for (const F3DClipLabel &label : sdef->labels) {
+                            vm->set_frame_label(parent, label.name, label.frame + 1);
+                        }
+                        for (const F3DSpriteFrameDef &sf : sdef->frames) {
+                            for (const F3DPlacementDef &pl : sf.placements) {
+                                const std::string &inst_name = pl.name();
+                                if (inst_name.empty()) continue;
+                                if (parent->props.find(inst_name) != parent->props.end()) continue;
+                                double w = 100.0, h = 40.0;
+                                if (const F3DEditTextDef *et = v14_find_edit_text(pl.character_id)) {
+                                    w = static_cast<double>(std::max<int32_t>(1, et->x_max - et->x_min)) / 20.0;
+                                    h = static_cast<double>(std::max<int32_t>(1, et->y_max - et->y_min)) / 20.0;
+                                    auto tf = vm->create_object(vm->find_class("flash.text.TextField"));
+                                    if (tf) {
+                                        tf->is_display_object = true;
+                                        tf->name = inst_name;
+                                        tf->x = pl.matrix.tx;
+                                        tf->y = pl.matrix.ty;
+                                        tf->width = w;
+                                        tf->height = h;
+                                        tf->text = et->initial_text;
+                                        tf->parent = parent;
+                                        parent->children.push_back(tf);
+                                        parent->props[inst_name] = f3d_avm2::Avm2Value::make_object(tf);
+                                        continue;
+                                    }
+                                } else if (const F3DButtonDef *bd = v14_find_button(pl.character_id)) {
+                                    (void)bd;
+                                    auto btn = vm->create_object(vm->find_class("flash.display.SimpleButton"));
+                                    if (btn) {
+                                        btn->is_display_object = true;
+                                        btn->name = inst_name;
+                                        btn->symbol_id = pl.character_id;
+                                        btn->x = pl.matrix.tx;
+                                        btn->y = pl.matrix.ty;
+                                        btn->width = w;
+                                        btn->height = h;
+                                        btn->parent = parent;
+                                        parent->children.push_back(btn);
+                                        parent->props[inst_name] = f3d_avm2::Avm2Value::make_object(btn);
+                                        continue;
+                                    }
+                                } else if (const F3DGraphicDef *gd = v14_find_graphic(pl.character_id)) {
+                                    w = static_cast<double>(std::max<int32_t>(1, gd->x_max - gd->x_min));
+                                    h = static_cast<double>(std::max<int32_t>(1, gd->y_max - gd->y_min));
+                                }
+                                auto child = vm->ensure_named_child(parent, inst_name, pl.character_id,
+                                                                    pl.matrix.tx, pl.matrix.ty, w, h);
+                                if (child) {
+                                    if (const F3DSpriteDef *cs = v14_find_sprite(pl.character_id)) {
+                                        attach_v14_named(cs, child, depth + 1);
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    if (g_state.has_v14_tree) {
+                        vm->on_symbol_created = [&](const std::shared_ptr<f3d_avm2::Avm2Object> &obj,
+                                                    uint16_t symbol_id) {
+                            if (const F3DSpriteDef *sdef = v14_find_sprite(symbol_id)) {
+                                attach_v14_named(sdef, obj, 0);
+                            }
+                        };
+                    }
                     vm->run_scripts(avm2_err);
                     std::string doc_err;
                     // The document class can install addedToStage handlers that
@@ -14773,50 +14875,12 @@ static int load_movie_impl(const char *path)
                             for (const F3DClipLabel &label : ctx.labels)
                                 vm->set_frame_label(child, label.name, label.frame + 1);
                         }
-                        // Also attach named v14 placements (TextField, SimpleButton, Shape,
-                        // or nested Sprites not already in clip_contexts) so AS3 code can
-                        // bind event listeners and update text without null dereferences.
                         if (g_state.has_v14_tree) {
-                            auto attach_v14_named = [&](const F3DSpriteDef *sdef,
-                                                        const std::shared_ptr<f3d_avm2::Avm2Object> &parent) {
-                                if (!sdef || !parent) return;
-                                for (const F3DSpriteFrameDef &sf : sdef->frames) {
-                                    for (const F3DPlacementDef &pl : sf.placements) {
-                                        const std::string &inst_name = pl.name();
-                                        if (inst_name.empty()) continue;
-                                        if (parent->props.find(inst_name) != parent->props.end()) continue;
-                                        double w = 100.0, h = 40.0;
-                                        if (const F3DEditTextDef *et = v14_find_edit_text(pl.character_id)) {
-                                            w = static_cast<double>(std::max<int32_t>(1, et->x_max - et->x_min)) / 20.0;
-                                            h = static_cast<double>(std::max<int32_t>(1, et->y_max - et->y_min)) / 20.0;
-                                            auto tf = vm->create_object(vm->find_class("flash.text.TextField"));
-                                            if (tf) {
-                                                tf->is_display_object = true;
-                                                tf->name = inst_name;
-                                                tf->x = pl.matrix.tx;
-                                                tf->y = pl.matrix.ty;
-                                                tf->width = w;
-                                                tf->height = h;
-                                                tf->text = et->initial_text;
-                                                tf->parent = parent;
-                                                parent->children.push_back(tf);
-                                                parent->props[inst_name] = f3d_avm2::Avm2Value::make_object(tf);
-                                                continue;
-                                            }
-                                        } else if (const F3DGraphicDef *gd = v14_find_graphic(pl.character_id)) {
-                                            w = static_cast<double>(std::max<int32_t>(1, gd->x_max - gd->x_min));
-                                            h = static_cast<double>(std::max<int32_t>(1, gd->y_max - gd->y_min));
-                                        }
-                                        vm->ensure_named_child(parent, inst_name, pl.character_id,
-                                                               pl.matrix.tx, pl.matrix.ty, w, h);
-                                    }
-                                }
-                            };
-                            attach_v14_named(v14_find_sprite(0), avm2_root);
+                            attach_v14_named(v14_find_sprite(0), avm2_root, 0);
                             for (size_t context_id = 1; context_id < g_state.clip_contexts.size(); ++context_id) {
                                 if (!context_objects[context_id]) continue;
                                 attach_v14_named(v14_find_sprite(g_state.clip_contexts[context_id].character_id),
-                                                 context_objects[context_id]);
+                                                 context_objects[context_id], 0);
                             }
                         }
                         vm->dispatch_event(avm2_root, "added");

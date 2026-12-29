@@ -1,6 +1,12 @@
 #include "as3_math.hpp"
 #include "avm2_abc.hpp"
 #include "avm2_vm.hpp"
+#include "as3_async_log.hpp"
+#include "as3_bitmap_pages.hpp"
+#include "as3_xml.hpp"
+#include "as3_raster.hpp"
+#include "as3_sound_env.hpp"
+#include "platform_3ds_perf.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -561,6 +567,209 @@ static int run_unit_tests() {
     auto p_pol = vm.call_property(Avm2Value::make_class(vm.find_class("flash.geom.Point")), "polar",
                                  {Avm2Value::make_number(10), Avm2Value::make_number(0)});
     assert(std::fabs(vm.get_property(p_pol, "x").to_number() - 10.0) < 1e-9);
+
+    // BitmapData extended operations (perlinNoise, noise, scroll, merge, threshold, getPixels/setPixels,
+    // DisplacementMapFilter, ConvolutionFilter)
+    {
+        auto bd_cls = vm.find_class("flash.display.BitmapData");
+        auto rect_cls = vm.find_class("flash.geom.Rectangle");
+        auto pt_cls = vm.find_class("flash.geom.Point");
+        auto bd_a = vm.construct_class(bd_cls, {Avm2Value::make_int(8), Avm2Value::make_int(8),
+                                                Avm2Value::make_bool(true), Avm2Value::make_uint(0xFFFF0000u)});
+        auto full_rect = vm.construct_class(rect_cls, {Avm2Value::make_number(0), Avm2Value::make_number(0),
+                                                       Avm2Value::make_number(8), Avm2Value::make_number(8)});
+        auto origin_pt = vm.construct_class(pt_cls, {Avm2Value::make_number(0), Avm2Value::make_number(0)});
+        auto bd_b = vm.construct_class(bd_cls, {Avm2Value::make_int(8), Avm2Value::make_int(8),
+                                                Avm2Value::make_bool(true), Avm2Value::make_uint(0xFF0000FFu)});
+
+        // merge 50% red + 50% blue
+        vm.call_property(bd_a, "merge", {bd_b, full_rect, origin_pt,
+            Avm2Value::make_uint(128), Avm2Value::make_uint(128),
+            Avm2Value::make_uint(128), Avm2Value::make_uint(256)});
+        uint32_t merged_px = vm.call_property(bd_a, "getPixel32", {Avm2Value::make_int(0), Avm2Value::make_int(0)}).to_uint();
+        assert(((merged_px >> 16) & 0xFFu) >= 126u && ((merged_px >> 16) & 0xFFu) <= 128u);
+        assert((merged_px & 0xFFu) >= 126u && (merged_px & 0xFFu) <= 128u);
+
+        // threshold
+        uint32_t hits = vm.call_property(bd_b, "threshold", {bd_b, full_rect, origin_pt,
+            Avm2Value::make_string("=="), Avm2Value::make_uint(0xFF0000FFu),
+            Avm2Value::make_uint(0xFF00FF00u)}).to_uint();
+        assert(hits == 64u);
+        assert(vm.call_property(bd_b, "getPixel32", {Avm2Value::make_int(3), Avm2Value::make_int(3)}).to_uint() == 0xFF00FF00u);
+
+        // scroll
+        vm.call_property(bd_b, "setPixel32", {Avm2Value::make_int(1), Avm2Value::make_int(1), Avm2Value::make_uint(0xFFFFFFFFu)});
+        vm.call_property(bd_b, "scroll", {Avm2Value::make_int(2), Avm2Value::make_int(1)});
+        assert(vm.call_property(bd_b, "getPixel32", {Avm2Value::make_int(3), Avm2Value::make_int(2)}).to_uint() == 0xFFFFFFFFu);
+
+        // getPixels / setPixels round-trip
+        auto px_ba = vm.call_property(bd_b, "getPixels", {full_rect});
+        assert(px_ba.obj && px_ba.obj->bytes.size() == 8u * 8u * 4u);
+        auto bd_c = vm.construct_class(bd_cls, {Avm2Value::make_int(8), Avm2Value::make_int(8),
+                                                Avm2Value::make_bool(true), Avm2Value::make_uint(0u)});
+        px_ba.obj->byte_pos = 0;
+        vm.call_property(bd_c, "setPixels", {full_rect, px_ba});
+        assert(vm.call_property(bd_c, "getPixel32", {Avm2Value::make_int(3), Avm2Value::make_int(2)}).to_uint() == 0xFFFFFFFFu);
+
+        // perlinNoise & noise
+        vm.call_property(bd_c, "perlinNoise", {Avm2Value::make_number(4), Avm2Value::make_number(4),
+            Avm2Value::make_uint(2), Avm2Value::make_int(42), Avm2Value::make_bool(true),
+            Avm2Value::make_bool(true), Avm2Value::make_uint(7), Avm2Value::make_bool(true)});
+        uint32_t pn_px = vm.call_property(bd_c, "getPixel32", {Avm2Value::make_int(2), Avm2Value::make_int(2)}).to_uint();
+        assert(((pn_px >> 16) & 0xFFu) == ((pn_px >> 8) & 0xFFu) && ((pn_px >> 8) & 0xFFu) == (pn_px & 0xFFu));
+
+        vm.call_property(bd_c, "noise", {Avm2Value::make_int(7), Avm2Value::make_int(10),
+            Avm2Value::make_int(200), Avm2Value::make_uint(7), Avm2Value::make_bool(false)});
+
+        // DisplacementMapFilter (identity map with 128)
+        auto dmf_map = vm.construct_class(bd_cls, {Avm2Value::make_int(8), Avm2Value::make_int(8),
+                                                   Avm2Value::make_bool(true), Avm2Value::make_uint(0x80808080u)});
+        auto dmf_cls = vm.find_class("flash.filters.DisplacementMapFilter");
+        auto dmf = vm.construct_class(dmf_cls, {});
+        vm.set_property(dmf, "mapBitmap", dmf_map);
+        vm.set_property(dmf, "mapPoint", origin_pt);
+        vm.set_property(dmf, "componentX", Avm2Value::make_uint(1));
+        vm.set_property(dmf, "componentY", Avm2Value::make_uint(2));
+        vm.set_property(dmf, "scaleX", Avm2Value::make_number(16));
+        vm.set_property(dmf, "scaleY", Avm2Value::make_number(16));
+        vm.set_property(dmf, "mode", Avm2Value::make_string("clamp"));
+        auto dmf_dst = vm.construct_class(bd_cls, {Avm2Value::make_int(8), Avm2Value::make_int(8),
+                                                   Avm2Value::make_bool(true), Avm2Value::make_uint(0u)});
+        vm.call_property(dmf_dst, "applyFilter", {bd_b, full_rect, origin_pt, dmf});
+        assert(vm.call_property(dmf_dst, "getPixel32", {Avm2Value::make_int(3), Avm2Value::make_int(2)}).to_uint() == 0xFFFFFFFFu);
+
+        // ConvolutionFilter (identity 3x3 kernel)
+        auto cf_cls = vm.find_class("flash.filters.ConvolutionFilter");
+        auto cf = vm.construct_class(cf_cls, {});
+        auto mat = vm.create_array();
+        double id3[9] = {0,0,0, 0,1,0, 0,0,0};
+        for (double v : id3) mat->array_items.push_back(Avm2Value::make_number(v));
+        vm.set_property(cf, "matrixX", Avm2Value::make_int(3));
+        vm.set_property(cf, "matrixY", Avm2Value::make_int(3));
+        vm.set_property(cf, "matrix", Avm2Value::make_object(mat));
+        vm.set_property(cf, "divisor", Avm2Value::make_number(1));
+        vm.set_property(cf, "bias", Avm2Value::make_number(0));
+        vm.set_property(cf, "preserveAlpha", Avm2Value::make_bool(true));
+        vm.set_property(cf, "clamp", Avm2Value::make_bool(true));
+        auto cf_dst = vm.construct_class(bd_cls, {Avm2Value::make_int(8), Avm2Value::make_int(8),
+                                                  Avm2Value::make_bool(true), Avm2Value::make_uint(0u)});
+        vm.call_property(cf_dst, "applyFilter", {bd_b, full_rect, origin_pt, cf});
+        assert(vm.call_property(cf_dst, "getPixel32", {Avm2Value::make_int(3), Avm2Value::make_int(2)}).to_uint() == 0xFFFFFFFFu);
+
+        // BevelFilter & GradientGlowFilter wired through BitmapData.applyFilter
+        auto bev_cls = vm.find_class("flash.filters.BevelFilter");
+        auto bev = vm.construct_class(bev_cls, {});
+        vm.set_property(bev, "blurX", Avm2Value::make_number(2));
+        vm.set_property(bev, "blurY", Avm2Value::make_number(2));
+        vm.set_property(bev, "strength", Avm2Value::make_number(1));
+        vm.set_property(bev, "distance", Avm2Value::make_number(1));
+        vm.set_property(bev, "angle", Avm2Value::make_number(45));
+        vm.call_property(cf_dst, "applyFilter", {bd_b, full_rect, origin_pt, bev});
+        assert(vm.compat_counts().find("AVM2.BitmapData.applyFilter:BevelFilter") == vm.compat_counts().end());
+
+        auto gg_cls = vm.find_class("flash.filters.GradientGlowFilter");
+        auto gg = vm.construct_class(gg_cls, {});
+        auto gg_colors = vm.create_array();
+        gg_colors->array_items = {Avm2Value::make_uint(0x000000), Avm2Value::make_uint(0xFF0000)};
+        auto gg_alphas = vm.create_array();
+        gg_alphas->array_items = {Avm2Value::make_number(0.0), Avm2Value::make_number(1.0)};
+        auto gg_ratios = vm.create_array();
+        gg_ratios->array_items = {Avm2Value::make_number(0.0), Avm2Value::make_number(255.0)};
+        vm.set_property(gg, "colors", Avm2Value::make_object(gg_colors));
+        vm.set_property(gg, "alphas", Avm2Value::make_object(gg_alphas));
+        vm.set_property(gg, "ratios", Avm2Value::make_object(gg_ratios));
+        vm.set_property(gg, "blurX", Avm2Value::make_number(2));
+        vm.set_property(gg, "blurY", Avm2Value::make_number(2));
+        vm.set_property(gg, "strength", Avm2Value::make_number(1));
+        vm.call_property(cf_dst, "applyFilter", {bd_b, full_rect, origin_pt, gg});
+        assert(vm.compat_counts().find("AVM2.BitmapData.applyFilter:GradientGlowFilter") == vm.compat_counts().end());
+    }
+
+    // XML/E4X entity & attribute helpers (inspired by flashporter/as3/as3xml.c)
+    {
+        assert(f3d_as3::xml_decode_entities("a&lt;b&gt;&amp;&quot;&apos;&#65;&#x42;") == "a<b>&\"'AB");
+        assert(f3d_as3::xml_decode_entities("&#65;&#x42;") == "AB");
+        assert(f3d_as3::xml_encode_entities("<a&b>") == "&lt;a&amp;b&gt;");
+        std::string attr;
+        assert(f3d_as3::xml_extract_attr("<node name=\"hero&#33;\">", "name", attr) && attr == "hero!");
+        assert(f3d_as3::xml_text_content("<p>Hi <![CDATA[<world>]]> &amp; friends</p>") == "Hi <world> & friends");
+    }
+
+    // Gradient ramp & scanline polygon rasterizer (inspired by flashporter/flash/raster.c)
+    {
+        f3d_as3::GradientRamp ramp;
+        ramp.build({0xFF0000, 0x0000FF}, {1.0, 1.0}, {0.0, 255.0}, f3d_as3::GradientSpread::Pad, false);
+        assert((ramp.sample(0.0) & 0xFFFFFFu) == 0xFF0000u);
+        assert((ramp.sample(1.0) & 0xFFFFFFu) == 0x0000FFu);
+        assert((ramp.sample(std::numeric_limits<double>::quiet_NaN()) & 0xFFFFFFu) == 0xFF0000u);
+        std::vector<uint32_t> fb(16u * 16u, 0u);
+        std::vector<f3d_as3::RasterPoint> quad = {{2, 2}, {10, 2}, {10, 10}, {2, 10}};
+        f3d_as3::raster_fill_polygon(fb, 16, 16, quad, false,
+            [](int32_t, int32_t) { return 0xFF00FF00u; });
+        assert(fb[5u * 16u + 5u] == 0xFF00FF00u);
+        assert(fb[0] == 0u);
+    }
+
+    // 3DS performance helpers (ReadAheadTracker, FramePacer, VramBudgetTracker)
+    {
+        f3d_perf::ReadAheadTracker read_ahead(128, 3);
+        assert(read_ahead.mark_hint(42));
+        assert(!read_ahead.mark_hint(42));
+        read_ahead.begin_frame(); read_ahead.begin_frame(); read_ahead.begin_frame();
+        assert(read_ahead.mark_hint(42));
+
+        f3d_perf::FramePacer pacer(30.0, 2);
+        assert(pacer.advance(40.0) == 1u);
+        assert(pacer.advance(200.0) == 2u);
+
+        f3d_perf::VramBudgetTracker vram(1000);
+        assert(vram.can_allocate(500));
+        vram.track_alloc(900);
+        assert(vram.needs_eviction(85));
+        vram.track_free(400);
+        assert(vram.used_bytes() == 500u && vram.peak_bytes() == 900u);
+    }
+
+    // Sound envelope / fade mixer (inspired by flashporter/as3/avm1.h fading[8])
+    {
+        f3d_as3::SoundEnvelopeMixer<8> mixer;
+        mixer.start(7, 100.0, {
+            {0u, 32768u, 32768u},
+            {44100u, 0u, 16384u}
+        });
+        assert(mixer.active_count() == 1u);
+        double last_vol = -1.0, last_pan = 0.0;
+        mixer.tick(600.0, [&](int32_t voice, double vol, double pan) {
+            assert(voice == 7);
+            last_vol = vol;
+            last_pan = pan;
+        });
+        assert(last_vol > 70.0 && last_vol < 80.0);
+        assert(last_pan > 0.0);
+        mixer.tick(1200.0, [&](int32_t, double vol, double) { last_vol = vol; });
+        assert(mixer.active_count() == 0u);
+    }
+
+    // Paged 256x256 bitmap storage & async log ring buffer (inspired by FlashPorter)
+    {
+        f3d_as3::PagedBitmap pb(600, 400, 0xFF000000u);
+        assert(pb.page_cols() == 3u && pb.page_rows() == 2u);
+        assert(pb.allocated_pages() == 0u);
+        assert(pb.get_pixel(500, 300) == 0xFF000000u);
+        pb.set_pixel(500, 300, 0xFFFF00FFu);
+        assert(pb.allocated_pages() == 1u);
+        assert(pb.get_pixel(500, 300) == 0xFFFF00FFu);
+        assert(pb.is_page_dirty(1, 1));
+        pb.clear_dirty();
+        assert(!pb.is_page_dirty(1, 1));
+
+        f3d_perf::AsyncLogRing<4> log;
+        log.push("a"); log.push("b"); log.push("c"); log.push("d"); log.push("e");
+        assert(log.size() == 4u && log.dropped() == 1u);
+        std::vector<std::string> flushed;
+        log.flush([&](const std::string &s) { flushed.push_back(s); });
+        assert(flushed.size() == 4u && flushed[0] == "b" && flushed[3] == "e");
+    }
 
     // Cycle collector test: two objects referencing each other should be freed
     {

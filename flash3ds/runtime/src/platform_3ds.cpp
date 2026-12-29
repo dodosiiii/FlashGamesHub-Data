@@ -1,4 +1,6 @@
 #include "runtime_internal.hpp"
+#include "as3_async_log.hpp"
+#include "platform_3ds_perf.hpp"
 
 #include <3ds.h>
 #include <citro2d.h>
@@ -34,13 +36,24 @@ int g_stencil_depth = 0;
 bool g_gpu_trace_enabled = false;
 static inline float f3d_minf(float a, float b) { return a < b ? a : b; }
 static inline float f3d_maxf(float a, float b) { return a > b ? a : b; }
+f3d_perf::AsyncLogRing<64> g_gpu_async_log;
+f3d_perf::VramBudgetTracker g_vram_budget;
+void f3d_flush_gpu_log()
+{
+    if (g_gpu_async_log.size() == 0) return;
+    FILE *f = fopen("sdmc:/3ds/flash3ds/gpu_trace.log", "a");
+    if (!f) return;
+    g_gpu_async_log.flush([f](const std::string &line) {
+        fprintf(f, "%s\n", line.c_str());
+    });
+    fclose(f);
+}
 void f3d_gpu_init_log(const char *msg)
 {
-    if (!g_gpu_trace_enabled) return;
-    FILE *f = fopen("sdmc:/3ds/flash3ds/gpu_trace.log", "a");
-    if (f) {
-        fprintf(f, "%s\n", msg);
-        fclose(f);
+    if (!g_gpu_trace_enabled || !msg) return;
+    g_gpu_async_log.push(msg);
+    if (g_gpu_async_log.size() >= 32) {
+        f3d_flush_gpu_log();
     }
 }
 bool g_is_new_3ds = false;
@@ -1653,6 +1666,7 @@ void f3d_platform_set_stage_size(int width, int height)
 
 void f3d_platform_shutdown(void)
 {
+    f3d_flush_gpu_log();
     persist_learned_keys();
     if (g_graphics_ready && !g_apt_closing) C3D_FrameSync();
     free_deferred_sheets();

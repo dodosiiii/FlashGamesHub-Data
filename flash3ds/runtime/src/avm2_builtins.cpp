@@ -1,6 +1,8 @@
 #include "as3_amf3.hpp"
 #include "as3_filters.hpp"
 #include "as3_math.hpp"
+#include "as3_raster.hpp"
+#include "as3_xml.hpp"
 #include "as3_zlib.hpp"
 #include "avm2_vm.hpp"
 
@@ -202,6 +204,12 @@ void install_display_props(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
         li->props["bytesTotal"] = Avm2Value::make_uint(100);
         li->props["url"] = Avm2Value::make_string("app:/game.swf");
         li->props["parameters"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+        if (auto ad = v.find_class("flash.system.ApplicationDomain")) {
+            if (ad->static_object) {
+                auto ad_it = ad->static_object->props.find("currentDomain");
+                if (ad_it != ad->static_object->props.end()) li->props["applicationDomain"] = ad_it->second;
+            }
+        }
         Avm2Value val = Avm2Value::make_object(li);
         if (auto st = v.stage()) st->props["loaderInfo"] = val;
         return val;
@@ -544,23 +552,7 @@ void install_avm2_builtins(Avm2VM &vm) {
         return Avm2Value::make_int(s.obj && s.obj->is_array ? static_cast<int32_t>(s.obj->array_items.size()) : 0);
     });
     auto xml_decode_entities = [](const std::string &in) -> std::string {
-        std::string out;
-        out.reserve(in.size());
-        for (size_t i = 0; i < in.size(); ++i) {
-            if (in[i] == '&') {
-                size_t semi = in.find(';', i + 1);
-                if (semi != std::string::npos && semi - i <= 10) {
-                    std::string ent = in.substr(i + 1, semi - i - 1);
-                    if (ent == "lt") { out.push_back('<'); i = semi; continue; }
-                    if (ent == "gt") { out.push_back('>'); i = semi; continue; }
-                    if (ent == "amp") { out.push_back('&'); i = semi; continue; }
-                    if (ent == "quot") { out.push_back('"'); i = semi; continue; }
-                    if (ent == "apos") { out.push_back('\''); i = semi; continue; }
-                }
-            }
-            out.push_back(in[i]);
-        }
-        return out;
+        return f3d_as3::xml_decode_entities(in);
     };
     auto xml_parse_into = [xml_cls, xml_decode_entities](Avm2VM &v, const std::shared_ptr<Avm2Object> &root_obj, const std::string &src) {
         root_obj->text = src;
@@ -1464,6 +1456,9 @@ void install_avm2_builtins(Avm2VM &vm) {
     shape_cls->is_display_class = true;
     auto stage_cls = vm.register_native_class("flash.display", "Stage", cont_cls);
     stage_cls->is_display_class = true;
+    vm.add_native_method(stage_cls, "invalidate", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
     auto gfx_cls = vm.register_native_class("flash.display", "Graphics", obj_cls);
     vm.add_native_method(gfx_cls, "clear", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
         if (self.obj) {
@@ -2004,6 +1999,102 @@ void install_avm2_builtins(Avm2VM &vm) {
                                            sx0, sy0, rw, rh, dx0, dy0,
                                            color, alpha, strength, bx, by, q, ox, oy, hide_obj);
             self.obj->bd_version++;
+        } else if (fname == "DisplacementMapFilter") {
+            Avm2Value map_val = v.get_property(args[3], "mapBitmap");
+            if (map_val.obj && map_val.obj->is_bitmap_data) {
+                Avm2Value mp = v.get_property(args[3], "mapPoint");
+                int32_t mx = mp.obj ? v.get_property(mp, "x").to_int() : 0;
+                int32_t my = mp.obj ? v.get_property(mp, "y").to_int() : 0;
+                uint32_t cx = v.get_property(args[3], "componentX").to_uint();
+                uint32_t cy = v.get_property(args[3], "componentY").to_uint();
+                double sx = v.get_property(args[3], "scaleX").to_number();
+                double sy = v.get_property(args[3], "scaleY").to_number();
+                std::string mode_str = v.get_property(args[3], "mode").to_string();
+                int mode = 1; // wrap default
+                if (mode_str == "clamp") mode = 0;
+                else if (mode_str == "ignore") mode = 2;
+                else if (mode_str == "color") mode = 3;
+                uint32_t col = v.get_property(args[3], "color").to_uint();
+                double alpha = v.get_property(args[3], "alpha").to_number();
+                f3d_as3::filter_displacement_map(
+                    self.obj->bd_pixels, self.obj->bd_width, self.obj->bd_height,
+                    src_obj->bd_pixels, src_obj->bd_width, src_obj->bd_height,
+                    sx0, sy0, rw, rh, dx0, dy0,
+                    map_val.obj->bd_pixels, map_val.obj->bd_width, map_val.obj->bd_height,
+                    mx, my, cx, cy, sx, sy, mode, col, alpha);
+                self.obj->bd_version++;
+            }
+        } else if (fname == "ConvolutionFilter") {
+            int32_t mat_x = static_cast<int32_t>(v.get_property(args[3], "matrixX").to_number());
+            int32_t mat_y = static_cast<int32_t>(v.get_property(args[3], "matrixY").to_number());
+            Avm2Value mv = v.get_property(args[3], "matrix");
+            std::vector<double> mat;
+            if (mv.obj && mv.obj->is_array) {
+                mat.reserve(mv.obj->array_items.size());
+                for (const auto &item : mv.obj->array_items) mat.push_back(item.to_number());
+            }
+            double divisor = v.get_property(args[3], "divisor").to_number();
+            double bias = v.get_property(args[3], "bias").to_number();
+            bool preserve_alpha = v.get_property(args[3], "preserveAlpha").to_bool();
+            bool clamp_edges = v.get_property(args[3], "clamp").to_bool();
+            uint32_t col = v.get_property(args[3], "color").to_uint();
+            double alpha = v.get_property(args[3], "alpha").to_number();
+            f3d_as3::filter_convolution(
+                self.obj->bd_pixels, self.obj->bd_width, self.obj->bd_height,
+                src_obj->bd_pixels, src_obj->bd_width, src_obj->bd_height,
+                sx0, sy0, rw, rh, dx0, dy0,
+                mat_x, mat_y, mat, divisor, bias, preserve_alpha, clamp_edges, col, alpha);
+            self.obj->bd_version++;
+        } else if (fname == "BevelFilter") {
+            double dist = v.get_property(args[3], "distance").to_number();
+            double rad = v.get_property(args[3], "angle").to_number() * (3.14159265358979323846 / 180.0);
+            int32_t ox = static_cast<int32_t>(std::round(std::cos(rad) * dist));
+            int32_t oy = static_cast<int32_t>(std::round(std::sin(rad) * dist));
+            uint32_t hi_col = v.get_property(args[3], "highlightColor").to_uint();
+            double hi_alpha = v.get_property(args[3], "highlightAlpha").to_number();
+            uint32_t sh_col = v.get_property(args[3], "shadowColor").to_uint();
+            double sh_alpha = v.get_property(args[3], "shadowAlpha").to_number();
+            double bx = v.get_property(args[3], "blurX").to_number();
+            double by = v.get_property(args[3], "blurY").to_number();
+            double strength = v.get_property(args[3], "strength").to_number();
+            int32_t q = v.get_property(args[3], "quality").to_int();
+            bool knockout = v.get_property(args[3], "knockout").to_bool();
+            f3d_as3::filter_bevel(
+                self.obj->bd_pixels, self.obj->bd_width, self.obj->bd_height,
+                src_obj->bd_pixels, src_obj->bd_width, src_obj->bd_height,
+                sx0, sy0, rw, rh, dx0, dy0,
+                hi_col, hi_alpha, sh_col, sh_alpha,
+                bx, by, strength, q, ox, oy, knockout);
+            self.obj->bd_version++;
+        } else if (fname == "GradientGlowFilter" || fname == "GradientBevelFilter") {
+            double dist = v.get_property(args[3], "distance").to_number();
+            double rad = v.get_property(args[3], "angle").to_number() * (3.14159265358979323846 / 180.0);
+            int32_t ox = static_cast<int32_t>(std::round(std::cos(rad) * dist));
+            int32_t oy = static_cast<int32_t>(std::round(std::sin(rad) * dist));
+            double bx = v.get_property(args[3], "blurX").to_number();
+            double by = v.get_property(args[3], "blurY").to_number();
+            double strength = v.get_property(args[3], "strength").to_number();
+            int32_t q = v.get_property(args[3], "quality").to_int();
+            bool knockout = v.get_property(args[3], "knockout").to_bool();
+            std::vector<uint32_t> colors;
+            std::vector<double> alphas, ratios;
+            Avm2Value cv = v.get_property(args[3], "colors");
+            Avm2Value av = v.get_property(args[3], "alphas");
+            Avm2Value rv = v.get_property(args[3], "ratios");
+            if (cv.obj && cv.obj->is_array)
+                for (const auto &it : cv.obj->array_items) colors.push_back(it.to_uint());
+            if (av.obj && av.obj->is_array)
+                for (const auto &it : av.obj->array_items) alphas.push_back(it.to_number());
+            if (rv.obj && rv.obj->is_array)
+                for (const auto &it : rv.obj->array_items) ratios.push_back(it.to_number());
+            f3d_as3::GradientRamp ramp;
+            ramp.build(colors, alphas, ratios, f3d_as3::GradientSpread::Pad, false);
+            f3d_as3::filter_gradient_effect(
+                self.obj->bd_pixels, self.obj->bd_width, self.obj->bd_height,
+                src_obj->bd_pixels, src_obj->bd_width, src_obj->bd_height,
+                sx0, sy0, rw, rh, dx0, dy0,
+                ramp.lut.data(), bx, by, strength, q, ox, oy, knockout);
+            self.obj->bd_version++;
         } else {
             v.record_compat("AVM2.BitmapData.applyFilter:" + fname);
         }
@@ -2157,6 +2248,193 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.add_native_method(bd_cls, "unlock", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
         return Avm2Value::make_undefined();
     });
+    vm.add_native_method(bd_cls, "perlinNoise", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 4) return Avm2Value::make_undefined();
+        double base_x = a[0].to_number();
+        double base_y = a[1].to_number();
+        uint32_t octaves = std::max<uint32_t>(1u, a[2].to_uint());
+        int32_t seed = a[3].to_int();
+        bool stitch = a.size() > 4 && a[4].to_bool();
+        bool fractal = a.size() > 5 && a[5].to_bool();
+        uint32_t channels = a.size() > 6 ? a[6].to_uint() : 7u;
+        bool gray = a.size() > 7 && a[7].to_bool();
+        std::vector<std::pair<double, double>> offsets;
+        if (a.size() > 8 && a[8].obj && a[8].obj->is_array) {
+            for (const auto &pt : a[8].obj->array_items) {
+                if (pt.obj) {
+                    offsets.emplace_back(v.get_property(pt, "x").to_number(),
+                                         v.get_property(pt, "y").to_number());
+                }
+            }
+        }
+        f3d_as3::perlin_noise(s.obj->bd_pixels, s.obj->bd_width, s.obj->bd_height,
+                              s.obj->bd_transparent, base_x, base_y, octaves, seed,
+                              stitch, fractal, channels, gray, offsets);
+        s.obj->bd_version++;
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "noise", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.empty()) return Avm2Value::make_undefined();
+        int32_t seed = a[0].to_int();
+        uint8_t low = static_cast<uint8_t>(std::max(0, std::min(255, a.size() > 1 ? a[1].to_int() : 0)));
+        uint8_t high = static_cast<uint8_t>(std::max(0, std::min(255, a.size() > 2 ? a[2].to_int() : 255)));
+        uint32_t channels = a.size() > 3 ? a[3].to_uint() : 7u;
+        bool gray = a.size() > 4 && a[4].to_bool();
+        f3d_as3::bitmap_noise(s.obj->bd_pixels, s.obj->bd_width, s.obj->bd_height,
+                              s.obj->bd_transparent, seed, low, high, channels, gray);
+        s.obj->bd_version++;
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "scroll", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 2) return Avm2Value::make_undefined();
+        int32_t dx = a[0].to_int(), dy = a[1].to_int();
+        if (dx == 0 && dy == 0) return Avm2Value::make_undefined();
+        const int32_t w = static_cast<int32_t>(s.obj->bd_width);
+        const int32_t h = static_cast<int32_t>(s.obj->bd_height);
+        std::vector<uint32_t> copy = s.obj->bd_pixels;
+        for (int32_t y = 0; y < h; ++y) {
+            int32_t sy = y - dy;
+            if (sy < 0 || sy >= h) continue;
+            for (int32_t x = 0; x < w; ++x) {
+                int32_t sx = x - dx;
+                if (sx < 0 || sx >= w) continue;
+                s.obj->bd_pixels[static_cast<size_t>(y) * w + x] = copy[static_cast<size_t>(sy) * w + sx];
+            }
+        }
+        s.obj->bd_version++;
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "merge", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 7 || !a[0].obj || !a[0].obj->is_bitmap_data)
+            return Avm2Value::make_undefined();
+        auto src = a[0].obj;
+        int32_t sx0 = a[1].obj ? v.get_property(a[1], "x").to_int() : 0;
+        int32_t sy0 = a[1].obj ? v.get_property(a[1], "y").to_int() : 0;
+        int32_t rw = a[1].obj ? v.get_property(a[1], "width").to_int() : static_cast<int32_t>(src->bd_width);
+        int32_t rh = a[1].obj ? v.get_property(a[1], "height").to_int() : static_cast<int32_t>(src->bd_height);
+        int32_t dx0 = a[2].obj ? v.get_property(a[2], "x").to_int() : 0;
+        int32_t dy0 = a[2].obj ? v.get_property(a[2], "y").to_int() : 0;
+        uint32_t rm = std::min<uint32_t>(256u, a[3].to_uint());
+        uint32_t gm = std::min<uint32_t>(256u, a[4].to_uint());
+        uint32_t bm = std::min<uint32_t>(256u, a[5].to_uint());
+        uint32_t am = std::min<uint32_t>(256u, a[6].to_uint());
+        for (int32_t y = 0; y < rh; ++y) {
+            int32_t sy = sy0 + y, dy = dy0 + y;
+            if (sy < 0 || sy >= static_cast<int32_t>(src->bd_height) || dy < 0 || dy >= static_cast<int32_t>(s.obj->bd_height)) continue;
+            for (int32_t x = 0; x < rw; ++x) {
+                int32_t sx = sx0 + x, dx = dx0 + x;
+                if (sx < 0 || sx >= static_cast<int32_t>(src->bd_width) || dx < 0 || dx >= static_cast<int32_t>(s.obj->bd_width)) continue;
+                uint32_t sp = src->bd_pixels[static_cast<size_t>(sy) * src->bd_width + sx];
+                uint32_t dp = s.obj->bd_pixels[static_cast<size_t>(dy) * s.obj->bd_width + dx];
+                uint32_t oa = ((((sp >> 24) & 0xFFu) * am) + (((dp >> 24) & 0xFFu) * (256u - am))) >> 8;
+                uint32_t or_ = ((((sp >> 16) & 0xFFu) * rm) + (((dp >> 16) & 0xFFu) * (256u - rm))) >> 8;
+                uint32_t og = ((((sp >> 8) & 0xFFu) * gm) + (((dp >> 8) & 0xFFu) * (256u - gm))) >> 8;
+                uint32_t ob = (((sp & 0xFFu) * bm) + ((dp & 0xFFu) * (256u - bm))) >> 8;
+                if (!s.obj->bd_transparent) oa = 255u;
+                s.obj->bd_pixels[static_cast<size_t>(dy) * s.obj->bd_width + dx] = (oa << 24) | (or_ << 16) | (og << 8) | ob;
+            }
+        }
+        s.obj->bd_version++;
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(bd_cls, "threshold", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 5 || !a[0].obj || !a[0].obj->is_bitmap_data)
+            return Avm2Value::make_uint(0);
+        auto src = a[0].obj;
+        int32_t sx0 = a[1].obj ? v.get_property(a[1], "x").to_int() : 0;
+        int32_t sy0 = a[1].obj ? v.get_property(a[1], "y").to_int() : 0;
+        int32_t rw = a[1].obj ? v.get_property(a[1], "width").to_int() : static_cast<int32_t>(src->bd_width);
+        int32_t rh = a[1].obj ? v.get_property(a[1], "height").to_int() : static_cast<int32_t>(src->bd_height);
+        int32_t dx0 = a[2].obj ? v.get_property(a[2], "x").to_int() : 0;
+        int32_t dy0 = a[2].obj ? v.get_property(a[2], "y").to_int() : 0;
+        std::string op = a[3].to_string();
+        uint32_t thresh = a[4].to_uint();
+        uint32_t color = a.size() > 5 ? a[5].to_uint() : 0u;
+        uint32_t mask = a.size() > 6 ? a[6].to_uint() : 0xFFFFFFFFu;
+        bool copy_src = a.size() > 7 && a[7].to_bool();
+        if (!s.obj->bd_transparent) color |= 0xFF000000u;
+        uint32_t masked_t = thresh & mask;
+        uint32_t hits = 0u;
+        for (int32_t y = 0; y < rh; ++y) {
+            int32_t sy = sy0 + y, dy = dy0 + y;
+            if (sy < 0 || sy >= static_cast<int32_t>(src->bd_height) || dy < 0 || dy >= static_cast<int32_t>(s.obj->bd_height)) continue;
+            for (int32_t x = 0; x < rw; ++x) {
+                int32_t sx = sx0 + x, dx = dx0 + x;
+                if (sx < 0 || sx >= static_cast<int32_t>(src->bd_width) || dx < 0 || dx >= static_cast<int32_t>(s.obj->bd_width)) continue;
+                uint32_t sp = src->bd_pixels[static_cast<size_t>(sy) * src->bd_width + sx];
+                uint32_t sv = sp & mask;
+                bool match = false;
+                if (op == "==") match = (sv == masked_t);
+                else if (op == "!=") match = (sv != masked_t);
+                else if (op == "<") match = (sv < masked_t);
+                else if (op == "<=") match = (sv <= masked_t);
+                else if (op == ">") match = (sv > masked_t);
+                else if (op == ">=") match = (sv >= masked_t);
+                if (match) {
+                    s.obj->bd_pixels[static_cast<size_t>(dy) * s.obj->bd_width + dx] = color;
+                    ++hits;
+                } else if (copy_src) {
+                    s.obj->bd_pixels[static_cast<size_t>(dy) * s.obj->bd_width + dx] = sp;
+                }
+            }
+        }
+        if (hits > 0 || copy_src) s.obj->bd_version++;
+        return Avm2Value::make_uint(hits);
+    });
+    vm.add_native_method(bd_cls, "getPixels", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        auto ba = v.create_object(v.find_class("flash.utils.ByteArray"));
+        ba->is_byte_array = true;
+        if (!s.obj || !s.obj->is_bitmap_data || a.empty()) return Avm2Value::make_object(ba);
+        int32_t rx = v.get_property(a[0], "x").to_int();
+        int32_t ry = v.get_property(a[0], "y").to_int();
+        int32_t rw = v.get_property(a[0], "width").to_int();
+        int32_t rh = v.get_property(a[0], "height").to_int();
+        for (int32_t y = ry; y < ry + rh; ++y) {
+            if (y < 0 || y >= static_cast<int32_t>(s.obj->bd_height)) continue;
+            for (int32_t x = rx; x < rx + rw; ++x) {
+                if (x < 0 || x >= static_cast<int32_t>(s.obj->bd_width)) continue;
+                uint32_t px = s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + x];
+                ba->bytes.push_back(static_cast<uint8_t>((px >> 24) & 0xFFu));
+                ba->bytes.push_back(static_cast<uint8_t>((px >> 16) & 0xFFu));
+                ba->bytes.push_back(static_cast<uint8_t>((px >> 8) & 0xFFu));
+                ba->bytes.push_back(static_cast<uint8_t>(px & 0xFFu));
+            }
+        }
+        return Avm2Value::make_object(ba);
+    });
+    vm.add_native_method(bd_cls, "setPixels", [](Avm2VM &v, const Avm2Value &s, const std::vector<Avm2Value> &a) {
+        if (!s.obj || !s.obj->is_bitmap_data || a.size() < 2 || !a[1].obj || !a[1].obj->is_byte_array)
+            return Avm2Value::make_undefined();
+        auto ba = a[1].obj;
+        int32_t rx = v.get_property(a[0], "x").to_int();
+        int32_t ry = v.get_property(a[0], "y").to_int();
+        int32_t rw = v.get_property(a[0], "width").to_int();
+        int32_t rh = v.get_property(a[0], "height").to_int();
+        for (int32_t y = ry; y < ry + rh; ++y) {
+            if (y < 0 || y >= static_cast<int32_t>(s.obj->bd_height)) continue;
+            for (int32_t x = rx; x < rx + rw; ++x) {
+                if (x < 0 || x >= static_cast<int32_t>(s.obj->bd_width)) continue;
+                if (ba->byte_pos + 4 > ba->bytes.size()) break;
+                uint32_t px = 0;
+                if (ba->big_endian) {
+                    px = (static_cast<uint32_t>(ba->bytes[ba->byte_pos]) << 24) |
+                         (static_cast<uint32_t>(ba->bytes[ba->byte_pos + 1]) << 16) |
+                         (static_cast<uint32_t>(ba->bytes[ba->byte_pos + 2]) << 8) |
+                         static_cast<uint32_t>(ba->bytes[ba->byte_pos + 3]);
+                } else {
+                    px = static_cast<uint32_t>(ba->bytes[ba->byte_pos]) |
+                         (static_cast<uint32_t>(ba->bytes[ba->byte_pos + 1]) << 8) |
+                         (static_cast<uint32_t>(ba->bytes[ba->byte_pos + 2]) << 16) |
+                         (static_cast<uint32_t>(ba->bytes[ba->byte_pos + 3]) << 24);
+                }
+                ba->byte_pos += 4;
+                if (!s.obj->bd_transparent) px |= 0xFF000000u;
+                s.obj->bd_pixels[static_cast<size_t>(y) * s.obj->bd_width + x] = px;
+            }
+        }
+        s.obj->bd_version++;
+        return Avm2Value::make_undefined();
+    });
     vm.register_native_class("flash.display", "SimpleButton", inter_cls)->is_display_class = true;
     auto loader_cls = vm.register_native_class("flash.display", "Loader", cont_cls);
     loader_cls->is_display_class = true;
@@ -2198,7 +2476,19 @@ void install_avm2_builtins(Avm2VM &vm) {
         if (self.obj) self.obj->children.clear();
         return Avm2Value::make_undefined();
     });
-    vm.register_native_class("flash.display", "LoaderInfo", ed_cls);
+    auto li_cls = vm.register_native_class("flash.display", "LoaderInfo", ed_cls);
+    vm.add_native_getter(li_cls, "applicationDomain", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        if (auto ad = v.find_class("flash.system.ApplicationDomain")) {
+            if (ad->static_object) {
+                auto it = ad->static_object->props.find("currentDomain");
+                if (it != ad->static_object->props.end() && !it->second.is_null_or_undefined()) {
+                    return it->second;
+                }
+            }
+            return Avm2Value::make_object(v.create_object(ad));
+        }
+        return Avm2Value::make_null();
+    });
     vm.register_native_class("flash.display", "StageScaleMode", obj_cls);
     vm.register_native_class("flash.display", "StageAlign", obj_cls);
     vm.register_native_class("flash.display", "StageQuality", obj_cls);

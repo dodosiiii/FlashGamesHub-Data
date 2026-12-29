@@ -912,6 +912,10 @@ std::shared_ptr<Avm2Object> Avm2VM::instantiate_document_class(
         stage_->children.push_back(root_);
         root_->parent = stage_;
     }
+    if (on_symbol_created && populating_symbols_.insert(root_->symbol_id).second) {
+        on_symbol_created(root_, root_->symbol_id);
+        populating_symbols_.erase(root_->symbol_id);
+    }
     Avm2Value obj_val = Avm2Value::make_object(obj);
     if (cls->native_ctor) {
         Avm2Value r = cls->native_ctor(*this, obj_val, {});
@@ -1614,6 +1618,32 @@ void Avm2VM::set_property(const Avm2Value &obj_val, const std::string &name, con
                     return;
                 }
             }
+            // Match get_property: write static traits when `obj` is a class's static_object
+            if (obj->cls->static_object == obj) {
+                if (const auto *tb = obj->cls->find_static_trait(name)) {
+                    if (tb->kind == TRAIT_Slot || tb->kind == TRAIT_Const) {
+                        if (tb->slot_id >= obj->slots.size()) {
+                            obj->slots.resize(tb->slot_id + 1, Avm2Value::make_undefined());
+                        }
+                        obj->slots[tb->slot_id] = val;
+                        return;
+                    }
+                    if (tb->native_set) {
+                        tb->native_set(*this, Avm2Value::make_class(obj->cls), {val});
+                        return;
+                    }
+                    if (tb->has_setter && tb->setter_abc) {
+                        execute_method(*tb->setter_abc, tb->setter_method, Avm2Value::make_class(obj->cls), {val},
+                                       obj->cls->captured_scope, obj->cls);
+                        return;
+                    }
+                    if (tb->kind == TRAIT_Setter && tb->abc) {
+                        execute_method(*tb->abc, tb->method_index, Avm2Value::make_class(obj->cls), {val},
+                                       obj->cls->captured_scope, obj->cls);
+                        return;
+                    }
+                }
+            }
             const auto proxy_class = find_class("flash.utils.Proxy");
             for (auto cls = obj->cls; cls && proxy_class; cls = cls->super_class) {
                 if (cls == proxy_class) {
@@ -1655,6 +1685,28 @@ Avm2Value Avm2VM::call_property(const Avm2Value &obj_val, const std::string &nam
                 }
                 call_depth_--;
                 return res;
+            }
+        }
+        if (cls->static_object == obj_val.obj) {
+            if (const auto *tb = cls->find_static_trait(name)) {
+                if (tb->kind == TRAIT_Method) {
+                    stats_.calls_executed++;
+                    if (call_depth_ >= kMaxCallDepth) {
+                        record_compat("AVM2.stack_overflow");
+                        return Avm2Value::make_undefined();
+                    }
+                    call_depth_++;
+                    Avm2Value res;
+                    Avm2Value cls_val = Avm2Value::make_class(cls);
+                    if (tb->native_method) {
+                        res = tb->native_method(*this, cls_val, args);
+                    } else if (tb->abc) {
+                        res = execute_method(*tb->abc, tb->method_index, cls_val, args,
+                                             cls->captured_scope, cls);
+                    }
+                    call_depth_--;
+                    return res;
+                }
             }
         }
     } else if (obj_val.type == Avm2ValueType::Class && obj_val.cls) {
@@ -1763,6 +1815,11 @@ Avm2Value Avm2VM::construct_class(const std::shared_ptr<Avm2Class> &cls,
         }
         cur = cur->super_class.get();
     }
+    if (obj->is_display_object && obj->symbol_id != 0 && on_symbol_created &&
+        populating_symbols_.insert(obj->symbol_id).second) {
+        on_symbol_created(obj, obj->symbol_id);
+        populating_symbols_.erase(obj->symbol_id);
+    }
     Avm2Value obj_val = Avm2Value::make_object(obj);
     if (cls->native_ctor) {
         Avm2Value r = cls->native_ctor(*this, obj_val, args);
@@ -1787,7 +1844,9 @@ std::shared_ptr<Avm2Object> Avm2VM::find_property_owner(
         }
         if (sc->cls) {
             if (sc->cls->find_instance_trait(name)) return sc;
-            if (sc->cls->find_static_trait(name)) return sc;
+            if (sc->cls->find_static_trait(name)) {
+                return sc->cls->static_object ? sc->cls->static_object : sc;
+            }
         }
     }
     if (global_->props.find(name) != global_->props.end()) return global_;
@@ -2589,8 +2648,11 @@ Avm2Value Avm2VM::execute_method(
             case 0x6C: { // getslot
                 uint32_t sid = 0; read_u30(code, code_len, ip, sid);
                 Avm2Value obj = pop();
-                if (obj.type == Avm2ValueType::Object && obj.obj && sid < obj.obj->slots.size()) {
-                    push(obj.obj->slots[sid]);
+                std::shared_ptr<Avm2Object> target;
+                if (obj.type == Avm2ValueType::Object) target = obj.obj;
+                else if (obj.type == Avm2ValueType::Class && obj.cls) target = obj.cls->static_object;
+                if (target && sid < target->slots.size()) {
+                    push(target->slots[sid]);
                 } else {
                     push(Avm2Value::make_undefined());
                 }
@@ -2600,9 +2662,12 @@ Avm2Value Avm2VM::execute_method(
                 uint32_t sid = 0; read_u30(code, code_len, ip, sid);
                 Avm2Value val = pop();
                 Avm2Value obj = pop();
-                if (obj.type == Avm2ValueType::Object && obj.obj) {
-                    if (sid >= obj.obj->slots.size()) obj.obj->slots.resize(sid + 1, Avm2Value::make_undefined());
-                    obj.obj->slots[sid] = std::move(val);
+                std::shared_ptr<Avm2Object> target;
+                if (obj.type == Avm2ValueType::Object) target = obj.obj;
+                else if (obj.type == Avm2ValueType::Class && obj.cls) target = obj.cls->static_object;
+                if (target) {
+                    if (sid >= target->slots.size()) target->slots.resize(sid + 1, Avm2Value::make_undefined());
+                    target->slots[sid] = std::move(val);
                 }
                 break;
             }
