@@ -50,13 +50,8 @@ double Avm2Value::to_number() const {
             return static_cast<double>(num.u);
         case Avm2ValueType::Number:
             return num.d;
-        case Avm2ValueType::String: {
-            if (str.empty()) return 0.0;
-            char *end = nullptr;
-            double v = std::strtod(str.c_str(), &end);
-            if (end == str.c_str()) return std::numeric_limits<double>::quiet_NaN();
-            return v;
-        }
+        case Avm2ValueType::String:
+            return f3d_as3::as3_str_num(str.c_str());
         default:
             return std::numeric_limits<double>::quiet_NaN();
     }
@@ -104,14 +99,7 @@ std::string Avm2Value::to_string() const {
             std::snprintf(buf, sizeof(buf), "%u", static_cast<unsigned int>(num.u));
             return buf;
         case Avm2ValueType::Number:
-            if (std::isnan(num.d)) return "NaN";
-            if (std::isinf(num.d)) return num.d > 0 ? "Infinity" : "-Infinity";
-            if (num.d == std::trunc(num.d) && std::fabs(num.d) < 1e15) {
-                std::snprintf(buf, sizeof(buf), "%.0f", num.d);
-            } else {
-                std::snprintf(buf, sizeof(buf), "%.15g", num.d);
-            }
-            return buf;
+            return f3d_as3::as3_num_str_base10(num.d);
         case Avm2ValueType::String:
             return str;
         case Avm2ValueType::Object:
@@ -230,6 +218,10 @@ Avm2VM::~Avm2VM() = default;
 
 void Avm2VM::register_builtins() {
     install_avm2_builtins(*this);
+    cls_string_ = find_class("String");
+    cls_number_ = find_class("Number");
+    cls_boolean_ = find_class("Boolean");
+    cls_function_ = find_class("Function");
 }
 
 std::shared_ptr<Avm2Class> Avm2VM::register_native_class(
@@ -1001,6 +993,11 @@ void Avm2VM::dispatch_enter_frame(double now_ms) {
         }
         dispatch_event(o, "enterFrame");
     }
+    // Periodic safe-point GC between frames (adapted from flashporter/as3/as3gc.c).
+    if (++frames_since_gc_ >= 120 || tracked_objects_.size() > 4096) {
+        frames_since_gc_ = 0;
+        collect_cycles();
+    }
 }
 
 void Avm2VM::register_timer(const std::shared_ptr<Avm2Object> &t) {
@@ -1164,6 +1161,19 @@ size_t Avm2VM::collect_cycles() {
     return freed;
 }
 
+std::map<std::string, size_t> Avm2VM::memory_census() const {
+    std::map<std::string, size_t> counts;
+    for (const auto &w : tracked_objects_) {
+        if (auto o = w.lock()) {
+            const std::string key = (o->cls && !o->cls->full_name.empty())
+                                        ? o->cls->full_name
+                                        : (o->cls ? o->cls->name : std::string("<anonymous>"));
+            counts[key]++;
+        }
+    }
+    return counts;
+}
+
 std::shared_ptr<Avm2Object> Avm2VM::hit_test(double x, double y) const {
     std::unordered_set<const Avm2Object *> visited;
     std::function<std::shared_ptr<Avm2Object>(const std::shared_ptr<Avm2Object> &, double, double, double, double, double)> probe =
@@ -1284,10 +1294,63 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
         return Avm2Value::make_undefined();
     }
     if (obj_val.type == Avm2ValueType::String) {
-        if (name == "length") return Avm2Value::make_int(static_cast<int32_t>(obj_val.str.size()));
-        auto scls = find_class("String");
+        if (name == "length") {
+            return Avm2Value::make_int(static_cast<int32_t>(f3d_as3::as3_utf16_len(obj_val.str)));
+        }
+        auto scls = cls_string_ ? cls_string_ : find_class("String");
         if (scls) {
             if (const auto *tb = scls->find_instance_trait(name)) {
+                if (tb->native_method) {
+                    auto fn = std::make_shared<Avm2Function>();
+                    fn->name = name;
+                    fn->is_native = true;
+                    fn->native_fn = tb->native_method;
+                    fn->is_bound = true;
+                    fn->bound_this = obj_val;
+                    return Avm2Value::make_function(fn);
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    }
+    if (obj_val.is_numeric()) {
+        auto ncls = cls_number_ ? cls_number_ : find_class("Number");
+        if (ncls) {
+            if (const auto *tb = ncls->find_instance_trait(name)) {
+                if (tb->native_method) {
+                    auto fn = std::make_shared<Avm2Function>();
+                    fn->name = name;
+                    fn->is_native = true;
+                    fn->native_fn = tb->native_method;
+                    fn->is_bound = true;
+                    fn->bound_this = obj_val;
+                    return Avm2Value::make_function(fn);
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    }
+    if (obj_val.type == Avm2ValueType::Bool) {
+        auto bcls = cls_boolean_ ? cls_boolean_ : find_class("Boolean");
+        if (bcls) {
+            if (const auto *tb = bcls->find_instance_trait(name)) {
+                if (tb->native_method) {
+                    auto fn = std::make_shared<Avm2Function>();
+                    fn->name = name;
+                    fn->is_native = true;
+                    fn->native_fn = tb->native_method;
+                    fn->is_bound = true;
+                    fn->bound_this = obj_val;
+                    return Avm2Value::make_function(fn);
+                }
+            }
+        }
+        return Avm2Value::make_undefined();
+    }
+    if (obj_val.type == Avm2ValueType::Function && obj_val.fn) {
+        auto fcls = cls_function_ ? cls_function_ : find_class("Function");
+        if (fcls) {
+            if (const auto *tb = fcls->find_instance_trait(name)) {
                 if (tb->native_method) {
                     auto fn = std::make_shared<Avm2Function>();
                     fn->name = name;
@@ -1570,6 +1633,72 @@ Avm2Value Avm2VM::call_property(const Avm2Value &obj_val, const std::string &nam
     if (obj_val.is_null_or_undefined()) {
         record_compat("AVM2.call_on_null:" + name);
         return Avm2Value::make_undefined();
+    }
+    // Zero-allocation fast path for trait methods (avoids creating a temporary Avm2Function
+    // on every method call — big win on 3DS ARM11 allocator overhead).
+    if (obj_val.type == Avm2ValueType::Object && obj_val.obj && obj_val.obj->cls) {
+        const auto &cls = obj_val.obj->cls;
+        if (const auto *tb = cls->find_instance_trait(name)) {
+            if (tb->kind == TRAIT_Method) {
+                stats_.calls_executed++;
+                if (call_depth_ >= kMaxCallDepth) {
+                    record_compat("AVM2.stack_overflow");
+                    return Avm2Value::make_undefined();
+                }
+                call_depth_++;
+                Avm2Value res;
+                if (tb->native_method) {
+                    res = tb->native_method(*this, obj_val, args);
+                } else if (tb->abc) {
+                    res = execute_method(*tb->abc, tb->method_index, obj_val, args,
+                                         cls->captured_scope, cls);
+                }
+                call_depth_--;
+                return res;
+            }
+        }
+    } else if (obj_val.type == Avm2ValueType::Class && obj_val.cls) {
+        const auto &cls = obj_val.cls;
+        if (const auto *tb = cls->find_static_trait(name)) {
+            if (tb->kind == TRAIT_Method) {
+                stats_.calls_executed++;
+                if (call_depth_ >= kMaxCallDepth) {
+                    record_compat("AVM2.stack_overflow");
+                    return Avm2Value::make_undefined();
+                }
+                call_depth_++;
+                Avm2Value res;
+                if (tb->native_method) {
+                    res = tb->native_method(*this, obj_val, args);
+                } else if (tb->abc) {
+                    res = execute_method(*tb->abc, tb->method_index, obj_val, args,
+                                         cls->captured_scope, cls);
+                }
+                call_depth_--;
+                return res;
+            }
+        }
+    } else {
+        const std::shared_ptr<Avm2Class> *pcls = nullptr;
+        if (obj_val.type == Avm2ValueType::String) pcls = &cls_string_;
+        else if (obj_val.is_numeric()) pcls = &cls_number_;
+        else if (obj_val.type == Avm2ValueType::Bool) pcls = &cls_boolean_;
+        else if (obj_val.type == Avm2ValueType::Function && obj_val.fn) pcls = &cls_function_;
+        if (pcls && *pcls) {
+            if (const auto *tb = (*pcls)->find_instance_trait(name)) {
+                if (tb->native_method) {
+                    stats_.calls_executed++;
+                    if (call_depth_ >= kMaxCallDepth) {
+                        record_compat("AVM2.stack_overflow");
+                        return Avm2Value::make_undefined();
+                    }
+                    call_depth_++;
+                    Avm2Value res = tb->native_method(*this, obj_val, args);
+                    call_depth_--;
+                    return res;
+                }
+            }
+        }
     }
     Avm2Value prop = get_property(obj_val, name);
     if (prop.type == Avm2ValueType::Function && prop.fn) {

@@ -1,7 +1,9 @@
+#include "as3_math.hpp"
 #include "avm2_abc.hpp"
 #include "avm2_vm.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -315,6 +317,250 @@ static int run_unit_tests() {
     });
     assert(vm.call_property(r, "intersects", {r2}).to_bool() == true);
     assert(vm.call_property(r, "contains", {Avm2Value::make_int(2), Avm2Value::make_int(2)}).to_bool() == true);
+
+    // AS3 Number/String coercion & parseInt/parseFloat (flashporter/as3 semantics)
+    assert(Avm2Value::make_string("").to_number() == 0.0);
+    assert(Avm2Value::make_string("   \t\n").to_number() == 0.0);
+    assert(Avm2Value::make_string("0xFF").to_number() == 255.0);
+    assert(std::isnan(Avm2Value::make_string("123abc").to_number()));
+    assert(std::isnan(Avm2Value::make_string("inf").to_number()));
+    assert(std::isinf(Avm2Value::make_string("-Infinity").to_number()) &&
+           Avm2Value::make_string("-Infinity").to_number() < 0.0);
+
+    auto g = Avm2Value::make_object(vm.global());
+    assert(vm.call_property(g, "parseFloat", {Avm2Value::make_string("3.5e2px")}).to_number() == 350.0);
+    assert(vm.call_property(g, "parseFloat", {Avm2Value::make_string("0x10")}).to_number() == 0.0);
+    assert(std::isnan(vm.call_property(g, "parseFloat", {Avm2Value::make_string("")}).to_number()));
+    assert(std::isnan(vm.call_property(g, "parseFloat", {Avm2Value::make_string("abc")}).to_number()));
+    assert(std::isinf(vm.call_property(g, "parseFloat", {Avm2Value::make_string("-Infinity")}).to_number()));
+
+    assert(std::isnan(vm.call_property(g, "parseInt", {}).to_number()));
+    assert(std::isnan(vm.call_property(g, "parseInt", {Avm2Value::make_string("")}).to_number()));
+    assert(vm.call_property(g, "parseInt", {Avm2Value::make_string("08")}).to_number() == 8.0);
+    assert(vm.call_property(g, "parseInt", {Avm2Value::make_string("0xFF")}).to_number() == 255.0);
+    assert(vm.call_property(g, "parseInt", {Avm2Value::make_string("ff"), Avm2Value::make_int(16)}).to_number() == 255.0);
+    assert(vm.call_property(g, "parseInt", {Avm2Value::make_string("101"), Avm2Value::make_int(2)}).to_number() == 5.0);
+    assert(std::isnan(vm.call_property(g, "parseInt", {Avm2Value::make_string("12"), Avm2Value::make_int(99)}).to_number()));
+
+    // Number / Boolean primitive methods
+    assert(vm.call_property(Avm2Value::make_int(255), "toString", {Avm2Value::make_int(16)}).to_string() == "ff");
+    assert(vm.call_property(Avm2Value::make_number(3.75), "toString", {Avm2Value::make_int(2)}).to_string() == "11");
+    assert(vm.call_property(Avm2Value::make_number(2.5), "toFixed", {Avm2Value::make_int(0)}).to_string() == "3");
+    assert(vm.call_property(Avm2Value::make_number(-0.0), "toFixed", {Avm2Value::make_int(2)}).to_string() == "0.00");
+    assert(vm.call_property(Avm2Value::make_number(12.345), "toFixed", {Avm2Value::make_int(2)}).to_string() == "12.35");
+    assert(vm.call_property(Avm2Value::make_number(12.5), "valueOf", {}).to_number() == 12.5);
+    assert(vm.call_property(Avm2Value::make_bool(true), "toString", {}).to_string() == "true");
+    assert(vm.call_property(Avm2Value::make_bool(false), "valueOf", {}).to_bool() == false);
+
+    // Function.call / Function.apply
+    auto add_fn = std::make_shared<Avm2Function>();
+    add_fn->is_native = true;
+    add_fn->native_fn = [](Avm2VM &inner, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        double base = self.obj ? inner.get_property(self, "base").to_number() : 0.0;
+        double sum = base;
+        for (const auto &a : args) sum += a.to_number();
+        return Avm2Value::make_number(sum);
+    };
+    auto ctx_obj = Avm2Value::make_object(vm.create_object(vm.find_class("Object")));
+    vm.set_property(ctx_obj, "base", Avm2Value::make_int(10));
+    assert(vm.call_property(Avm2Value::make_function(add_fn), "call",
+                            {ctx_obj, Avm2Value::make_int(2), Avm2Value::make_int(3)}).to_number() == 15.0);
+    auto apply_args = Avm2Value::make_object(vm.create_array({Avm2Value::make_int(4), Avm2Value::make_int(5)}));
+    assert(vm.call_property(Avm2Value::make_function(add_fn), "apply",
+                            {ctx_obj, apply_args}).to_number() == 19.0);
+
+    // Array join/slice/unshift/reverse/concat/lastIndexOf/sort
+    auto test_arr = Avm2Value::make_object(vm.create_array({
+        Avm2Value::make_int(10), Avm2Value::make_null(), Avm2Value::make_undefined(), Avm2Value::make_int(2)
+    }));
+    assert(vm.call_property(test_arr, "join", {Avm2Value::make_string(",")}).to_string() == "10,,,2");
+    auto tail = vm.call_property(test_arr, "slice", {Avm2Value::make_int(-2)});
+    assert(tail.obj && tail.obj->array_items.size() == 2 && tail.obj->array_items[1].to_int() == 2);
+    auto sort_arr = Avm2Value::make_object(vm.create_array({
+        Avm2Value::make_int(10), Avm2Value::make_int(2), Avm2Value::make_int(30)
+    }));
+    vm.call_property(sort_arr, "sort", {Avm2Value::make_uint(16u)}); // Array.NUMERIC
+    assert(sort_arr.obj->array_items[0].to_int() == 2);
+    assert(sort_arr.obj->array_items[1].to_int() == 10);
+    assert(sort_arr.obj->array_items[2].to_int() == 30);
+    vm.call_property(sort_arr, "reverse", {});
+    assert(sort_arr.obj->array_items[0].to_int() == 30);
+    assert(vm.call_property(sort_arr, "unshift", {Avm2Value::make_int(99)}).to_uint() == 4u);
+    assert(sort_arr.obj->array_items[0].to_int() == 99);
+    assert(vm.call_property(sort_arr, "lastIndexOf", {Avm2Value::make_int(10)}).to_int() == 2);
+    auto merged = vm.call_property(sort_arr, "concat", {Avm2Value::make_int(1)});
+    assert(merged.obj && merged.obj->array_items.size() == 5 && merged.obj->array_items[4].to_int() == 1);
+
+    // AVM1 15-digit number formatting (flashporter/as3/avm1_number.inc)
+    char avm1_buf[64];
+    f3d_as3::avm1_format_number(0.1 + 0.2, avm1_buf, sizeof(avm1_buf));
+    assert(std::string(avm1_buf) == "0.3");
+    f3d_as3::avm1_format_number(1.0 / 3.0, avm1_buf, sizeof(avm1_buf));
+    assert(std::string(avm1_buf) == "0.333333333333333");
+    f3d_as3::avm1_format_number(1e15, avm1_buf, sizeof(avm1_buf));
+    assert(std::string(avm1_buf) == "1e+15");
+    f3d_as3::avm1_format_number(0.000001, avm1_buf, sizeof(avm1_buf));
+    assert(std::string(avm1_buf) == "1e-6");
+    f3d_as3::avm1_format_number(-0.0, avm1_buf, sizeof(avm1_buf));
+    assert(std::string(avm1_buf) == "0");
+
+    // UTF-16 String semantics (flashporter/as3/as3rt.c)
+    assert(f3d_as3::as3_streq("hello", "hello"));
+    assert(!f3d_as3::as3_streq("hello", "world"));
+    assert(!f3d_as3::as3_streq("hello", nullptr));
+    auto cafe = Avm2Value::make_string("caf\xC3\xA9"); // "café" in UTF-8
+    assert(vm.get_property(cafe, "length").to_int() == 4);
+    assert(vm.call_property(cafe, "charAt", {Avm2Value::make_int(3)}).to_string() == "\xC3\xA9");
+    assert(vm.call_property(cafe, "charCodeAt", {Avm2Value::make_int(3)}).to_number() == 0xE9);
+    assert(std::isnan(vm.call_property(cafe, "charCodeAt", {Avm2Value::make_int(99)}).to_number()));
+    assert(vm.call_property(cafe, "indexOf", {Avm2Value::make_string("\xC3\xA9")}).to_int() == 3);
+    assert(vm.call_property(cafe, "lastIndexOf", {Avm2Value::make_string("a")}).to_int() == 1);
+    assert(vm.call_property(cafe, "substr", {Avm2Value::make_int(-2)}).to_string() == "f\xC3\xA9");
+    assert(vm.call_property(cafe, "substring", {Avm2Value::make_int(2), Avm2Value::make_int(4)}).to_string() == "f\xC3\xA9");
+    assert(vm.call_property(cafe, "slice", {Avm2Value::make_int(-2)}).to_string() == "f\xC3\xA9");
+    auto chars = vm.call_property(cafe, "split", {Avm2Value::make_string("")});
+    assert(chars.obj && chars.obj->array_items.size() == 4 && chars.obj->array_items[3].to_string() == "\xC3\xA9");
+    assert(vm.call_property(Avm2Value::make_class(vm.find_class("String")), "fromCharCode",
+                            {Avm2Value::make_int(65), Avm2Value::make_int(66), Avm2Value::make_int(67)}).to_string() == "ABC");
+    auto re_g = vm.construct_class(vm.find_class("RegExp"), {Avm2Value::make_string("a"), Avm2Value::make_string("g")});
+    assert(vm.call_property(Avm2Value::make_string("banana"), "replace", {re_g, Avm2Value::make_string("o")}).to_string() == "bonono");
+
+    // ByteArray writeBoolean / readBoolean / clear
+    auto ba_bool = vm.construct_class(vm.find_class("flash.utils.ByteArray"), {});
+    vm.call_property(ba_bool, "writeBoolean", {Avm2Value::make_bool(true)});
+    vm.call_property(ba_bool, "writeBoolean", {Avm2Value::make_bool(false)});
+    vm.set_property(ba_bool, "position", Avm2Value::make_uint(0));
+    assert(vm.call_property(ba_bool, "readBoolean", {}).to_bool() == true);
+    assert(vm.call_property(ba_bool, "readBoolean", {}).to_bool() == false);
+    vm.call_property(ba_bool, "clear", {});
+    assert(vm.get_property(ba_bool, "length").to_uint() == 0u);
+    assert(vm.get_property(ba_bool, "position").to_uint() == 0u);
+
+    // ByteArray zlib compress/uncompress & raw deflate/inflate round-trip
+    auto ba_z = vm.construct_class(vm.find_class("flash.utils.ByteArray"), {});
+    const std::string payload = "Flash3DS zlib round-trip payload! 1234567890";
+    vm.call_property(ba_z, "writeUTFBytes", {Avm2Value::make_string(payload)});
+    vm.call_property(ba_z, "compress", {});
+    assert(vm.get_property(ba_z, "length").to_uint() > 6u);
+    vm.call_property(ba_z, "uncompress", {});
+    assert(vm.call_property(ba_z, "readUTFBytes", {Avm2Value::make_uint(static_cast<uint32_t>(payload.size()))}).to_string() == payload);
+    vm.call_property(ba_z, "deflate", {});
+    vm.call_property(ba_z, "inflate", {});
+    assert(vm.call_property(ba_z, "toString", {}).to_string() == payload);
+
+    // Real DOM XML parsing & traversal
+    auto dom_xml = vm.construct_class(vm.find_class("XML"), {
+        Avm2Value::make_string("<?xml version=\"1.0\"?><!--c--><ns:root id=\"42\" name='A&amp;B'><item k=\"1\">hi</item><item k=\"2\"><![CDATA[<raw>]]></item></ns:root>")
+    });
+    assert(vm.call_property(dom_xml, "name", {}).to_string() == "ns:root");
+    assert(vm.call_property(dom_xml, "localName", {}).to_string() == "root");
+    assert(vm.call_property(dom_xml, "attribute", {Avm2Value::make_string("id")}).to_string() == "42");
+    assert(vm.call_property(dom_xml, "attribute", {Avm2Value::make_string("name")}).to_string() == "A&B");
+    assert(vm.call_property(dom_xml, "hasComplexContent", {}).to_bool() == true);
+    auto items = vm.call_property(dom_xml, "child", {Avm2Value::make_string("item")});
+    assert(items.obj && items.obj->array_items.size() == 2);
+    auto first_item = items.obj->array_items[0];
+    assert(vm.call_property(first_item, "text", {}).to_string() == "hi");
+    assert(vm.call_property(first_item, "attribute", {Avm2Value::make_string("k")}).to_string() == "1");
+    assert(vm.call_property(first_item, "hasSimpleContent", {}).to_bool() == true);
+    assert(vm.call_property(first_item, "parent", {}).obj == dom_xml.obj);
+    assert(vm.call_property(items.obj->array_items[1], "text", {}).to_string() == "<raw>");
+
+    // AMF3 ByteArray writeObject / readObject round-trip & EOFError #2030
+    auto ba_amf = vm.construct_class(vm.find_class("flash.utils.ByteArray"), {});
+    auto src_obj = vm.create_object(vm.find_class("Object"));
+    src_obj->props["title"] = Avm2Value::make_string("Flash3DS");
+    src_obj->props["score"] = Avm2Value::make_int(4200);
+    src_obj->props["pi"] = Avm2Value::make_number(3.14);
+    src_obj->props["ok"] = Avm2Value::make_bool(true);
+    src_obj->props["list"] = Avm2Value::make_object(vm.create_array({
+        Avm2Value::make_int(7), Avm2Value::make_string("Flash3DS")
+    }));
+    vm.call_property(ba_amf, "writeObject", {Avm2Value::make_object(src_obj)});
+    vm.set_property(ba_amf, "position", Avm2Value::make_uint(0));
+    auto decoded = vm.call_property(ba_amf, "readObject", {});
+    assert(decoded.obj != nullptr);
+    assert(decoded.obj->props["title"].to_string() == "Flash3DS");
+    assert(decoded.obj->props["score"].to_int() == 4200);
+    assert(std::fabs(decoded.obj->props["pi"].to_number() - 3.14) < 1e-9);
+    assert(decoded.obj->props["ok"].to_bool() == true);
+    assert(decoded.obj->props["list"].obj && decoded.obj->props["list"].obj->is_array);
+    assert(decoded.obj->props["list"].obj->array_items.size() == 2);
+    assert(decoded.obj->props["list"].obj->array_items[1].to_string() == "Flash3DS");
+    // Reading past EOF throws EOFError #2030
+    vm.clear_exception();
+    vm.call_property(ba_amf, "readObject", {});
+    assert(vm.has_exception());
+    assert(vm.get_property(vm.current_exception(), "errorID").to_int() == 2030);
+    vm.clear_exception();
+
+    // RangeError #1002 / #1003 on invalid Number format arguments
+    vm.call_property(Avm2Value::make_int(10), "toString", {Avm2Value::make_int(99)});
+    assert(vm.has_exception() && vm.get_property(vm.current_exception(), "errorID").to_int() == 1003);
+    vm.clear_exception();
+    vm.call_property(Avm2Value::make_number(1.5), "toFixed", {Avm2Value::make_int(99)});
+    assert(vm.has_exception() && vm.get_property(vm.current_exception(), "errorID").to_int() == 1002);
+    vm.clear_exception();
+
+    // Live object memory census (flashporter/as3/as3gc_census.c)
+    auto census = vm.memory_census();
+    assert(!census.empty());
+    assert(census["Object"] > 0);
+
+    // Live BitmapData.applyFilter (BlurFilter, ColorMatrixFilter, GlowFilter)
+    auto f_src = vm.construct_class(vm.find_class("flash.display.BitmapData"), {
+        Avm2Value::make_int(8), Avm2Value::make_int(8), Avm2Value::make_bool(true), Avm2Value::make_uint(0x00000000u)
+    });
+    auto f_dst = vm.construct_class(vm.find_class("flash.display.BitmapData"), {
+        Avm2Value::make_int(8), Avm2Value::make_int(8), Avm2Value::make_bool(true), Avm2Value::make_uint(0x00000000u)
+    });
+    vm.call_property(f_src, "setPixel32", {Avm2Value::make_int(4), Avm2Value::make_int(4), Avm2Value::make_uint(0xFFFF0000u)});
+    auto f_rect = vm.construct_class(vm.find_class("flash.geom.Rectangle"), {
+        Avm2Value::make_int(0), Avm2Value::make_int(0), Avm2Value::make_int(8), Avm2Value::make_int(8)
+    });
+    auto f_pt = vm.construct_class(vm.find_class("flash.geom.Point"), {Avm2Value::make_int(0), Avm2Value::make_int(0)});
+    auto blur_f = vm.construct_class(vm.find_class("flash.filters.BlurFilter"), {
+        Avm2Value::make_number(4), Avm2Value::make_number(4), Avm2Value::make_int(1)
+    });
+    vm.call_property(f_dst, "applyFilter", {f_src, f_rect, f_pt, blur_f});
+    assert(((vm.call_property(f_dst, "getPixel32", {Avm2Value::make_int(3), Avm2Value::make_int(4)}).to_uint() >> 24) & 0xFFu) > 0u);
+    auto inv_mat = Avm2Value::make_object(vm.create_array({
+        Avm2Value::make_number(-1), Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(255),
+        Avm2Value::make_number(0), Avm2Value::make_number(-1), Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(255),
+        Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(-1), Avm2Value::make_number(0), Avm2Value::make_number(255),
+        Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(1), Avm2Value::make_number(0)
+    }));
+    auto cm_f = vm.construct_class(vm.find_class("flash.filters.ColorMatrixFilter"), {inv_mat});
+    vm.call_property(f_dst, "applyFilter", {f_src, f_rect, f_pt, cm_f});
+    assert(vm.call_property(f_dst, "getPixel32", {Avm2Value::make_int(4), Avm2Value::make_int(4)}).to_uint() == 0xFF00FFFFu);
+
+    // flash.geom Matrix.invert / transformPoint / deltaTransformPoint, Rectangle.union / intersection, Point.polar / interpolate
+    auto gm = vm.construct_class(vm.find_class("flash.geom.Matrix"), {
+        Avm2Value::make_number(2), Avm2Value::make_number(0), Avm2Value::make_number(0),
+        Avm2Value::make_number(3), Avm2Value::make_number(10), Avm2Value::make_number(20)
+    });
+    auto gp = vm.construct_class(vm.find_class("flash.geom.Point"), {Avm2Value::make_number(5), Avm2Value::make_number(4)});
+    auto gp_t = vm.call_property(gm, "transformPoint", {gp});
+    assert(vm.get_property(gp_t, "x").to_number() == 20.0 && vm.get_property(gp_t, "y").to_number() == 32.0);
+    auto gp_d = vm.call_property(gm, "deltaTransformPoint", {gp});
+    assert(vm.get_property(gp_d, "x").to_number() == 10.0 && vm.get_property(gp_d, "y").to_number() == 12.0);
+    vm.call_property(gm, "invert", {});
+    auto gp_back = vm.call_property(gm, "transformPoint", {gp_t});
+    assert(std::fabs(vm.get_property(gp_back, "x").to_number() - 5.0) < 1e-9);
+    assert(std::fabs(vm.get_property(gp_back, "y").to_number() - 4.0) < 1e-9);
+    auto ra = vm.construct_class(vm.find_class("flash.geom.Rectangle"), {
+        Avm2Value::make_number(0), Avm2Value::make_number(0), Avm2Value::make_number(10), Avm2Value::make_number(10)
+    });
+    auto rb = vm.construct_class(vm.find_class("flash.geom.Rectangle"), {
+        Avm2Value::make_number(5), Avm2Value::make_number(5), Avm2Value::make_number(10), Avm2Value::make_number(10)
+    });
+    auto ri = vm.call_property(ra, "intersection", {rb});
+    assert(vm.get_property(ri, "width").to_number() == 5.0 && vm.get_property(ri, "height").to_number() == 5.0);
+    auto ru = vm.call_property(ra, "union", {rb});
+    assert(vm.get_property(ru, "width").to_number() == 15.0 && vm.get_property(ru, "height").to_number() == 15.0);
+    auto p_pol = vm.call_property(Avm2Value::make_class(vm.find_class("flash.geom.Point")), "polar",
+                                 {Avm2Value::make_number(10), Avm2Value::make_number(0)});
+    assert(std::fabs(vm.get_property(p_pol, "x").to_number() - 10.0) < 1e-9);
 
     // Cycle collector test: two objects referencing each other should be freed
     {

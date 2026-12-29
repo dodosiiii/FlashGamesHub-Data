@@ -1018,7 +1018,7 @@ bool avm1_to_string(const AVM1Value &value, std::string *out)
         break;
     case AVM1ValueType::Number: {
         char buffer[64];
-        snprintf(buffer, sizeof(buffer), "%.15g", value.number);
+        f3d_as3::avm1_format_number(value.number, buffer, sizeof(buffer));
         *out = buffer;
         break;
     }
@@ -5638,6 +5638,7 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
                 avm1_note_gap("LoadVars.load(" + url + ")");
             }
             avm1_set_member(object, "loaded", avm1_boolean(ok));
+            if (!ok) avm1_call_member(object, "onData", {avm1_undefined()});
             avm1_call_member(object, "onLoad", {avm1_boolean(ok)});
             *result = avm1_boolean(ok);
         } else if (method == "sendAndLoad" && args.size() >= 2) {
@@ -5647,6 +5648,7 @@ bool avm1_call_native_method(const AVM1Value &object, const std::string &method,
             if (ok) avm1_loadvars_decode(args[1], body);
             else avm1_note_gap("LoadVars.sendAndLoad(" + url + ")");
             avm1_set_member(args[1], "loaded", avm1_boolean(ok));
+            if (!ok) avm1_call_member(args[1], "onData", {avm1_undefined()});
             avm1_call_member(args[1], "onLoad", {avm1_boolean(ok)});
             *result = avm1_boolean(ok);
         } else if (method == "send" || method == "addRequestHeader") {

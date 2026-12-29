@@ -386,6 +386,8 @@ public:
 
     // Lightweight cycle collector (breaks reference cycles for unreachable objects)
     size_t collect_cycles();
+    // Live object counts grouped by class name (inspired by flashporter/as3/as3gc_census.c)
+    std::map<std::string, size_t> memory_census() const;
     size_t tracked_object_count() const { return tracked_objects_.size(); }
 
     // Hit-test topmost DisplayObject at stage coordinates
@@ -423,6 +425,11 @@ private:
     std::shared_ptr<Avm2Object> global_;
     std::shared_ptr<Avm2Object> stage_;
     std::shared_ptr<Avm2Object> root_;
+    std::shared_ptr<Avm2Class> cls_string_;
+    std::shared_ptr<Avm2Class> cls_number_;
+    std::shared_ptr<Avm2Class> cls_boolean_;
+    std::shared_ptr<Avm2Class> cls_function_;
+    uint32_t frames_since_gc_ = 0;
     std::unordered_map<std::string, std::shared_ptr<Avm2Class>> classes_;
     std::unordered_map<std::string, std::shared_ptr<Avm2Class>> short_class_names_;
     std::unordered_map<std::string, uint16_t> symbol_to_id_;
