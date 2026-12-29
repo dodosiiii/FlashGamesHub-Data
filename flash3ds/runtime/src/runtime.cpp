@@ -1,4 +1,5 @@
 #include "runtime_internal.hpp"
+#include "as3_math.hpp"
 #include "avm2_vm.hpp"
 
 #include <algorithm>
@@ -3500,8 +3501,8 @@ void avm1_native_constants(AVM1Object *object)
         p["RETURNINDEXEDARRAY"] = avm1_number(8);
         p["NUMERIC"] = avm1_number(16);
     } else if (object->native_class == "Number") {
-        p["MAX_VALUE"] = avm1_number(1.7976931348623157e308);
-        p["MIN_VALUE"] = avm1_number(5e-324);
+        p["MAX_VALUE"] = avm1_number(f3d_as3::kNumberMaxValue);
+        p["MIN_VALUE"] = avm1_number(f3d_as3::kNumberMinValue);
         p["NaN"] = avm1_number(std::numeric_limits<double>::quiet_NaN());
         p["POSITIVE_INFINITY"] = avm1_number(INFINITY);
         p["NEGATIVE_INFINITY"] = avm1_number(-INFINITY);

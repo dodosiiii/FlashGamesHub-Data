@@ -1,3 +1,4 @@
+#include "as3_math.hpp"
 #include "avm2_vm.hpp"
 
 #include <algorithm>
@@ -69,16 +70,22 @@ int32_t Avm2Value::to_int() const {
             return static_cast<int32_t>(num.u);
         case Avm2ValueType::Bool:
             return num.b ? 1 : 0;
-        default: {
-            double d = to_number();
-            if (!std::isfinite(d)) return 0;
-            return static_cast<int32_t>(static_cast<int64_t>(std::trunc(d)));
-        }
+        default:
+            return f3d_as3::as3_to_int32(to_number());
     }
 }
 
 uint32_t Avm2Value::to_uint() const {
-    return static_cast<uint32_t>(to_int());
+    switch (type) {
+        case Avm2ValueType::UInt:
+            return num.u;
+        case Avm2ValueType::Int:
+            return static_cast<uint32_t>(num.i);
+        case Avm2ValueType::Bool:
+            return num.b ? 1u : 0u;
+        default:
+            return f3d_as3::as3_to_uint32(to_number());
+    }
 }
 
 std::string Avm2Value::to_string() const {
@@ -1353,6 +1360,9 @@ Avm2Value Avm2VM::get_property(const Avm2Value &obj_val, const std::string &name
         if (obj->is_byte_array && name == "position") {
             return Avm2Value::make_uint(static_cast<uint32_t>(obj->byte_pos));
         }
+        if (obj->is_byte_array && name == "endian") {
+            return Avm2Value::make_string(obj->big_endian ? "bigEndian" : "littleEndian");
+        }
         if (obj->cls) {
             if (const auto *tb = obj->cls->find_instance_trait(name)) {
                 if (tb->kind == TRAIT_Slot || tb->kind == TRAIT_Const) {
@@ -1476,7 +1486,12 @@ void Avm2VM::set_property(const Avm2Value &obj_val, const std::string &name, con
         auto &obj = obj_val.obj;
         if (obj->is_array) {
             if (name == "length") {
-                obj->array_items.resize(static_cast<size_t>(val.to_uint()), Avm2Value::make_undefined());
+                const size_t n = static_cast<size_t>(val.to_uint());
+                if (n <= f3d_as3::kMaxArrayLength) {
+                    obj->array_items.resize(n, Avm2Value::make_undefined());
+                } else {
+                    record_compat("AVM2.Array.length_overflow");
+                }
                 return;
             }
             if (!name.empty() && name[0] >= '0' && name[0] <= '9') {
@@ -1492,7 +1507,24 @@ void Avm2VM::set_property(const Avm2Value &obj_val, const std::string &name, con
             }
         }
         if (obj->is_byte_array && name == "position") {
-            obj->byte_pos = static_cast<size_t>(val.to_uint());
+            const size_t pos = static_cast<size_t>(val.to_uint());
+            obj->byte_pos = std::min(pos, f3d_as3::kMaxByteArrayLength);
+            return;
+        }
+        if (obj->is_byte_array && name == "length") {
+            const size_t new_len = static_cast<size_t>(val.to_uint());
+            if (new_len <= f3d_as3::kMaxByteArrayLength) {
+                obj->bytes.resize(new_len, 0);
+                if (obj->byte_pos > new_len) {
+                    obj->byte_pos = new_len;
+                }
+            } else {
+                record_compat("AVM2.ByteArray.length_overflow");
+            }
+            return;
+        }
+        if (obj->is_byte_array && name == "endian") {
+            obj->big_endian = (val.to_string() != "littleEndian");
             return;
         }
         if (obj->cls) {
@@ -2543,8 +2575,8 @@ Avm2Value Avm2VM::execute_method(
             case 0xA1: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_number(a.to_number() - b.to_number())); break; }
             case 0xA2: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_number(a.to_number() * b.to_number())); break; }
             case 0xA3: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_number(a.to_number() / b.to_number())); break; }
-            case 0xA4: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_number(std::fmod(a.to_number(), b.to_number()))); break; }
-            case 0xA5: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_int(a.to_int() << (b.to_uint() & 0x1F))); break; }
+            case 0xA4: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_number(f3d_as3::as3_mod(a.to_number(), b.to_number()))); break; }
+            case 0xA5: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_int(static_cast<int32_t>(static_cast<uint32_t>(a.to_int()) << (b.to_uint() & 0x1F)))); break; }
             case 0xA6: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_int(a.to_int() >> (b.to_uint() & 0x1F))); break; }
             case 0xA7: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_uint(a.to_uint() >> (b.to_uint() & 0x1F))); break; }
             case 0xA8: { Avm2Value b = pop(), a = pop(); push(Avm2Value::make_int(a.to_int() & b.to_int())); break; }

@@ -1,3 +1,4 @@
+#include "as3_math.hpp"
 #include "avm2_vm.hpp"
 
 #include <algorithm>
@@ -395,7 +396,12 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.register_native_class("", "Boolean", obj_cls);
     vm.register_native_class("", "int", obj_cls);
     vm.register_native_class("", "uint", obj_cls);
-    vm.register_native_class("", "Number", obj_cls);
+    auto num_cls = vm.register_native_class("", "Number", obj_cls);
+    num_cls->static_object->props["MAX_VALUE"] = Avm2Value::make_number(f3d_as3::kNumberMaxValue);
+    num_cls->static_object->props["MIN_VALUE"] = Avm2Value::make_number(f3d_as3::kNumberMinValue);
+    num_cls->static_object->props["NaN"] = Avm2Value::make_number(std::numeric_limits<double>::quiet_NaN());
+    num_cls->static_object->props["POSITIVE_INFINITY"] = Avm2Value::make_number(std::numeric_limits<double>::infinity());
+    num_cls->static_object->props["NEGATIVE_INFINITY"] = Avm2Value::make_number(-std::numeric_limits<double>::infinity());
     auto re_cls = vm.register_native_class("", "RegExp", obj_cls);
     re_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
@@ -656,51 +662,71 @@ void install_avm2_builtins(Avm2VM &vm) {
     auto math_cls = vm.register_native_class("", "Math", obj_cls);
     math_cls->static_object->props["PI"] = Avm2Value::make_number(3.14159265358979323846);
     math_cls->static_object->props["E"] = Avm2Value::make_number(2.71828182845904523536);
+    math_cls->static_object->props["LN2"] = Avm2Value::make_number(0.6931471805599453);
+    math_cls->static_object->props["LN10"] = Avm2Value::make_number(2.302585092994046);
+    math_cls->static_object->props["LOG2E"] = Avm2Value::make_number(1.4426950408889634);
+    math_cls->static_object->props["LOG10E"] = Avm2Value::make_number(0.4342944819032518);
+    math_cls->static_object->props["SQRT1_2"] = Avm2Value::make_number(0.7071067811865476);
     math_cls->static_object->props["SQRT2"] = Avm2Value::make_number(1.41421356237309504880);
     vm.add_native_static_method(math_cls, "abs", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::fabs(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::fabs(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "floor", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::floor(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : f3d_as3::as3_floor(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "ceil", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::ceil(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::ceil(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "round", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::floor(a[0].to_number() + 0.5));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : f3d_as3::as3_round(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "sqrt", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::sqrt(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::sqrt(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "sin", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::sin(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::sin(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "cos", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::cos(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::cos(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "tan", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.empty() ? 0.0 : std::tan(a[0].to_number()));
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::tan(a[0].to_number()));
+    });
+    vm.add_native_static_method(math_cls, "asin", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::asin(a[0].to_number()));
+    });
+    vm.add_native_static_method(math_cls, "acos", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::acos(a[0].to_number()));
+    });
+    vm.add_native_static_method(math_cls, "atan", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::atan(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "atan2", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.size() < 2 ? 0.0 : std::atan2(a[0].to_number(), a[1].to_number()));
+        return Avm2Value::make_number(a.size() < 2 ? std::numeric_limits<double>::quiet_NaN() : std::atan2(a[0].to_number(), a[1].to_number()));
+    });
+    vm.add_native_static_method(math_cls, "exp", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::exp(a[0].to_number()));
+    });
+    vm.add_native_static_method(math_cls, "log", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
+        return Avm2Value::make_number(a.empty() ? std::numeric_limits<double>::quiet_NaN() : std::log(a[0].to_number()));
     });
     vm.add_native_static_method(math_cls, "pow", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        return Avm2Value::make_number(a.size() < 2 ? 0.0 : std::pow(a[0].to_number(), a[1].to_number()));
+        return Avm2Value::make_number(a.size() < 2 ? std::numeric_limits<double>::quiet_NaN() : f3d_as3::as3_pow(a[0].to_number(), a[1].to_number()));
     });
     vm.add_native_static_method(math_cls, "min", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        if (a.empty()) return Avm2Value::make_number(0.0);
+        if (a.empty()) return Avm2Value::make_number(std::numeric_limits<double>::infinity());
         double m = a[0].to_number();
-        for (size_t i = 1; i < a.size(); ++i) m = std::min(m, a[i].to_number());
+        for (size_t i = 1; i < a.size(); ++i) m = f3d_as3::as3_min(m, a[i].to_number());
         return Avm2Value::make_number(m);
     });
     vm.add_native_static_method(math_cls, "max", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &a) {
-        if (a.empty()) return Avm2Value::make_number(0.0);
+        if (a.empty()) return Avm2Value::make_number(-std::numeric_limits<double>::infinity());
         double m = a[0].to_number();
-        for (size_t i = 1; i < a.size(); ++i) m = std::max(m, a[i].to_number());
+        for (size_t i = 1; i < a.size(); ++i) m = f3d_as3::as3_max(m, a[i].to_number());
         return Avm2Value::make_number(m);
     });
     vm.add_native_static_method(math_cls, "random", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
-        return Avm2Value::make_number(static_cast<double>(std::rand()) / (static_cast<double>(RAND_MAX) + 1.0));
+        return Avm2Value::make_number(f3d_as3::as3_random());
     });
 
     // Global functions
@@ -2181,6 +2207,157 @@ void install_avm2_builtins(Avm2VM &vm) {
             return Avm2Value::make_string(out);
         }
         return Avm2Value::make_string("");
+    });
+    vm.add_native_method(ba_cls, "readUnsignedByte", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos < self.obj->bytes.size()) {
+            return Avm2Value::make_uint(self.obj->bytes[self.obj->byte_pos++]);
+        }
+        return Avm2Value::make_uint(0);
+    });
+    vm.add_native_method(ba_cls, "readUnsignedShort", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 2 <= self.obj->bytes.size()) {
+            uint8_t b0 = self.obj->bytes[self.obj->byte_pos++];
+            uint8_t b1 = self.obj->bytes[self.obj->byte_pos++];
+            uint16_t v = self.obj->big_endian ? static_cast<uint16_t>((b0 << 8) | b1) : static_cast<uint16_t>((b1 << 8) | b0);
+            return Avm2Value::make_uint(v);
+        }
+        return Avm2Value::make_uint(0);
+    });
+    vm.add_native_method(ba_cls, "writeUnsignedInt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty() && self.obj->byte_pos + 4 <= f3d_as3::kMaxByteArrayLength) {
+            uint32_t v = args[0].to_uint();
+            if (self.obj->byte_pos + 4 > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 4);
+            for (int i = 0; i < 4; ++i) {
+                int sh = self.obj->big_endian ? (24 - i * 8) : (i * 8);
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((v >> sh) & 0xFF);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readUnsignedInt", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 4 <= self.obj->bytes.size()) {
+            uint32_t v = 0;
+            for (int i = 0; i < 4; ++i) {
+                int sh = self.obj->big_endian ? (24 - i * 8) : (i * 8);
+                v |= static_cast<uint32_t>(self.obj->bytes[self.obj->byte_pos++]) << sh;
+            }
+            return Avm2Value::make_uint(v);
+        }
+        return Avm2Value::make_uint(0);
+    });
+    vm.add_native_method(ba_cls, "writeDouble", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty() && self.obj->byte_pos + 8 <= f3d_as3::kMaxByteArrayLength) {
+            double d = args[0].to_number();
+            uint64_t v = 0; std::memcpy(&v, &d, 8);
+            if (self.obj->byte_pos + 8 > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 8);
+            for (int i = 0; i < 8; ++i) {
+                int sh = self.obj->big_endian ? (56 - i * 8) : (i * 8);
+                self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((v >> sh) & 0xFF);
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readDouble", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 8 <= self.obj->bytes.size()) {
+            uint64_t v = 0;
+            for (int i = 0; i < 8; ++i) {
+                int sh = self.obj->big_endian ? (56 - i * 8) : (i * 8);
+                v |= static_cast<uint64_t>(self.obj->bytes[self.obj->byte_pos++]) << sh;
+            }
+            double d = 0.0; std::memcpy(&d, &v, 8);
+            return Avm2Value::make_number(d);
+        }
+        return Avm2Value::make_number(0.0);
+    });
+    vm.add_native_method(ba_cls, "writeBoolean", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty() && self.obj->byte_pos + 1 <= f3d_as3::kMaxByteArrayLength) {
+            if (self.obj->byte_pos >= self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 1);
+            self.obj->bytes[self.obj->byte_pos++] = args[0].to_bool() ? 1u : 0u;
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readBoolean", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos < self.obj->bytes.size()) {
+            return Avm2Value::make_bool(self.obj->bytes[self.obj->byte_pos++] != 0);
+        }
+        return Avm2Value::make_bool(false);
+    });
+    vm.add_native_method(ba_cls, "writeUTF", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty()) {
+            std::string s = args[0].to_string();
+            uint16_t len = static_cast<uint16_t>(std::min<size_t>(s.size(), 65535u));
+            if (self.obj->byte_pos + 2 + len <= f3d_as3::kMaxByteArrayLength) {
+                if (self.obj->byte_pos + 2 + len > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + 2 + len);
+                if (self.obj->big_endian) {
+                    self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((len >> 8) & 0xFF);
+                    self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>(len & 0xFF);
+                } else {
+                    self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>(len & 0xFF);
+                    self.obj->bytes[self.obj->byte_pos++] = static_cast<uint8_t>((len >> 8) & 0xFF);
+                }
+                std::memcpy(self.obj->bytes.data() + self.obj->byte_pos, s.data(), len);
+                self.obj->byte_pos += len;
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readUTF", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj && self.obj->is_byte_array && self.obj->byte_pos + 2 <= self.obj->bytes.size()) {
+            uint8_t b0 = self.obj->bytes[self.obj->byte_pos++];
+            uint8_t b1 = self.obj->bytes[self.obj->byte_pos++];
+            uint16_t len = self.obj->big_endian ? static_cast<uint16_t>((b0 << 8) | b1) : static_cast<uint16_t>((b1 << 8) | b0);
+            size_t avail = std::min<size_t>(len, self.obj->bytes.size() - self.obj->byte_pos);
+            std::string out(reinterpret_cast<const char *>(self.obj->bytes.data() + self.obj->byte_pos), avail);
+            self.obj->byte_pos += avail;
+            return Avm2Value::make_string(out);
+        }
+        return Avm2Value::make_string("");
+    });
+    vm.add_native_method(ba_cls, "writeBytes", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty() && args[0].obj && args[0].obj->is_byte_array) {
+            const auto &src = args[0].obj->bytes;
+            size_t offset = args.size() > 1 ? static_cast<size_t>(args[1].to_uint()) : 0u;
+            size_t length = args.size() > 2 ? static_cast<size_t>(args[2].to_uint()) : 0u;
+            if (offset >= src.size()) return Avm2Value::make_undefined();
+            size_t avail = src.size() - offset;
+            size_t n = (length == 0u) ? avail : std::min(length, avail);
+            if (self.obj->byte_pos + n <= f3d_as3::kMaxByteArrayLength) {
+                if (self.obj->byte_pos + n > self.obj->bytes.size()) self.obj->bytes.resize(self.obj->byte_pos + n);
+                std::memmove(self.obj->bytes.data() + self.obj->byte_pos, src.data() + offset, n);
+                self.obj->byte_pos += n;
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "readBytes", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && self.obj->is_byte_array && !args.empty() && args[0].obj && args[0].obj->is_byte_array) {
+            auto &dst = args[0].obj->bytes;
+            size_t offset = args.size() > 1 ? static_cast<size_t>(args[1].to_uint()) : 0u;
+            size_t length = args.size() > 2 ? static_cast<size_t>(args[2].to_uint()) : 0u;
+            if (self.obj->byte_pos >= self.obj->bytes.size()) return Avm2Value::make_undefined();
+            size_t avail = self.obj->bytes.size() - self.obj->byte_pos;
+            size_t n = (length == 0u) ? avail : std::min(length, avail);
+            if (offset + n <= f3d_as3::kMaxByteArrayLength) {
+                if (offset + n > dst.size()) dst.resize(offset + n, 0);
+                std::memmove(dst.data() + offset, self.obj->bytes.data() + self.obj->byte_pos, n);
+                self.obj->byte_pos += n;
+            }
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(ba_cls, "toString", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (!self.obj || !self.obj->is_byte_array || self.obj->bytes.empty()) {
+            return Avm2Value::make_string("");
+        }
+        const uint8_t *p = self.obj->bytes.data();
+        size_t n = self.obj->bytes.size();
+        if (n >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) {
+            p += 3;
+            n -= 3;
+        }
+        const uint8_t *nul = static_cast<const uint8_t *>(std::memchr(p, 0, n));
+        if (nul) n = static_cast<size_t>(nul - p);
+        return Avm2Value::make_string(std::string(reinterpret_cast<const char *>(p), n));
     });
     vm.add_native_getter(ba_cls, "bytesAvailable", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
         if (self.obj && self.obj->is_byte_array && self.obj->byte_pos < self.obj->bytes.size()) {

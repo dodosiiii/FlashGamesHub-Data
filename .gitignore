@@ -1,16 +1,40 @@
+# Dossiers et sorties de build
 /build/
 /flash3ds/build/
+/flash3ds/dist/
+/game-release-upload/
+/github-upload/
+
+# Jeux SWF et assets de jeux extraits/convertis (droits d'auteur - local uniquement)
+/game swf/
+/game final/
+/flash3ds/games/*
+!/flash3ds/games/.gitkeep
+
+# Polices generees
 /flash3ds/games/*/romfs/fonts/*.bcfnt
 /flash3ds/games/*/romfs/fonts/font_aliases.tsv
-/FlashGamesHub.3dsx
-/FlashGamesHub.elf
-/FlashGamesHub.smdh
+
+# Binaires 3DS et objets compiles
+*.obj
+*.o
+*.elf
+*.3dsx
+*.cia
+*.smdh
+*.map
+*.exe
+
+# Fichiers generes, sauvegardes et tests temporaires
 /romfs/catalog.json
 /romfs/hub.json
 /romfs/ca-bundle.pem
-*.map
+*.sav
+*.bak
+test-timeline-*.bin
+/flash3ds/test-timeline-*.bin
+
+# Python
 __pycache__/
 *.py[cod]
-
-/flash3ds/dist/
-/game-release-upload/
+/.venv/
