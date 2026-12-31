@@ -222,19 +222,58 @@ $textureFormatsChanged = $textureFormatSignature -ne $previousTextureFormatSigna
 $converterLastWriteTimeUtc = (Get-Item -LiteralPath $PSCommandPath).LastWriteTimeUtc
 if (@($images | Where-Object { $_.Extension -ieq '.png' }).Count -gt 0) {
     Add-Type -AssemblyName System.Drawing
-}
-function Test-FullyTransparentPng([string]$Path) {
-    $bitmap = [System.Drawing.Bitmap]::FromFile($Path)
-    try {
-        for ($y = 0; $y -lt $bitmap.Height; $y++) {
-            for ($x = 0; $x -lt $bitmap.Width; $x++) {
-                if ($bitmap.GetPixel($x, $y).A -ne 0) { return $false }
+    $drawingAssemblyPath = [System.Drawing.Bitmap].Assembly.Location
+    $drawingAssemblyDirectory = Split-Path -Parent $drawingAssemblyPath
+    $alphaScanReferences = @($drawingAssemblyPath)
+    foreach ($assemblyName in @(
+        'System.Drawing.Primitives.dll',
+        'System.Private.Windows.GdiPlus.dll',
+        'System.Private.Windows.Core.dll')) {
+        $assemblyPath = Join-Path $drawingAssemblyDirectory $assemblyName
+        if (Test-Path -LiteralPath $assemblyPath -PathType Leaf) {
+            $alphaScanReferences += $assemblyPath
+        }
+    }
+    Add-Type -ReferencedAssemblies $alphaScanReferences -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+public static class Flash3dsBitmapAlphaScan
+{
+    public static bool IsFullyTransparent(string path)
+    {
+        using (var source = new Bitmap(path))
+        using (var bitmap = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb))
+        {
+            using (var graphics = Graphics.FromImage(bitmap))
+                graphics.DrawImageUnscaled(source, 0, 0);
+
+            var bounds = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            var data = bitmap.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var row = new byte[bitmap.Width * 4];
+                for (int y = 0; y < bitmap.Height; ++y)
+                {
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
+                    for (int alpha = 3; alpha < row.Length; alpha += 4)
+                        if (row[alpha] != 0) return false;
+                }
+                return true;
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
             }
         }
-        return $true
-    } finally {
-        $bitmap.Dispose()
     }
+}
+'@
+}
+function Test-FullyTransparentPng([string]$Path) {
+    return [Flash3dsBitmapAlphaScan]::IsFullyTransparent($Path)
 }
 
 function Get-Tex3dsPowerOfTwo([int]$Value) {
@@ -432,7 +471,39 @@ if ($LASTEXITCODE -ne 0) {
 if ($BuildCIA) {
     $icon = Join-Path $gameDir 'icon.png'
     $banner = Join-Path $gameDir 'banner.png'
-    $bannerAudio = Join-Path (Split-Path -Parent $root) 'assets\silence.wav'
+    $bannerAudio = Join-Path $root 'assets\silence.wav'
+    if (-not (Test-Path -LiteralPath $bannerAudio -PathType Leaf)) {
+        $parentAudio = Join-Path (Split-Path -Parent $root) 'assets\silence.wav'
+        if (Test-Path -LiteralPath $parentAudio -PathType Leaf) {
+            $bannerAudio = $parentAudio
+        } else {
+            # Generate a valid 0.5 s mono 22050 Hz 16-bit PCM silent WAV for bannertool.
+            $bannerAudio = Join-Path $buildDir 'silence.wav'
+            $sampleRate = 22050
+            $numSamples = 11025
+            $dataSize = $numSamples * 2
+            $fs = [IO.File]::Open($bannerAudio, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+            try {
+                $bw = New-Object IO.BinaryWriter($fs)
+                $bw.Write([Text.Encoding]::ASCII.GetBytes('RIFF'))
+                $bw.Write([int](36 + $dataSize))
+                $bw.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+                $bw.Write([int]16)
+                $bw.Write([int16]1)
+                $bw.Write([int16]1)
+                $bw.Write([int32]$sampleRate)
+                $bw.Write([int32]($sampleRate * 2))
+                $bw.Write([int16]2)
+                $bw.Write([int16]16)
+                $bw.Write([Text.Encoding]::ASCII.GetBytes('data'))
+                $bw.Write([int]$dataSize)
+                $bw.Write((New-Object byte[] $dataSize))
+                $bw.Flush()
+            } finally {
+                $fs.Dispose()
+            }
+        }
+    }
     foreach ($asset in @($icon, $banner, $bannerAudio)) {
         if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
             throw "Fichier de paquet CIA introuvable : $asset"

@@ -337,6 +337,8 @@ FILE *f3d_platform_open(const char *path, const char *mode)
     return fopen(path, mode);
 }
 
+void f3d_platform_debug_log(const char *, const char *) {}
+
 int f3d_platform_save_path(
     const F3DConfig *, const char *key, char *out, size_t capacity)
 {
@@ -636,6 +638,12 @@ int run_headless_game_playback(const char *games_root)
         }
 
         F3DConfig config = {};
+        FILE *probe_ini = fopen(ini_path, "rb");
+        if (!probe_ini) {
+            fprintf(stderr, "Skipping missing headless input profile: %s\n", profile.name);
+            continue;
+        }
+        fclose(probe_ini);
         if (f3d_load_ini(ini_path, &config) != 0 ||
             config.cursor_mode != profile.cursor_mode ||
             config.key_codes[F3D_KEYMAP_A] != profile.action_key) {

@@ -175,8 +175,10 @@ std::string AbcFile::namespace_name(uint32_t idx) const {
     return get_string(namespaces[idx].name);
 }
 
-std::string AbcFile::multiname_name(uint32_t idx) const {
-    if (idx == 0 || idx >= multinames.size()) return "*";
+const std::string &AbcFile::multiname_name_ref(uint32_t idx) const {
+    static const std::string kStar("*");
+    static const std::string kEmpty;
+    if (idx == 0 || idx >= multinames.size()) return kStar;
     const AbcMultiname &mn = multinames[idx];
     switch (mn.kind) {
         case MN_QName:
@@ -187,10 +189,14 @@ std::string AbcFile::multiname_name(uint32_t idx) const {
         case MN_RTQNameA:
             return get_string(mn.name);
         case MN_TypeName:
-            return multiname_name(mn.type_base);
+            return multiname_name_ref(mn.type_base);
         default:
-            return "";
+            return kEmpty;
     }
+}
+
+std::string AbcFile::multiname_name(uint32_t idx) const {
+    return multiname_name_ref(idx);
 }
 
 std::string AbcFile::multiname_qname(uint32_t idx) const {

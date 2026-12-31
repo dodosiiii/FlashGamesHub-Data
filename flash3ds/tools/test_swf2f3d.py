@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import subprocess
 import struct
@@ -2062,6 +2063,37 @@ class SWFConverterTests(unittest.TestCase):
 
                 self.assertEqual(movie["frames"][0][0][5], 0x8914007F)
                 self.assertNotIn("ColorTransform", movie["unsupported"])
+
+    def test_converts_embedded_swf_to_preconverted_nested_package(self):
+        nested_swf = make_swf()
+        stage = rect(0, 4000, 0, 2400) + struct.pack("<HH", 30 * 256, 1)
+        binary_data = struct.pack("<HI", 3361, 0) + nested_swf
+        parent_body = stage + tag(87, binary_data) + tag(1) + tag(0)
+        parent_swf = b"FWS" + bytes((9,)) + struct.pack("<I", len(parent_body) + 8) + parent_body
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "wrapper.swf"
+            output = root / "romfs"
+            source.write_bytes(parent_swf)
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("swf2f3d.py")),
+                 str(source), str(output), "--skip-audio-export"],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+            fingerprint = 0xCBF29CE484222325
+            for byte in nested_swf:
+                fingerprint = ((fingerprint ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+            nested_id = f"{fingerprint:016x}"
+            nested_timeline = output / "nested" / nested_id / "romfs" / "timeline.bin"
+            self.assertTrue(nested_timeline.is_file())
+            report = json.loads((output / "conversion-report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["nested_swf_packages"][0]["hash_fnv1a64"], nested_id)
 
 
 if __name__ == "__main__":

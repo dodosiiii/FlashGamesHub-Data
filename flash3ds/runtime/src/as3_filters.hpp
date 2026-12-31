@@ -418,22 +418,20 @@ inline void perlin_noise(std::vector<uint32_t> &dst, uint32_t w, uint32_t h, boo
     const uint32_t octaves = std::max<uint32_t>(1u, std::min<uint32_t>(num_octaves, 12u));
     double fx = (base_x != 0.0 && std::isfinite(base_x)) ? 1.0 / base_x : 0.0;
     double fy = (base_y != 0.0 && std::isfinite(base_y)) ? 1.0 / base_y : 0.0;
-    int64_t wrap_x = PerlinN, span_x = 1;
-    int64_t wrap_y = PerlinN, span_y = 1;
+    int64_t span_x = 1;
+    int64_t span_y = 1;
     if (stitch) {
         if (fx != 0.0) {
             double lo = std::floor(static_cast<double>(w) * fx) / static_cast<double>(w);
             double hi = std::ceil(static_cast<double>(w) * fx) / static_cast<double>(w);
             fx = (lo > 0.0 && fx / lo < hi / fx) ? lo : hi;
             span_x = std::max<int64_t>(1, static_cast<int64_t>(std::floor(static_cast<double>(w) * fx + 0.5)));
-            wrap_x = PerlinN + span_x;
         }
         if (fy != 0.0) {
             double lo = std::floor(static_cast<double>(h) * fy) / static_cast<double>(h);
             double hi = std::ceil(static_cast<double>(h) * fy) / static_cast<double>(h);
             fy = (lo > 0.0 && fy / lo < hi / fy) ? lo : hi;
             span_y = std::max<int64_t>(1, static_cast<int64_t>(std::floor(static_cast<double>(h) * fy + 0.5)));
-            wrap_y = PerlinN + span_y;
         }
     }
 

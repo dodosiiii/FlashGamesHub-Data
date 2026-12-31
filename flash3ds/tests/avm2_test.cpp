@@ -50,6 +50,60 @@ static int run_unit_tests() {
     assert(vm.find_class("flash.events.ContextMenuEvent") != nullptr);
     assert(vm.find_class("flash.utils.Proxy") != nullptr);
     assert(vm.find_class("flash.display.Loader") != nullptr);
+    assert(vm.find_class("flash.display.BitmapDataChannel") != nullptr);
+    assert(vm.find_class("flash.display.CapsStyle") != nullptr);
+    assert(vm.find_class("flash.display.JointStyle") != nullptr);
+    assert(vm.find_class("flash.display.FrameLabel") != nullptr);
+    assert(vm.find_class("flash.display.Scene") != nullptr);
+    assert(vm.find_class("flash.events.ErrorEvent") != nullptr);
+    assert(vm.find_class("flash.events.HTTPStatusEvent") != nullptr);
+    assert(vm.find_class("flash.net.LocalConnection") != nullptr);
+    assert(vm.find_class("flash.net.NetConnection") != nullptr);
+    assert(vm.find_class("flash.net.ObjectEncoding") != nullptr);
+    assert(vm.find_class("flash.net.Responder") != nullptr);
+    assert(vm.find_class("flash.net.SharedObjectFlushStatus") != nullptr);
+    assert(vm.find_class("flash.net.URLLoaderDataFormat") != nullptr);
+    assert(vm.find_class("flash.net.URLRequestHeader") != nullptr);
+    assert(vm.find_class("flash.system.LoaderContext") != nullptr);
+    assert(vm.find_class("flash.system.SecurityDomain") != nullptr);
+    assert(vm.find_class("flash.system.System") != nullptr);
+    assert(vm.find_class("flash.text.GridFitType") != nullptr);
+    assert(vm.find_class("flash.text.TextFieldType") != nullptr);
+    assert(vm.find_class("flash.utils.Endian") != nullptr);
+
+    // URLRequest paths used by converted/offline games resolve inside the
+    // packaged ROMFS instead of being mistaken for network or absolute paths.
+    {
+        Avm2VM asset_vm;
+        std::string requested_path;
+        asset_vm.file_reader = [&requested_path](const std::string &path,
+                                                   std::vector<uint8_t> &out) {
+            requested_path = path;
+            if (path != "assets/config data.json" &&
+                path != "external/www8.agame.com/games/flash/f/Flakboy_2/dep.swf") return false;
+            const char payload[] = "{\"ready\":true}";
+            out.assign(payload, payload + sizeof(payload) - 1);
+            return true;
+        };
+        auto url_loader = asset_vm.construct_class(
+            asset_vm.find_class("flash.net.URLLoader"), {});
+        asset_vm.call_property(url_loader, "load", {
+            Avm2Value::make_string("app:/assets/config%20data.json?cache=1")
+        });
+        assert(requested_path == "assets/config data.json");
+        assert(asset_vm.get_property(url_loader, "data").to_string() ==
+               "{\"ready\":true}");
+        assert(asset_vm.compat_counts().find("AVM2.offline_stub:URLLoader.load") ==
+               asset_vm.compat_counts().end());
+        std::vector<uint8_t> rejected;
+        asset_vm.set_base_url(
+            "http://www8.agame.com/games/flash/f/Flakboy_2/Flakboy2_Teens.swf");
+        assert(asset_vm.read_local_asset("http://www8.agame.com/games/flash/f/Flakboy_2/dep.swf", rejected));
+        assert(requested_path ==
+               "external/www8.agame.com/games/flash/f/Flakboy_2/dep.swf");
+        assert(!asset_vm.read_local_asset("app:/../secret.json", rejected));
+        assert(!asset_vm.read_local_asset("https://example.invalid/asset.json", rejected));
+    }
 
     // The document class's addedToStage handler must see its named timeline
     // children when the runtime defers lifecycle delivery until after binding.
@@ -195,6 +249,71 @@ static int run_unit_tests() {
     auto empty_bytes = vm.construct_class(vm.find_class("flash.utils.ByteArray"), {});
     vm.call_property(loader, "loadBytes", {empty_bytes});
     assert(vm.compat_counts().find("AVM2.offline_stub:Loader.loadBytes") != vm.compat_counts().end());
+
+    // URL loading is asynchronous in Flash. In particular, an offline/network
+    // failure must not beat an IOError listener installed immediately after load().
+    auto url_loader = vm.construct_class(vm.find_class("flash.net.URLLoader"), {});
+    auto saw_io_error = std::make_shared<bool>(false);
+    auto on_io_error = std::make_shared<Avm2Function>();
+    on_io_error->is_native = true;
+    on_io_error->native_fn = [saw_io_error](Avm2VM &, const Avm2Value &,
+                                             const std::vector<Avm2Value> &) {
+        *saw_io_error = true;
+        return Avm2Value::make_undefined();
+    };
+    vm.call_property(url_loader, "addEventListener", {
+        Avm2Value::make_string("ioError"), Avm2Value::make_function(on_io_error)
+    });
+    vm.call_property(url_loader, "load", {Avm2Value::make_string("https://offline.invalid/data")});
+    assert(!*saw_io_error);
+    vm.dispatch_pending_events();
+    assert(*saw_io_error);
+
+    auto offline_service_loader = vm.construct_class(vm.find_class("flash.display.Loader"), {});
+    auto saw_service_error = std::make_shared<bool>(false);
+    auto on_service_error = std::make_shared<Avm2Function>();
+    on_service_error->is_native = true;
+    on_service_error->native_fn = [saw_service_error](Avm2VM &, const Avm2Value &,
+                                                            const std::vector<Avm2Value> &) {
+        *saw_service_error = true;
+        return Avm2Value::make_undefined();
+    };
+    vm.call_property(offline_service_loader, "addEventListener", {
+        Avm2Value::make_string("ioError"), Avm2Value::make_function(on_service_error)
+    });
+    vm.call_property(offline_service_loader, "load", {
+        Avm2Value::make_string("http://core.mochibot.com/my/core.swf")
+    });
+    assert(!*saw_service_error);
+    vm.dispatch_pending_events();
+    assert(*saw_service_error);
+    assert(vm.get_property(offline_service_loader, "content").is_null_or_undefined());
+    assert(vm.compat_counts().find(
+        "AVM2.offline_service:Loader.load:http://core.mochibot.com") != vm.compat_counts().end());
+    auto offline_children = vm.call_property(Avm2Value::make_null(), "children", {});
+    assert(offline_children.obj && offline_children.obj->is_array);
+    assert(vm.call_property(offline_children, "length", {}).to_int() == 0);
+
+    std::string requested_nested_path;
+    vm.file_reader = [](const std::string &path, std::vector<uint8_t> &out) {
+        const std::string suffix = "/romfs/timeline.bin";
+        if (path.rfind("nested/", 0) != 0 || path.size() < suffix.size() ||
+            path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) return false;
+        out = {1};
+        return true;
+    };
+    vm.nested_movie_request = [&requested_nested_path](const std::string &path) {
+        requested_nested_path = path;
+    };
+    auto nested_loader = vm.construct_class(vm.find_class("flash.display.Loader"), {});
+    auto embedded_swf = vm.construct_class(vm.find_class("flash.utils.ByteArray"), {});
+    embedded_swf.obj->bytes = {'F', 'W', 'S', 10, 8, 0, 0, 0};
+    vm.call_property(nested_loader, "loadBytes", {embedded_swf});
+    assert(requested_nested_path.rfind("nested/", 0) == 0);
+    const std::string nested_suffix = "/romfs/timeline.bin";
+    assert(requested_nested_path.size() >= nested_suffix.size() &&
+           requested_nested_path.compare(requested_nested_path.size() - nested_suffix.size(),
+                                         nested_suffix.size(), nested_suffix) == 0);
 
     // Math.sqrt(16) == 4
     Avm2Value math_cls = Avm2Value::make_class(vm.find_class("Math"));

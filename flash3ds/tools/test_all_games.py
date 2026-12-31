@@ -11,10 +11,13 @@ import sys
 import time
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from tools.analyze_controls import analyze_swf
 
 
-ROOT = Path(__file__).resolve().parents[1]
 SKIP_AUDIO = False
 
 
@@ -75,6 +78,10 @@ def main() -> int:
     parser.add_argument("--resume", action="store_true", help="reprendre en sautant les SWF déjà terminés")
     parser.add_argument("--skip-audio", action="store_true", help="désactiver l'export audio (mode diagnostic uniquement)")
     args = parser.parse_args()
+    # Conversion subprocesses run from ROOT, so keep input/output paths absolute
+    # when the caller provides a path relative to their current directory.
+    args.swf_dir = args.swf_dir.resolve()
+    args.output = args.output.resolve()
     sources = sorted(args.swf_dir.glob("*.swf"))
     if not sources:
         print(f"Aucun fichier SWF trouvé dans {args.swf_dir}", file=sys.stderr)
@@ -85,7 +92,9 @@ def main() -> int:
     if args.resume and report.exists():
         try:
             previous = json.loads(report.read_text(encoding="utf-8-sig"))
-            results = [row for row in previous.get("games", []) if row.get("conversion") in {"ok", "failed"}]
+            # Retry failed conversions on resume; their prior errors may come from
+            # transient path or converter issues that have since been fixed.
+            results = [row for row in previous.get("games", []) if row.get("conversion") == "ok"]
         except (OSError, json.JSONDecodeError):
             results = []
     done = {row.get("file") for row in results}

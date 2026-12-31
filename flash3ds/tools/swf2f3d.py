@@ -17,6 +17,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from urllib.parse import unquote, urlsplit
 import wave
 import zlib
@@ -4293,6 +4294,7 @@ def parse_avm1_action_block(
     opcode_counts: collections.Counter,
     unsupported_opcodes: collections.Counter,
     require_action_end: bool = True,
+    extra_branch_targets: set[int] | None = None,
 ) -> tuple[list[tuple[int, int]], bool]:
     actions = []
     offset = 0
@@ -4371,11 +4373,24 @@ def parse_avm1_action_block(
                 blocks_total = try_size + catch_size + finally_size
                 if offset + blocks_total > len(payload):
                     raise SWFError("corps ActionTry AVM1 tronqué")
-                for bsize in (try_size, catch_size, finally_size):
+                try_targets: set[int] = set()
+                if catch_size > 0:
+                    try_targets.add(try_size + catch_size)
+                if finally_size > 0 or catch_size > 0:
+                    try_targets.add(try_size + catch_size + finally_size)
+                catch_targets: set[int] = set()
+                if finally_size > 0:
+                    catch_targets.add(catch_size + finally_size)
+                for bsize, btargets in (
+                    (try_size, try_targets),
+                    (catch_size, catch_targets),
+                    (finally_size, None),
+                ):
                     if bsize > 0:
                         _, sub_skipped = parse_avm1_action_block(
                             payload[offset:offset + bsize], opcode_counts, unsupported_opcodes,
                             require_action_end=False,
+                            extra_branch_targets=btargets,
                         )
                         skipped |= sub_skipped
                         offset += bsize
@@ -4514,6 +4529,7 @@ def parse_avm1_action_block(
                 if (
                     target_offset not in action_offsets
                     and not (not require_action_end and target_offset == len(payload))
+                    and not (extra_branch_targets and target_offset in extra_branch_targets)
                 ):
                     return True
                 pending_offsets.append(target_offset)
@@ -7758,6 +7774,7 @@ def write_report(movie: dict, swf_path: Path, output_dir: Path) -> None:
             TAG_NAMES.get(code, f"Tag {code}"): count
             for code, count in sorted(movie["tag_counts"].items())
         },
+        "nested_swf_packages": movie.get("nested_swf_packages", []),
     }
     if "avm2_export" in movie:
         report["avm2_export"] = movie["avm2_export"]
@@ -7803,6 +7820,11 @@ def main() -> int:
         action="store_true",
         help="ne pas décoder les sons (analyse rapide des tags uniquement)",
     )
+    parser.add_argument(
+        "--no-nested-export",
+        action="store_true",
+        help="ne pas exporter récursivement les SWF embarqués (usage interne)",
+    )
     args = parser.parse_args()
     try:
         movie = parse_swf(
@@ -7839,13 +7861,18 @@ def main() -> int:
         write_font_whitelist(
             movie["font_characters"], args.output_dir / "font-whitelist.txt"
         )
-        # Export AVM2/AS3 bytecode container (avm2.bin) when DoABC tags are present
-        if movie["tag_counts"].get(72, 0) > 0 or movie["tag_counts"].get(82, 0) > 0:
+        # Export AVM2 bytecode and recursively convert embedded SWFs so Loader.loadBytes
+        # can hand them to the host runtime as ordinary preconverted movies.
+        avm2_pkg = None
+        if (movie["tag_counts"].get(72, 0) > 0 or movie["tag_counts"].get(82, 0) > 0 or
+                (not args.no_nested_export and movie["tag_counts"].get(87, 0) > 0)):
             try:
                 from tools.abc_inspect import extract_avm2_from_swf, write_f3d2
             except ImportError:
                 from abc_inspect import extract_avm2_from_swf, write_f3d2
             avm2_pkg = extract_avm2_from_swf(args.swf)
+        if movie["tag_counts"].get(72, 0) > 0 or movie["tag_counts"].get(82, 0) > 0:
+            assert avm2_pkg is not None
             avm2_size = write_f3d2(avm2_pkg, args.output_dir / "avm2.bin")
             movie["avm2_export"] = {
                 "file": "avm2.bin",
@@ -7854,6 +7881,80 @@ def main() -> int:
                 "symbol_classes": len(avm2_pkg.symbol_classes),
                 "binary_data": len(avm2_pkg.binary_data),
             }
+        nested_packages = []
+        if avm2_pkg is not None and not args.no_nested_export:
+            for binary in avm2_pkg.binary_data:
+                raw_swf = binary.data
+                if len(raw_swf) < 8 or raw_swf[:3] not in (b"FWS", b"CWS", b"ZWS"):
+                    continue
+                fingerprint = 0xCBF29CE484222325
+                for byte in raw_swf:
+                    fingerprint ^= byte
+                    fingerprint = (fingerprint * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+                nested_id = f"{fingerprint:016x}"
+                nested_romfs = args.output_dir / "nested" / nested_id / "romfs"
+                nested_timeline = nested_romfs / "timeline.bin"
+                record = {
+                    "character_id": binary.character_id,
+                    "hash_fnv1a64": nested_id,
+                    "bytes": len(raw_swf),
+                    "path": f"nested/{nested_id}/romfs/timeline.bin",
+                    "conversion": "ok",
+                }
+                if not nested_timeline.is_file():
+                    try:
+                        with tempfile.TemporaryDirectory(
+                            prefix="flash3ds-nested-", dir=str(args.output_dir)
+                        ) as temp_dir:
+                            nested_source = Path(temp_dir) / "embedded.swf"
+                            nested_source.write_bytes(raw_swf)
+                            nested_romfs.mkdir(parents=True, exist_ok=True)
+                            command = [
+                                sys.executable,
+                                str(Path(__file__).resolve()),
+                                str(nested_source),
+                                str(nested_romfs),
+                                "--skip-audio-export",
+                                "--no-nested-export",
+                            ]
+                            result = subprocess.run(
+                                command,
+                                cwd=str(Path(__file__).resolve().parents[1]),
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                            )
+                            if result.returncode != 0 or not nested_timeline.is_file():
+                                record["conversion"] = "failed"
+                                record["error"] = (result.stderr or result.stdout)[-1200:]
+                    except (OSError, subprocess.SubprocessError) as nested_exc:
+                        record["conversion"] = "failed"
+                        record["error"] = str(nested_exc)
+                # Mark an embedded SWF as recoverable game content only when its
+                # ABC linkage table actually contains level symbols. This keeps
+                # offline Loader.load from mistaking API libraries such as
+                # Mochi's core.swf for the game itself.
+                if record["conversion"] == "ok":
+                    try:
+                        with tempfile.TemporaryDirectory(
+                            prefix="flash3ds-nested-role-", dir=str(args.output_dir)
+                        ) as temp_dir:
+                            nested_source = Path(temp_dir) / "embedded.swf"
+                            nested_source.write_bytes(raw_swf)
+                            nested_avm2 = extract_avm2_from_swf(nested_source)
+                        has_game_levels = any(
+                            re.fullmatch(r"GameLevel\d+", name.rsplit(".", 1)[-1])
+                            for _, name in nested_avm2.symbol_classes
+                        )
+                        if has_game_levels:
+                            (nested_romfs / "game-content.flag").write_text(
+                                "F3D2_GAME\n1\n", encoding="ascii"
+                            )
+                            record["role"] = "game_content"
+                    except (OSError, SWFError, ValueError, struct.error) as role_exc:
+                        record["role_error"] = str(role_exc)
+                nested_packages.append(record)
+        movie["nested_swf_packages"] = nested_packages
         write_report(movie, args.swf, args.output_dir)
     except (
         OSError,

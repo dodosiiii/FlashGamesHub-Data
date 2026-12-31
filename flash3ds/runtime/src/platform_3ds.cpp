@@ -101,6 +101,10 @@ struct CachedParsedText {
 
 C3D_RenderTarget *g_target = NULL;
 C3D_RenderTarget *g_hud_target = NULL;
+uint32_t g_bitmap_sheets_gen = 1;
+uint64_t g_hud_last_signature = 0;
+uint64_t g_hud_last_debug_ms = 0;
+uint8_t g_hud_dirty_frames = 2;
 F3DConfig g_config = {};
 bool g_graphics_ready = false;
 bool g_romfs_ready = false;
@@ -282,6 +286,7 @@ size_t evict_unused_bitmap_sheets(size_t bytes_to_free)
             g_bitmap_cache_bytes -= entry_bytes;
             C2D_SpriteSheetFree(evicted->second.sheet);
             g_bitmap_sheets.erase(evicted);
+            ++g_bitmap_sheets_gen;
             freed += entry_bytes;
         }
         g_bitmap_lru.pop_front();
@@ -1131,17 +1136,59 @@ void draw_flash_key_label(uint8_t code, float x, float y, uint32_t color)
     draw_bitmap_text(label, x, y, color);
 }
 
+uint64_t compute_hud_signature(void)
+{
+    uint64_t h = 14695981039346656037ull;
+    auto mix = [&h](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    mix(g_remap_open ? 1u : 0u);
+    mix(g_pause_open ? 1u : 0u);
+    mix(g_debug_overlay ? 1u : 0u);
+    mix(g_zoom_active ? 1u : 0u);
+    mix(g_config.use_bottom_screen ? 1u : 0u);
+    mix((uint64_t)g_remap_selection);
+    mix((uint64_t)g_pause_selection);
+    mix((uint64_t)g_master_volume);
+    mix((uint64_t)g_config.cursor_mode);
+    mix((uint64_t)g_virtual_key_count);
+    mix((uint64_t)g_virtual_key_page);
+    for (size_t i = 0; i < F3D_KEYMAP_COUNT; ++i) {
+        mix((uint64_t)g_config.key_codes[i]);
+    }
+    const size_t first = g_virtual_key_page * 6;
+    for (size_t i = 0; i < 6 && first + i < g_virtual_key_count; ++i) {
+        mix((uint64_t)g_virtual_key_codes[first + i]);
+    }
+    return h;
+}
+
 void draw_hud_screen(void)
 {
     if (!g_hud_target || !g_graphics_ready) return;
+    const uint64_t sig = compute_hud_signature();
+    const uint64_t now = osGetTime();
+    bool need_redraw = false;
+    if (sig != g_hud_last_signature) {
+        g_hud_last_signature = sig;
+        g_hud_dirty_frames = 2;
+        g_hud_last_debug_ms = now;
+    } else if (g_debug_overlay && (now - g_hud_last_debug_ms >= 500)) {
+        g_hud_dirty_frames = 2;
+        g_hud_last_debug_ms = now;
+    }
+    if (g_hud_dirty_frames > 0) {
+        --g_hud_dirty_frames;
+        need_redraw = true;
+    }
+    if (!need_redraw) return;
     HudDrawScope draw_scope;
     C2D_TargetClear(g_hud_target, C2D_Color32(9, 14, 25, 255));
     C2D_SceneBegin(g_hud_target);
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C2D_ViewReset();
     C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, 0, 240, 320);
-    draw_ui_rect(0.0f, 0.0f, 0.5f, 320.0f, 240.0f,
-                      C2D_Color32(9, 14, 25, 255));
     draw_ui_rect(0.0f, 0.0f, 0.5f, 320.0f, 18.0f,
                       C2D_Color32(27, 38, 57, 255));
     draw_bitmap_text(g_remap_open ? "CONTROLS  TOUCH HEADER TO CLOSE" :
@@ -1681,6 +1728,8 @@ void f3d_platform_shutdown(void)
     g_dynamic_argb_textures.clear();
     g_dynamic_argb_bytes = 0;
     g_bitmap_sheets.clear();
+    ++g_bitmap_sheets_gen;
+    g_hud_dirty_frames = 2;
     g_missing_bitmap_sheets.clear();
     g_reported_bitmap_load_failures.clear();
     g_failed_bitmap_sheets_this_frame.clear();
@@ -1792,6 +1841,11 @@ void f3d_platform_learn_key(uint8_t code)
         rebuild_virtual_keys();
     }
     if (is_new_key) map_learned_key(code);
+}
+
+void f3d_platform_debug_log(const char *category, const char *message)
+{
+    fprintf(stderr, "[%s] %s\n", category ? category : "RUNTIME", message ? message : "");
 }
 
 void f3d_platform_poll(F3DPlatformInput *input)
@@ -2765,6 +2819,21 @@ C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_direc
     *defer_sheet_free = false;
     *subtex_index_out = 0;
     ensure_atlas_index_loaded(asset_directory);
+    static uint32_t s_mru_gen = 0;
+    static uint64_t s_mru_frame_clock = 0;
+    static const char *s_mru_dir = NULL;
+    static uint16_t s_mru_file_id = 0;
+    static uint16_t s_mru_bitmap_id = 0;
+    static uint16_t s_mru_subtex = 0;
+    static C2D_SpriteSheet s_mru_sheet = NULL;
+    if (s_mru_sheet && s_mru_gen == g_bitmap_sheets_gen &&
+        s_mru_frame_clock == g_frame_start_clock &&
+        s_mru_dir == g_atlas_index_dir_ptr &&
+        s_mru_file_id == asset_file_id &&
+        s_mru_bitmap_id == bitmap_id) {
+        *subtex_index_out = s_mru_subtex;
+        return s_mru_sheet;
+    }
     uint32_t cache_key = (uint32_t)bitmap_id;
     bool is_atlas = false;
     uint16_t atlas_id = 0;
@@ -2781,6 +2850,13 @@ C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_direc
             it->second.last_used = ++g_bitmap_clock;
             g_bitmap_lru.splice(g_bitmap_lru.end(), g_bitmap_lru, it->second.lru_it);
         }
+        s_mru_gen = g_bitmap_sheets_gen;
+        s_mru_frame_clock = g_frame_start_clock;
+        s_mru_dir = g_atlas_index_dir_ptr;
+        s_mru_file_id = asset_file_id;
+        s_mru_bitmap_id = bitmap_id;
+        s_mru_subtex = *subtex_index_out;
+        s_mru_sheet = it->second.sheet;
         return it->second.sheet;
     }
     if (g_missing_bitmap_sheets.find(cache_key) != g_missing_bitmap_sheets.end()) return NULL;
@@ -2859,6 +2935,7 @@ C2D_SpriteSheet acquire_bitmap_sheet(uint16_t bitmap_id, const char *asset_direc
                 g_deferred_sheet_bytes += evicted->second.bytes;
                 g_deferred_sheet_frees.push_back({evicted->second.sheet, evicted->second.bytes});
                 g_bitmap_sheets.erase(evicted);
+                ++g_bitmap_sheets_gen;
             }
             g_bitmap_lru.pop_front();
         }
@@ -3040,24 +3117,44 @@ void f3d_platform_draw_argb_bitmap(uintptr_t cache_id, uint32_t version,
     entry.last_used = ++g_bitmap_clock;
 
     if (entry.version != version || entry.width != src_w || entry.height != src_h) {
-        u8 *dst = static_cast<u8 *>(entry.tex.data);
-        memset(dst, 0, entry.tex.size);
-        // Upload ARGB32 -> ABGR8888 in PICA200 8x8 Morton tiled layout.
-        for (uint32_t y = 0; y < src_h; ++y) {
-            const uint32_t ty = th - 1 - y;
-            const uint32_t row_base = (ty >> 3) * (tw >> 3);
-            const uint32_t *src_row = pixels + (size_t)y * width;
-            for (uint32_t x = 0; x < src_w; ++x) {
-                uint32_t morton = 0;
-                morton |= (x & 1u) | ((ty & 1u) << 1);
-                morton |= ((x & 2u) << 1) | ((ty & 2u) << 2);
-                morton |= ((x & 4u) << 2) | ((ty & 4u) << 3);
-                const uint32_t offset = ((row_base + (x >> 3)) * 64u + morton) * 4u;
-                const uint32_t argb = src_row[x];
-                dst[offset + 0] = (u8)((argb >> 24) & 0xFFu); // A
-                dst[offset + 1] = (u8)(argb & 0xFFu);         // B
-                dst[offset + 2] = (u8)((argb >> 8) & 0xFFu);  // G
-                dst[offset + 3] = (u8)((argb >> 16) & 0xFFu); // R
+        static constexpr uint32_t kMortonX[8] = {0, 1, 4, 5, 16, 17, 20, 21};
+        static constexpr uint32_t kMortonY[8] = {0, 2, 8, 10, 32, 34, 40, 42};
+        uint32_t *dst32 = static_cast<uint32_t *>(entry.tex.data);
+        const bool shrunk = !needs_realloc && (src_w < entry.width || src_h < entry.height);
+        if ((needs_realloc && (src_w < tw || src_h < th)) || shrunk) {
+            memset(dst32, 0, entry.tex.size);
+        }
+        // Fast tile-ordered ARGB32 -> PICA200 RGBA8 (little-endian uint32: A, B, G, R).
+        // Writing one 8x8 tile at a time keeps destination writes contiguous in L1 cache.
+        const uint32_t tiles_per_row = tw >> 3;
+        const uint32_t min_ty = th - src_h;
+        const uint32_t first_tile_y = min_ty >> 3;
+        const uint32_t tiles_x = (src_w + 7u) >> 3;
+        for (uint32_t tile_y = first_tile_y; tile_y < (th >> 3); ++tile_y) {
+            const uint32_t ty_base = tile_y << 3;
+            const uint32_t y_local_start = (ty_base < min_ty) ? (min_ty - ty_base) : 0u;
+            uint32_t *row_tile_base = dst32 + (tile_y * tiles_per_row << 6);
+            for (uint32_t tile_x = 0; tile_x < tiles_x; ++tile_x) {
+                const uint32_t x_base = tile_x << 3;
+                const uint32_t x_end = (x_base + 8u <= src_w) ? 8u : (src_w - x_base);
+                uint32_t *tile_dst = row_tile_base + (tile_x << 6);
+                for (uint32_t ly = y_local_start; ly < 8u; ++ly) {
+                    const uint32_t ty = ty_base + ly;
+                    const uint32_t y = th - 1u - ty;
+                    const uint32_t my = kMortonY[ly];
+                    const uint32_t *src_row = pixels + (size_t)y * width + x_base;
+                    if (x_end == 8u) {
+                        for (uint32_t lx = 0; lx < 8u; ++lx) {
+                            const uint32_t argb = src_row[lx];
+                            tile_dst[my | kMortonX[lx]] = (argb << 8) | (argb >> 24);
+                        }
+                    } else {
+                        for (uint32_t lx = 0; lx < x_end; ++lx) {
+                            const uint32_t argb = src_row[lx];
+                            tile_dst[my | kMortonX[lx]] = (argb << 8) | (argb >> 24);
+                        }
+                    }
+                }
             }
         }
         C3D_TexFlush(&entry.tex);
@@ -3341,6 +3438,7 @@ void f3d_platform_end_frame(void)
             f3d_platform_set_clip_rect(false, 0, 0, 0, 0);
             draw_zoom_overlay();
             draw_pointer_cursor();
+            g_hud_dirty_frames = 2;
         } else {
             draw_pointer_cursor();
             draw_hud_screen();

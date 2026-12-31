@@ -18,7 +18,7 @@ ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 LIBDIRS := $(DEVKITPRO)/libctru $(DEVKITPRO)/portlibs/3ds
 INCLUDE := -I$(ROOT)/runtime/include -I$(ROOT)/runtime/src -I$(GAME_DIR) \
 	$(foreach dir,$(LIBDIRS),-I$(dir)/include)
-CFLAGS := -g -Wall -Wextra -O2 -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ $(INCLUDE)
+CFLAGS := -g -Wall -Wextra -O3 -DNDEBUG -mword-relocations -ffunction-sections $(ARCH) -D__3DS__ $(INCLUDE)
 CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
 LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections
 LIBS := -lcitro2d -lcitro3d -lctru -lm

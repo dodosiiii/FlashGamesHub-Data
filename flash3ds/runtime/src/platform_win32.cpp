@@ -896,6 +896,14 @@ bool register_window_class()
 }
 }
 
+void f3d_platform_debug_log(const char *category, const char *message)
+{
+    if (!category) category = "RUNTIME";
+    if (!message) message = "";
+    win32_log_write("[%s] %s", category, message);
+    fprintf(stderr, "[%s] %s\n", category, message);
+}
+
 FILE *f3d_platform_open(const char *path, const char *mode)
 {
     if (!path || !mode) {

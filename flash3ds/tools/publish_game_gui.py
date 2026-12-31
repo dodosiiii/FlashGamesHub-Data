@@ -513,6 +513,13 @@ class Publisher(tk.Tk):
             if created.returncode != 0:
                 messagebox.showerror("Release impossible", created.stderr or created.stdout); return
         files = [p for p in (OUT / f"{entry['id']}-{entry['version']}.3dsx", OUT / f"{entry['id']}-{entry['version']}.cia", OUT / f"{entry['id']}-{entry['version']}.game.json") if p.is_file()]
+        # Remove any existing asset with the same name first to avoid GitHub's
+        # stale "starter" / "Upload failed. Delete and try uploading this file again." state.
+        for path in files:
+            subprocess.run(
+                [gh, "release", "delete-asset", "games", path.name, "--repo", REPO, "--yes"],
+                cwd=ROOT, text=True, capture_output=True,
+            )
         uploaded = subprocess.run([gh, "release", "upload", "games", *map(str, files), "--repo", REPO, "--clobber"], cwd=ROOT, text=True, capture_output=True)
         if uploaded.returncode != 0:
             messagebox.showerror("Upload impossible", uploaded.stderr or uploaded.stdout); return

@@ -60,6 +60,49 @@ std::pair<double, double> display_global_to_local(const DisplayTransform &t, dou
             std::abs(t.scale_y) > 1e-12 ? (dx * std::sin(a) + dy * std::cos(a)) / t.scale_y : 0.0};
 }
 
+std::string embedded_swf_package_path(const std::vector<uint8_t> &bytes) {
+    uint64_t hash = 0xCBF29CE484222325ULL;
+    for (uint8_t byte : bytes) {
+        hash ^= byte;
+        hash *= 0x100000001B3ULL;
+    }
+    static constexpr char hex[] = "0123456789abcdef";
+    char name[17] = {};
+    for (int i = 15; i >= 0; --i) {
+        name[i] = hex[hash & 0x0FULL];
+        hash >>= 4;
+    }
+    return std::string("nested/") + name + "/romfs/timeline.bin";
+}
+
+bool schedule_nested_swf_package(Avm2VM &vm, const std::vector<uint8_t> &bytes) {
+    if (!vm.nested_movie_request || bytes.size() < 3 ||
+        !((bytes[0] == 'F' && bytes[1] == 'W' && bytes[2] == 'S') ||
+          (bytes[0] == 'C' && bytes[1] == 'W' && bytes[2] == 'S') ||
+          (bytes[0] == 'Z' && bytes[1] == 'W' && bytes[2] == 'S'))) return false;
+    const std::string nested_path = embedded_swf_package_path(bytes);
+    std::vector<uint8_t> nested_timeline;
+    if (!vm.read_local_asset("romfs:/" + nested_path, nested_timeline) ||
+        nested_timeline.empty()) return false;
+    vm.nested_movie_request(nested_path);
+    return true;
+}
+
+bool schedule_embedded_game_package(Avm2VM &vm, const std::vector<uint8_t> &bytes) {
+    if (!vm.nested_movie_request || bytes.size() < 3 ||
+        !((bytes[0] == 'F' && bytes[1] == 'W' && bytes[2] == 'S') ||
+          (bytes[0] == 'C' && bytes[1] == 'W' && bytes[2] == 'S') ||
+          (bytes[0] == 'Z' && bytes[1] == 'W' && bytes[2] == 'S'))) return false;
+    std::string marker = embedded_swf_package_path(bytes);
+    const size_t timeline_pos = marker.rfind("timeline.bin");
+    if (timeline_pos == std::string::npos) return false;
+    marker.replace(timeline_pos, std::strlen("timeline.bin"), "game-content.flag");
+    std::vector<uint8_t> role;
+    if (!vm.read_local_asset("romfs:/" + marker, role) ||
+        role.size() < 9 || std::memcmp(role.data(), "F3D2_GAME", 9) != 0) return false;
+    return schedule_nested_swf_package(vm, bytes);
+}
+
 std::array<double, 4> display_local_bounds(const std::shared_ptr<Avm2Object> &obj) {
     double left = 0.0, top = 0.0;
     double right = obj ? obj->width : 0.0;
@@ -202,8 +245,18 @@ void install_display_props(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
         auto li = v.create_object(v.find_class("flash.display.LoaderInfo"));
         li->props["bytesLoaded"] = Avm2Value::make_uint(100);
         li->props["bytesTotal"] = Avm2Value::make_uint(100);
-        li->props["url"] = Avm2Value::make_string("app:/game.swf");
+        const std::string movie_url = v.base_url().empty() ? "app:/game.swf" : v.base_url();
+        li->props["url"] = Avm2Value::make_string(movie_url);
+        li->props["loaderURL"] = Avm2Value::make_string(movie_url);
+        li->props["contentType"] = Avm2Value::make_string("application/x-shockwave-flash");
+        li->props["sameDomain"] = Avm2Value::make_bool(true);
+        li->props["childAllowsParent"] = Avm2Value::make_bool(true);
+        li->props["parentAllowsChild"] = Avm2Value::make_bool(true);
         li->props["parameters"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+        if (auto ed_cls = v.find_class("flash.events.EventDispatcher")) {
+            li->props["sharedEvents"] = Avm2Value::make_object(v.create_object(ed_cls));
+        }
+        if (auto r = v.root()) li->props["content"] = Avm2Value::make_object(r);
         if (auto ad = v.find_class("flash.system.ApplicationDomain")) {
             if (ad->static_object) {
                 auto ad_it = ad->static_object->props.find("currentDomain");
@@ -374,6 +427,15 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
         }
         return Avm2Value::make_undefined();
     });
+    vm.add_native_method(cls, "swapChildren", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && args.size() >= 2 && args[0].obj && args[1].obj) {
+            auto first = std::find(self.obj->children.begin(), self.obj->children.end(), args[0].obj);
+            auto second = std::find(self.obj->children.begin(), self.obj->children.end(), args[1].obj);
+            if (first != self.obj->children.end() && second != self.obj->children.end())
+                std::iter_swap(first, second);
+        }
+        return Avm2Value::make_undefined();
+    });
     vm.add_native_method(cls, "contains", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty() && args[0].obj) {
             for (const auto &c : self.obj->children) {
@@ -384,6 +446,20 @@ void install_container_methods(Avm2VM &vm, std::shared_ptr<Avm2Class> cls) {
     });
     vm.add_native_getter(cls, "numChildren", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
         return Avm2Value::make_int(self.obj ? static_cast<int32_t>(self.obj->children.size()) : 0);
+    });
+    vm.add_native_getter(cls, "children", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        auto list_cls = v.find_class("Array");
+        auto list = v.create_object(list_cls);
+        if (list) {
+            list->is_array = true;
+            if (self.obj) {
+                list->array_items.reserve(self.obj->children.size());
+                for (const auto &child : self.obj->children) {
+                    list->array_items.push_back(Avm2Value::make_object(child));
+                }
+            }
+        }
+        return Avm2Value::make_object(list);
     });
 }
 
@@ -1266,6 +1342,82 @@ void install_avm2_builtins(Avm2VM &vm) {
     make_global_fn("describeType", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
         return Avm2Value::make_object(v.create_object(v.find_class("XML")));
     });
+    auto hex_digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    auto pct_decode = [hex_digit](const std::string &s, bool allow_unicode) -> std::string {
+        std::string out;
+        out.reserve(s.size());
+        for (size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == '%') {
+                if (allow_unicode && i + 5 < s.size() && (s[i + 1] == 'u' || s[i + 1] == 'U')) {
+                    int h0 = hex_digit(s[i + 2]), h1 = hex_digit(s[i + 3]);
+                    int h2 = hex_digit(s[i + 4]), h3 = hex_digit(s[i + 5]);
+                    if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
+                        uint32_t cp = (uint32_t)((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
+                        if (cp < 0x80) out.push_back((char)cp);
+                        else if (cp < 0x800) {
+                            out.push_back((char)(0xC0 | (cp >> 6)));
+                            out.push_back((char)(0x80 | (cp & 0x3F)));
+                        } else {
+                            out.push_back((char)(0xE0 | (cp >> 12)));
+                            out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+                            out.push_back((char)(0x80 | (cp & 0x3F)));
+                        }
+                        i += 5;
+                        continue;
+                    }
+                }
+                if (i + 2 < s.size()) {
+                    int hi = hex_digit(s[i + 1]), lo = hex_digit(s[i + 2]);
+                    if (hi >= 0 && lo >= 0) {
+                        out.push_back((char)((hi << 4) | lo));
+                        i += 2;
+                        continue;
+                    }
+                }
+            }
+            out.push_back(s[i]);
+        }
+        return out;
+    };
+    auto pct_encode = [](const std::string &s, const char *safe) -> std::string {
+        static const char kHex[] = "0123456789ABCDEF";
+        std::string out;
+        out.reserve(s.size());
+        for (unsigned char c : s) {
+            const bool is_alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            if (is_alnum || (safe && std::strchr(safe, (char)c) != nullptr)) {
+                out.push_back((char)c);
+            } else {
+                out.push_back('%');
+                out.push_back(kHex[(c >> 4) & 0xF]);
+                out.push_back(kHex[c & 0xF]);
+            }
+        }
+        return out;
+    };
+    make_global_fn("unescape", [pct_decode](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_string(args.empty() ? "undefined" : pct_decode(args[0].to_string(), true));
+    });
+    make_global_fn("escape", [pct_encode](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_string(args.empty() ? "undefined" : pct_encode(args[0].to_string(), "@*_+-./"));
+    });
+    make_global_fn("decodeURI", [pct_decode](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_string(args.empty() ? "undefined" : pct_decode(args[0].to_string(), false));
+    });
+    make_global_fn("decodeURIComponent", [pct_decode](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_string(args.empty() ? "undefined" : pct_decode(args[0].to_string(), false));
+    });
+    make_global_fn("encodeURI", [pct_encode](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_string(args.empty() ? "undefined" : pct_encode(args[0].to_string(), ";/?:@&=+$,#-_.!~*'()"));
+    });
+    make_global_fn("encodeURIComponent", [pct_encode](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        return Avm2Value::make_string(args.empty() ? "undefined" : pct_encode(args[0].to_string(), "-_.!~*'()"));
+    });
 
     // flash.events
     auto ev_cls = vm.register_native_class("flash.events", "Event", obj_cls);
@@ -1390,38 +1542,44 @@ void install_avm2_builtins(Avm2VM &vm) {
     });
     vm.add_native_method(mc_cls, "gotoAndPlay", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty()) {
+            const uint32_t old_frame = self.obj->current_frame;
             self.obj->playing = true;
             if (args[0].is_numeric()) {
                 self.obj->current_frame = std::min(self.obj->total_frames,
                     std::max<uint32_t>(1, args[0].to_uint()));
                 v.sync_root_timeline(self.obj);
-                v.run_frame_script(self.obj);
+                if (self.obj->current_frame != old_frame) v.run_frame_script(self.obj);
             } else {
                 auto it = self.obj->frame_labels.find(args[0].to_string());
                 if (it != self.obj->frame_labels.end()) {
                     self.obj->current_frame = std::min(self.obj->total_frames, it->second);
-                    v.run_frame_script(self.obj);
+                    v.sync_root_timeline(self.obj);
+                    if (self.obj->current_frame != old_frame) v.run_frame_script(self.obj);
+                } else {
+                    v.sync_root_timeline(self.obj);
                 }
-                v.sync_root_timeline(self.obj);
             }
         }
         return Avm2Value::make_undefined();
     });
     vm.add_native_method(mc_cls, "gotoAndStop", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj && !args.empty()) {
+            const uint32_t old_frame = self.obj->current_frame;
             self.obj->playing = false;
             if (args[0].is_numeric()) {
                 self.obj->current_frame = std::min(self.obj->total_frames,
                     std::max<uint32_t>(1, args[0].to_uint()));
                 v.sync_root_timeline(self.obj);
-                v.run_frame_script(self.obj);
+                if (self.obj->current_frame != old_frame) v.run_frame_script(self.obj);
             } else {
                 auto it = self.obj->frame_labels.find(args[0].to_string());
                 if (it != self.obj->frame_labels.end()) {
                     self.obj->current_frame = std::min(self.obj->total_frames, it->second);
-                    v.run_frame_script(self.obj);
+                    v.sync_root_timeline(self.obj);
+                    if (self.obj->current_frame != old_frame) v.run_frame_script(self.obj);
+                } else {
+                    v.sync_root_timeline(self.obj);
                 }
-                v.sync_root_timeline(self.obj);
             }
         }
         return Avm2Value::make_undefined();
@@ -2276,8 +2434,8 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.add_native_method(bd_cls, "noise", [](Avm2VM &, const Avm2Value &s, const std::vector<Avm2Value> &a) {
         if (!s.obj || !s.obj->is_bitmap_data || a.empty()) return Avm2Value::make_undefined();
         int32_t seed = a[0].to_int();
-        uint8_t low = static_cast<uint8_t>(std::max(0, std::min(255, a.size() > 1 ? a[1].to_int() : 0)));
-        uint8_t high = static_cast<uint8_t>(std::max(0, std::min(255, a.size() > 2 ? a[2].to_int() : 255)));
+        uint8_t low = static_cast<uint8_t>(std::max<int32_t>(0, std::min<int32_t>(255, a.size() > 1 ? a[1].to_int() : 0)));
+        uint8_t high = static_cast<uint8_t>(std::max<int32_t>(0, std::min<int32_t>(255, a.size() > 2 ? a[2].to_int() : 255)));
         uint32_t channels = a.size() > 3 ? a[3].to_uint() : 7u;
         bool gray = a.size() > 4 && a[4].to_bool();
         f3d_as3::bitmap_noise(s.obj->bd_pixels, s.obj->bd_width, s.obj->bd_height,
@@ -2444,27 +2602,204 @@ void install_avm2_builtins(Avm2VM &vm) {
             li->props["bytesLoaded"] = Avm2Value::make_uint(0);
             li->props["bytesTotal"] = Avm2Value::make_uint(0);
             li->props["url"] = Avm2Value::make_string("");
+            li->props["loaderURL"] = Avm2Value::make_string(
+                v.base_url().empty() ? "app:/game.swf" : v.base_url());
+            li->props["contentType"] = Avm2Value::make_string("application/x-shockwave-flash");
+            li->props["sameDomain"] = Avm2Value::make_bool(true);
+            li->props["childAllowsParent"] = Avm2Value::make_bool(true);
+            li->props["parentAllowsChild"] = Avm2Value::make_bool(true);
+            li->props["loader"] = self;
+            li->props["content"] = Avm2Value::make_null();
             li->props["parameters"] = Avm2Value::make_object(v.create_object(v.find_class("Object")));
+            if (auto ed_cls = v.find_class("flash.events.EventDispatcher")) {
+                li->props["sharedEvents"] = Avm2Value::make_object(v.create_object(ed_cls));
+            }
+            if (auto ad = v.find_class("flash.system.ApplicationDomain")) {
+                if (ad->static_object) {
+                    auto ad_it = ad->static_object->props.find("currentDomain");
+                    if (ad_it != ad->static_object->props.end()) li->props["applicationDomain"] = ad_it->second;
+                }
+            }
             self.obj->props["contentLoaderInfo"] = Avm2Value::make_object(li);
             self.obj->props["content"] = Avm2Value::make_null();
         }
         return self;
     };
-    vm.add_native_method(loader_cls, "load", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
-        v.record_compat("AVM2.offline_stub:Loader.load");
+    vm.add_native_method(loader_cls, "load", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        std::string url;
+        if (!args.empty()) {
+            const Avm2Value request_url = v.get_property(args[0], "url");
+            url = request_url.type == Avm2ValueType::Undefined
+                ? args[0].to_string() : request_url.to_string();
+        }
+        v.log_debug("Loader.load requested: " + (url.empty() ? std::string("<empty URL>") : url));
+        std::shared_ptr<Avm2Object> li;
         if (self.obj) {
-            v.dispatch_event(self.obj, "ioError");
             auto it = self.obj->props.find("contentLoaderInfo");
-            if (it != self.obj->props.end() && it->second.obj) v.dispatch_event(it->second.obj, "ioError");
+            if (it != self.obj->props.end() && it->second.obj) {
+                li = it->second.obj;
+                if (!url.empty()) li->props["url"] = Avm2Value::make_string(url);
+            }
+        }
+        if (self.obj && !url.empty()) {
+            std::vector<uint8_t> raw;
+            if (v.read_local_asset(url, raw)) {
+                const uint32_t sz = static_cast<uint32_t>(raw.size());
+                const bool nested_swf = raw.size() >= 3 &&
+                    ((raw[0] == 'F' && raw[1] == 'W' && raw[2] == 'S') ||
+                     (raw[0] == 'C' && raw[1] == 'W' && raw[2] == 'S') ||
+                     (raw[0] == 'Z' && raw[1] == 'W' && raw[2] == 'S'));
+                bool nested_scheduled = false;
+                if (nested_swf) {
+                    const std::string nested_path = embedded_swf_package_path(raw);
+                    std::vector<uint8_t> nested_timeline;
+                    nested_scheduled = v.nested_movie_request &&
+                        v.read_local_asset(nested_path, nested_timeline) && !nested_timeline.empty();
+                    if (nested_scheduled) {
+                        v.nested_movie_request(nested_path);
+                        v.record_compat("AVM2.Loader.load:nested_movie_redirect");
+                    } else {
+                        v.record_compat("AVM2.Loader.load:nested_swf_package_missing");
+                    }
+                }
+                auto mc = v.create_object(v.find_class("flash.display.MovieClip"));
+                if (mc) {
+                    mc->is_display_object = true;
+                    mc->parent = self.obj;
+                    self.obj->children.push_back(mc);
+                    self.obj->props["content"] = Avm2Value::make_object(mc);
+                }
+                if (li) {
+                    li->props["bytesLoaded"] = Avm2Value::make_uint(sz);
+                    li->props["bytesTotal"] = Avm2Value::make_uint(sz);
+                    if (mc) li->props["content"] = Avm2Value::make_object(mc);
+                    auto progress = v.create_event("progress");
+                    progress->props["bytesLoaded"] = Avm2Value::make_uint(sz);
+                    progress->props["bytesTotal"] = Avm2Value::make_uint(sz);
+                    v.queue_event(li, "progress", progress);
+                    v.queue_event(li, "init");
+                    v.queue_event(li, "complete");
+                }
+                v.queue_event(self.obj, "complete");
+                if (!nested_swf)
+                    v.log_debug("Loader.load completed (local bytes available; nested content is a placeholder)");
+                else if (nested_scheduled)
+                    v.log_debug("Loader.load scheduled preconverted nested SWF");
+                else
+                    v.log_debug("Loader.load found a local SWF without a matching nested package");
+                return Avm2Value::make_undefined();
+            }
+        }
+        // Loader.load's URL identifies the requested content. BinaryData can hold
+        // unrelated libraries (for example Mochi's API SWF); selecting the first
+        // embedded SWF here can replace the whole game timeline with that library.
+        // A converter-authored game-content marker allows a wrapper/preloader to
+        // recover its actual embedded game when its remote Loader URL is offline.
+        for (const auto &binary : v.binary_data()) {
+            if (!schedule_embedded_game_package(v, binary.data)) continue;
+            const uint32_t sz = static_cast<uint32_t>(binary.data.size());
+            auto mc = v.create_object(v.find_class("flash.display.MovieClip"));
+            if (mc) {
+                mc->is_display_object = true;
+                mc->parent = self.obj;
+                self.obj->children.push_back(mc);
+                self.obj->props["content"] = Avm2Value::make_object(mc);
+            }
+            if (li) {
+                li->props["bytesLoaded"] = Avm2Value::make_uint(sz);
+                li->props["bytesTotal"] = Avm2Value::make_uint(sz);
+                if (mc) li->props["content"] = Avm2Value::make_object(mc);
+                auto progress = v.create_event("progress");
+                progress->props["bytesLoaded"] = Avm2Value::make_uint(sz);
+                progress->props["bytesTotal"] = Avm2Value::make_uint(sz);
+                v.queue_event(li, "progress", progress);
+                v.queue_event(li, "init");
+                v.queue_event(li, "complete");
+            }
+            v.queue_event(self.obj, "complete");
+            v.record_compat("AVM2.Loader.load:embedded_game_fallback");
+            v.log_debug("Loader.load used a matching preconverted embedded game after the offline request failed");
+            return Avm2Value::make_undefined();
+        }
+        const bool offline_service_url =
+            url.rfind("http://server.cpmstar.com/adviewas3.swf", 0) == 0 ||
+            url.rfind("https://server.cpmstar.com/adviewas3.swf", 0) == 0 ||
+            url.rfind("http://core.mochibot.com/my/core.swf", 0) == 0 ||
+            url.rfind("https://core.mochibot.com/my/core.swf", 0) == 0;
+        if (self.obj && offline_service_url) {
+            // Match Ruffle for optional network APIs: notify the SWF that the
+            // request failed so its own IOError path can release the preloader.
+            auto io_ev = v.create_object(v.find_class("flash.events.IOErrorEvent"));
+            if (io_ev) io_ev->props["text"] = Avm2Value::make_string("Offline service unavailable: " + url);
+            if (self.obj) v.queue_event(self.obj, "ioError", io_ev);
+            if (li) v.queue_event(li, "ioError", io_ev);
+            v.record_compat("AVM2.offline_service:Loader.load:" + url.substr(0, url.find('/', url.find("://") + 3)));
+            v.log_debug("Loader.load delivered IOError for unavailable optional offline service");
+            return Avm2Value::make_undefined();
+        }
+        v.record_compat("AVM2.offline_stub:Loader.load");
+        v.log_debug("Loader.load failed: no executable local SWF content available");
+        if (self.obj) {
+            auto io_ev = v.create_object(v.find_class("flash.events.IOErrorEvent"));
+            if (io_ev) io_ev->props["text"] = Avm2Value::make_string("Offline stub: " + url);
+            v.queue_event(self.obj, "ioError", io_ev);
+            if (li) v.queue_event(li, "ioError", io_ev);
         }
         return Avm2Value::make_undefined();
     });
-    vm.add_native_method(loader_cls, "loadBytes", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+    vm.add_native_method(loader_cls, "loadBytes", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        const size_t byte_count = (!args.empty() && args[0].obj && args[0].obj->is_byte_array)
+            ? args[0].obj->bytes.size() : 0;
+        v.log_debug("Loader.loadBytes requested: " + std::to_string(byte_count) + " bytes");
+        if (!args.empty() && args[0].obj && args[0].obj->is_byte_array && args[0].obj->bytes.size() >= 8) {
+            const auto &b = args[0].obj->bytes;
+            const bool is_fws = (b[0] == 'F' && b[1] == 'W' && b[2] == 'S');
+            const bool is_cws = (b[0] == 'C' && b[1] == 'W' && b[2] == 'S');
+            const bool is_zws = (b[0] == 'Z' && b[1] == 'W' && b[2] == 'S');
+            if (is_fws || is_cws || is_zws) {
+                const bool has_nested_package = schedule_nested_swf_package(v, b);
+                if (has_nested_package) {
+                    v.record_compat("AVM2.Loader.loadBytes:nested_movie_redirect");
+                } else {
+                    v.record_compat("AVM2.Loader.loadBytes:embedded_swf_package_missing");
+                }
+                v.log_debug(std::string("Loader.loadBytes SWF signature: ") +
+                    static_cast<char>(b[0]) + static_cast<char>(b[1]) + static_cast<char>(b[2]));
+                if (self.obj) {
+                    auto mc = v.create_object(v.find_class("flash.display.MovieClip"));
+                    if (mc) {
+                        mc->is_display_object = true;
+                        mc->parent = self.obj;
+                        self.obj->children.push_back(mc);
+                        self.obj->props["content"] = Avm2Value::make_object(mc);
+                    }
+                    auto it = self.obj->props.find("contentLoaderInfo");
+                    if (it != self.obj->props.end() && it->second.obj) {
+                        it->second.obj->props["bytesLoaded"] = Avm2Value::make_uint(static_cast<uint32_t>(b.size()));
+                        it->second.obj->props["bytesTotal"] = Avm2Value::make_uint(static_cast<uint32_t>(b.size()));
+                        if (mc) it->second.obj->props["content"] = Avm2Value::make_object(mc);
+                        auto progress = v.create_event("progress");
+                        progress->props["bytesLoaded"] = Avm2Value::make_uint(static_cast<uint32_t>(b.size()));
+                        progress->props["bytesTotal"] = Avm2Value::make_uint(static_cast<uint32_t>(b.size()));
+                        v.queue_event(it->second.obj, "progress", progress);
+                        v.queue_event(it->second.obj, "init");
+                        v.queue_event(it->second.obj, "complete");
+                    }
+                    v.queue_event(self.obj, "complete");
+                }
+                v.log_debug(has_nested_package
+                    ? "Loader.loadBytes scheduled preconverted nested SWF"
+                    : "Loader.loadBytes completed with placeholder; nested package is unavailable");
+                return Avm2Value::make_undefined();
+            }
+        }
+        v.log_debug("Loader.loadBytes failed: argument is not a supported SWF ByteArray");
         v.record_compat("AVM2.offline_stub:Loader.loadBytes");
         if (self.obj) {
-            v.dispatch_event(self.obj, "ioError");
+            v.queue_event(self.obj, "ioError");
             auto it = self.obj->props.find("contentLoaderInfo");
-            if (it != self.obj->props.end() && it->second.obj) v.dispatch_event(it->second.obj, "ioError");
+            if (it != self.obj->props.end() && it->second.obj)
+                v.queue_event(it->second.obj, "ioError");
         }
         return Avm2Value::make_undefined();
     });
@@ -2951,7 +3286,7 @@ void install_avm2_builtins(Avm2VM &vm) {
 
     // Context menus have no platform UI in Flash3DS, but their objects and
     // menu items remain available to game scripts that configure them.
-    auto context_menu_item_cls = vm.register_native_class("flash.ui", "ContextMenuItem", obj_cls);
+    auto context_menu_item_cls = vm.register_native_class("flash.ui", "ContextMenuItem", ed_cls);
     context_menu_item_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
         if (self.obj) {
             self.obj->props["caption"] = Avm2Value::make_string(args.empty() ? "" : args[0].to_string());
@@ -2969,7 +3304,7 @@ void install_avm2_builtins(Avm2VM &vm) {
             v.set_property(copy, name, v.get_property(self, name));
         return copy;
     });
-    auto context_menu_cls = vm.register_native_class("flash.ui", "ContextMenu", obj_cls);
+    auto context_menu_cls = vm.register_native_class("flash.ui", "ContextMenu", ed_cls);
     context_menu_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
         if (self.obj) {
             self.obj->props["items"] = Avm2Value::make_object(v.create_array());
@@ -3837,9 +4172,50 @@ void install_avm2_builtins(Avm2VM &vm) {
         }
         return self;
     };
-    vm.add_native_method(urll_cls, "load", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &) {
+    vm.add_native_method(urll_cls, "load", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj && !args.empty()) {
+            const Avm2Value request_url = v.get_property(args[0], "url");
+            const std::string url = request_url.type == Avm2ValueType::Undefined
+                ? args[0].to_string() : request_url.to_string();
+            v.log_debug("URLLoader.load requested: " + url);
+            if (!url.empty()) {
+                std::vector<uint8_t> raw;
+                if (v.read_local_asset(url, raw)) {
+                    const uint32_t sz = static_cast<uint32_t>(raw.size());
+                    self.obj->props["bytesLoaded"] = Avm2Value::make_uint(sz);
+                    self.obj->props["bytesTotal"] = Avm2Value::make_uint(sz);
+                    auto fmt_it = self.obj->props.find("dataFormat");
+                    const bool is_binary = fmt_it != self.obj->props.end() &&
+                        fmt_it->second.to_string() == "binary";
+                    if (is_binary) {
+                        auto ba = v.create_object(v.find_class("flash.utils.ByteArray"));
+                        if (ba) {
+                            ba->is_byte_array = true;
+                            ba->bytes = std::move(raw);
+                            ba->byte_pos = 0;
+                            self.obj->props["data"] = Avm2Value::make_object(ba);
+                        }
+                    } else {
+                        self.obj->props["data"] = Avm2Value::make_string(
+                            std::string(reinterpret_cast<const char *>(raw.data()), raw.size()));
+                    }
+                    auto progress = v.create_event("progress");
+                    progress->props["bytesLoaded"] = Avm2Value::make_uint(sz);
+                    progress->props["bytesTotal"] = Avm2Value::make_uint(sz);
+                    v.queue_event(self.obj, "progress", progress);
+                    v.queue_event(self.obj, "complete");
+                    v.log_debug("URLLoader.load completed (" + std::to_string(sz) + " bytes)");
+                    return Avm2Value::make_undefined();
+                }
+            }
+        }
         v.record_compat("AVM2.offline_stub:URLLoader.load");
-        if (self.obj) v.dispatch_event(self.obj, "ioError");
+        v.log_debug("URLLoader.load failed: local resource missing or remote network unavailable");
+        if (self.obj) {
+            auto io_ev = v.create_object(v.find_class("flash.events.IOErrorEvent"));
+            if (io_ev) io_ev->props["text"] = Avm2Value::make_string("Offline stub");
+            v.queue_event(self.obj, "ioError", io_ev);
+        }
         return Avm2Value::make_undefined();
     });
     auto navigate_fn = std::make_shared<Avm2Function>();
@@ -3992,6 +4368,7 @@ void install_avm2_builtins(Avm2VM &vm) {
     auto sec_cls = vm.register_native_class("flash.system", "Security", obj_cls);
     vm.add_native_static_method(sec_cls, "allowDomain", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
     vm.add_native_static_method(sec_cls, "allowInsecureDomain", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
+    vm.add_native_static_method(sec_cls, "loadPolicyFile", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) { return Avm2Value::make_undefined(); });
     auto cap_cls = vm.register_native_class("flash.system", "Capabilities", obj_cls);
     cap_cls->static_object->props["playerType"] = Avm2Value::make_string("StandAlone");
     cap_cls->static_object->props["language"] = Avm2Value::make_string("fr");
@@ -4027,6 +4404,193 @@ void install_avm2_builtins(Avm2VM &vm) {
     vm.register_native_class("fl.transitions", "TweenEvent", ev_cls);
     vm.register_native_class("fl.transitions.easing", "None", obj_cls);
     vm.register_native_class("fl.transitions.easing", "Regular", obj_cls);
+
+    // Additional flash.* constant/API classes used by AS3 games
+    auto bdc_cls = vm.register_native_class("flash.display", "BitmapDataChannel", obj_cls);
+    bdc_cls->static_object->props["RED"] = Avm2Value::make_uint(1u);
+    bdc_cls->static_object->props["GREEN"] = Avm2Value::make_uint(2u);
+    bdc_cls->static_object->props["BLUE"] = Avm2Value::make_uint(4u);
+    bdc_cls->static_object->props["ALPHA"] = Avm2Value::make_uint(8u);
+
+    auto caps_cls = vm.register_native_class("flash.display", "CapsStyle", obj_cls);
+    caps_cls->static_object->props["NONE"] = Avm2Value::make_string("none");
+    caps_cls->static_object->props["ROUND"] = Avm2Value::make_string("round");
+    caps_cls->static_object->props["SQUARE"] = Avm2Value::make_string("square");
+
+    auto joint_cls = vm.register_native_class("flash.display", "JointStyle", obj_cls);
+    joint_cls->static_object->props["BEVEL"] = Avm2Value::make_string("bevel");
+    joint_cls->static_object->props["MITER"] = Avm2Value::make_string("miter");
+    joint_cls->static_object->props["ROUND"] = Avm2Value::make_string("round");
+
+    auto frame_label_cls = vm.register_native_class("flash.display", "FrameLabel", ed_cls);
+    frame_label_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["name"] = args.size() > 0 ? args[0] : Avm2Value::make_string("");
+            self.obj->props["frame"] = args.size() > 1 ? Avm2Value::make_int(args[1].to_int()) : Avm2Value::make_int(1);
+        }
+        return self;
+    };
+
+    auto scene_cls = vm.register_native_class("flash.display", "Scene", obj_cls);
+    scene_cls->native_ctor = [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["name"] = args.size() > 0 ? args[0] : Avm2Value::make_string("");
+            self.obj->props["labels"] = args.size() > 1 ? args[1] : Avm2Value::make_object(v.create_array({}));
+            self.obj->props["numFrames"] = args.size() > 2 ? Avm2Value::make_int(args[2].to_int()) : Avm2Value::make_int(1);
+        }
+        return self;
+    };
+
+    auto err_ev_cls = vm.register_native_class("flash.events", "ErrorEvent", ev_cls);
+    err_ev_cls->static_object->props["ERROR"] = Avm2Value::make_string("error");
+    err_ev_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["type"] = args.size() > 0 ? args[0] : Avm2Value::make_string("error");
+            self.obj->props["bubbles"] = args.size() > 1 ? Avm2Value::make_bool(args[1].to_bool()) : Avm2Value::make_bool(false);
+            self.obj->props["cancelable"] = args.size() > 2 ? Avm2Value::make_bool(args[2].to_bool()) : Avm2Value::make_bool(false);
+            self.obj->props["text"] = args.size() > 3 ? args[3] : Avm2Value::make_string("");
+            self.obj->props["errorID"] = args.size() > 4 ? Avm2Value::make_int(args[4].to_int()) : Avm2Value::make_int(0);
+        }
+        return self;
+    };
+
+    auto http_ev_cls = vm.register_native_class("flash.events", "HTTPStatusEvent", ev_cls);
+    http_ev_cls->static_object->props["HTTP_STATUS"] = Avm2Value::make_string("httpStatus");
+    http_ev_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["type"] = args.size() > 0 ? args[0] : Avm2Value::make_string("httpStatus");
+            self.obj->props["bubbles"] = args.size() > 1 ? Avm2Value::make_bool(args[1].to_bool()) : Avm2Value::make_bool(false);
+            self.obj->props["cancelable"] = args.size() > 2 ? Avm2Value::make_bool(args[2].to_bool()) : Avm2Value::make_bool(false);
+            self.obj->props["status"] = args.size() > 3 ? Avm2Value::make_int(args[3].to_int()) : Avm2Value::make_int(0);
+        }
+        return self;
+    };
+
+    auto lc_cls = vm.register_native_class("flash.net", "LocalConnection", ed_cls);
+    lc_cls->static_object->props["isSupported"] = Avm2Value::make_bool(false);
+    lc_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["client"] = self;
+            self.obj->props["domain"] = Avm2Value::make_string("localhost");
+        }
+        return self;
+    };
+    vm.add_native_method(lc_cls, "connect", [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(lc_cls, "send", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &args) {
+        std::string nm = args.empty() ? "" : args[0].to_string();
+        v.record_compat("AVM2.offline_stub:LocalConnection.send(" + nm + ")");
+        return Avm2Value::make_undefined();
+    });
+    for (const char *m : {"close", "allowDomain", "allowInsecureDomain"}) {
+        vm.add_native_method(lc_cls, m, [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+            return Avm2Value::make_undefined();
+        });
+    }
+
+    auto nc_cls = vm.register_native_class("flash.net", "NetConnection", ed_cls);
+    nc_cls->static_object->props["defaultObjectEncoding"] = Avm2Value::make_uint(3u);
+    nc_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) {
+            self.obj->props["connected"] = Avm2Value::make_bool(false);
+            self.obj->props["client"] = self;
+            self.obj->props["objectEncoding"] = Avm2Value::make_uint(3u);
+            self.obj->props["uri"] = Avm2Value::make_null();
+            self.obj->props["proxyType"] = Avm2Value::make_string("none");
+        }
+        return self;
+    };
+    vm.add_native_method(nc_cls, "connect", [](Avm2VM &v, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            const bool is_local = args.empty() || args[0].is_null_or_undefined();
+            self.obj->props["connected"] = Avm2Value::make_bool(is_local);
+            if (!is_local) v.record_compat("AVM2.offline_stub:NetConnection.connect");
+        }
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(nc_cls, "close", [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &) {
+        if (self.obj) self.obj->props["connected"] = Avm2Value::make_bool(false);
+        return Avm2Value::make_undefined();
+    });
+    vm.add_native_method(nc_cls, "call", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        v.record_compat("AVM2.offline_stub:NetConnection.call");
+        return Avm2Value::make_undefined();
+    });
+
+    auto obj_enc_cls = vm.register_native_class("flash.net", "ObjectEncoding", obj_cls);
+    obj_enc_cls->static_object->props["AMF0"] = Avm2Value::make_uint(0u);
+    obj_enc_cls->static_object->props["AMF3"] = Avm2Value::make_uint(3u);
+    obj_enc_cls->static_object->props["DEFAULT"] = Avm2Value::make_uint(3u);
+
+    auto resp_cls = vm.register_native_class("flash.net", "Responder", obj_cls);
+    resp_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["result"] = args.size() > 0 ? args[0] : Avm2Value::make_null();
+            self.obj->props["status"] = args.size() > 1 ? args[1] : Avm2Value::make_null();
+        }
+        return self;
+    };
+
+    auto so_flush_cls = vm.register_native_class("flash.net", "SharedObjectFlushStatus", obj_cls);
+    so_flush_cls->static_object->props["FLUSHED"] = Avm2Value::make_string("flushed");
+    so_flush_cls->static_object->props["PENDING"] = Avm2Value::make_string("pending");
+
+    auto url_fmt_cls = vm.register_native_class("flash.net", "URLLoaderDataFormat", obj_cls);
+    url_fmt_cls->static_object->props["BINARY"] = Avm2Value::make_string("binary");
+    url_fmt_cls->static_object->props["TEXT"] = Avm2Value::make_string("text");
+    url_fmt_cls->static_object->props["VARIABLES"] = Avm2Value::make_string("variables");
+
+    auto url_hdr_cls = vm.register_native_class("flash.net", "URLRequestHeader", obj_cls);
+    url_hdr_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["name"] = args.size() > 0 ? args[0] : Avm2Value::make_string("");
+            self.obj->props["value"] = args.size() > 1 ? args[1] : Avm2Value::make_string("");
+        }
+        return self;
+    };
+
+    auto lctx_cls = vm.register_native_class("flash.system", "LoaderContext", obj_cls);
+    lctx_cls->native_ctor = [](Avm2VM &, const Avm2Value &self, const std::vector<Avm2Value> &args) {
+        if (self.obj) {
+            self.obj->props["checkPolicyFile"] = args.size() > 0 ? Avm2Value::make_bool(args[0].to_bool()) : Avm2Value::make_bool(false);
+            self.obj->props["applicationDomain"] = args.size() > 1 ? args[1] : Avm2Value::make_null();
+            self.obj->props["securityDomain"] = args.size() > 2 ? args[2] : Avm2Value::make_null();
+            self.obj->props["allowCodeImport"] = Avm2Value::make_bool(true);
+        }
+        return self;
+    };
+
+    auto sdom_cls = vm.register_native_class("flash.system", "SecurityDomain", obj_cls);
+    sdom_cls->static_object->props["currentDomain"] = Avm2Value::make_object(vm.create_object(sdom_cls));
+
+    auto sys_cls = vm.register_native_class("flash.system", "System", obj_cls);
+    sys_cls->static_object->props["totalMemory"] = Avm2Value::make_uint(16u * 1024u * 1024u);
+    sys_cls->static_object->props["totalMemoryNumber"] = Avm2Value::make_number(16.0 * 1024.0 * 1024.0);
+    sys_cls->static_object->props["useCodePage"] = Avm2Value::make_bool(false);
+    sys_cls->static_object->props["vmVersion"] = Avm2Value::make_string("F3D 1.0");
+    vm.add_native_static_method(sys_cls, "gc", [](Avm2VM &v, const Avm2Value &, const std::vector<Avm2Value> &) {
+        v.collect_cycles();
+        return Avm2Value::make_undefined();
+    });
+    for (const char *m : {"setClipboard", "exit", "pause", "resume"}) {
+        vm.add_native_static_method(sys_cls, m, [](Avm2VM &, const Avm2Value &, const std::vector<Avm2Value> &) {
+            return Avm2Value::make_undefined();
+        });
+    }
+
+    auto gft_cls = vm.register_native_class("flash.text", "GridFitType", obj_cls);
+    gft_cls->static_object->props["NONE"] = Avm2Value::make_string("none");
+    gft_cls->static_object->props["PIXEL"] = Avm2Value::make_string("pixel");
+    gft_cls->static_object->props["SUBPIXEL"] = Avm2Value::make_string("subpixel");
+
+    auto tft_cls = vm.register_native_class("flash.text", "TextFieldType", obj_cls);
+    tft_cls->static_object->props["DYNAMIC"] = Avm2Value::make_string("dynamic");
+    tft_cls->static_object->props["INPUT"] = Avm2Value::make_string("input");
+
+    auto endian_cls = vm.register_native_class("flash.utils", "Endian", obj_cls);
+    endian_cls->static_object->props["BIG_ENDIAN"] = Avm2Value::make_string("bigEndian");
+    endian_cls->static_object->props["LITTLE_ENDIAN"] = Avm2Value::make_string("littleEndian");
 }
 
 } // namespace f3d_avm2

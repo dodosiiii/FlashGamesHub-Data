@@ -181,6 +181,7 @@ struct AbcFile {
     std::vector<AbcMethodBody> bodies;
 
     const std::string &get_string(uint32_t idx) const;
+    const std::string &multiname_name_ref(uint32_t idx) const;
     std::string multiname_name(uint32_t idx) const;
     std::string multiname_qname(uint32_t idx) const;
     std::string namespace_name(uint32_t idx) const;

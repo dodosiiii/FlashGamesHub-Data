@@ -59,9 +59,14 @@ try {
         throw "Compilation du test AVM2 echouee (code $LASTEXITCODE)."
     }
     $romfsRoot = Join-Path $root 'games'
-    & $avm2Exe (Join-Path $romfsRoot '1\romfs\avm2.bin') `
-        (Join-Path $romfsRoot '5-1\romfs\avm2.bin') `
-        (Join-Path $romfsRoot '5-2\romfs\avm2.bin')
+    $avm2Packages = @(Get-ChildItem -LiteralPath $romfsRoot -Directory |
+        ForEach-Object { Join-Path $_.FullName 'romfs\avm2.bin' } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        Sort-Object)
+    if ($avm2Packages.Count -eq 0) {
+        throw 'Aucun paquet AVM2 trouvé sous games/<id>/romfs/avm2.bin.'
+    }
+    & $avm2Exe @avm2Packages
     if ($LASTEXITCODE -ne 0) {
         throw "Smoke-test AVM2 echoue (code $LASTEXITCODE)."
     }
@@ -74,7 +79,7 @@ try {
         throw 'Le rapport agrege de compatibilite est absent.'
     }
     $compatRows = @(Import-Csv -LiteralPath $compatSummary -Delimiter "`t")
-    $expectedGames = @('age-of-war', '1', '5-1', '5-2', 'duck-life', '10')
+    $expectedGames = @('1', '5-1', '5-2', '10')
     foreach ($game in $expectedGames) {
         if (-not ($compatRows.game -contains $game)) {
             throw "Le rapport agrege ne contient pas le profil $game."

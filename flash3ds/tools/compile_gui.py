@@ -28,6 +28,22 @@ ACCENT = "#60d6b3"
 MAX_SWF_INSPECTION_BYTES = 512 * 1024 * 1024
 
 
+def convert_3ds_image(src: Path, dst: Path, size: tuple[int, int]) -> None:
+    """Convert any image file into a 3DS-ready RGBA PNG (icon 48x48 or banner 256x128)."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError as exc:
+        raise RuntimeError(
+            "Pillow est requis pour convertir l'icône ou la bannière (pip install pillow)."
+        ) from exc
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src) as img:
+        rgba = img.convert("RGBA")
+        if rgba.size != size:
+            rgba = ImageOps.fit(rgba, size, method=Image.Resampling.LANCZOS)
+        rgba.save(dst, format="PNG")
+
+
 def detect_swf_type(path: Path) -> dict[str, object]:
     """Inspect SWF tags without converting or contacting a network service."""
     if path.stat().st_size > MAX_SWF_INSPECTION_BYTES:
@@ -82,6 +98,7 @@ def detect_swf_type(path: Path) -> dict[str, object]:
         raise ValueError("En-tête de scène SWF tronqué.")
     has_as3_flag = False
     has_doabc = False
+    embedded_swfs = 0
     ended = False
     while offset + 2 <= len(body):
         record = struct.unpack_from("<H", body, offset)[0]
@@ -99,6 +116,10 @@ def detect_swf_type(path: Path) -> dict[str, object]:
             has_as3_flag = bool(body[offset] & 0x08)
         elif tag_code in (72, 82):
             has_doabc = True
+        elif tag_code == 87 and tag_length >= 14:
+            blob = body[offset + 6:end]
+            if blob[:3] in (b"FWS", b"CWS", b"ZWS"):
+                embedded_swfs += 1
         offset = end
         if tag_code == 0:
             ended = True
@@ -107,19 +128,21 @@ def detect_swf_type(path: Path) -> dict[str, object]:
         raise ValueError("Tag End absent : le SWF semble incomplet.")
     avm2 = has_as3_flag or has_doabc
     return {"version": version, "avm2": avm2, "as3_flag": has_as3_flag,
-            "doabc": has_doabc}
+            "doabc": has_doabc, "embedded_swfs": embedded_swfs}
 
 
 class CompilerApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Flash3DS · Compilateur hors ligne")
-        self.geometry("920x760")
-        self.minsize(800, 680)
+        self.geometry("920x840")
+        self.minsize(800, 720)
         self.configure(bg=BG)
         self.root_var = tk.StringVar(value=str(FLASH3DS_ROOT))
         self.swf_var = tk.StringVar()
         self.game_var = tk.StringVar()
+        self.icon_var = tk.StringVar()
+        self.banner_var = tk.StringVar()
         self.target_var = tk.StringVar(value="pc")
         self.convert_var = tk.BooleanVar(value=True)
         self.status_var = tk.StringVar(value="Prêt à préparer un jeu.")
@@ -180,7 +203,7 @@ class CompilerApp(tk.Tk):
         self._entry_row(project, "Identifiant du jeu", self.game_var,
                         "minuscules, chiffres, tirets et underscores")
 
-        build = self._card(outer, "02  ·  Sortie")
+        build = self._card(outer, "02  ·  Sortie & apparence 3DS")
         ttk.Label(build, text="Choisis ce que tu veux générer.", style="Muted.TLabel").pack(anchor="w")
         choices = ttk.Frame(build, style="Card.TFrame")
         choices.pack(fill="x", pady=(9, 8))
@@ -189,7 +212,14 @@ class CompilerApp(tk.Tk):
             ttk.Radiobutton(choices, text=label, value=value,
                             variable=self.target_var).pack(side="left", padx=(0, 18))
         ttk.Checkbutton(build, text="Convertir le SWF sélectionné avant la compilation",
-                        variable=self.convert_var).pack(anchor="w", pady=(3, 5))
+                        variable=self.convert_var).pack(anchor="w", pady=(3, 8))
+        self._path_row(build, "Icône 3DS (48×48)", self.icon_var, self._browse_icon,
+                       "Choisir…")
+        self._path_row(build, "Bannière CIA (256×128)", self.banner_var, self._browse_banner,
+                       "Choisir…")
+        ttk.Label(build,
+                  text="Optionnel : toute image (PNG, JPG, BMP, WebP) est automatiquement redimensionnée et convertie en PNG RGBA pour le .3dsx / .cia.",
+                  style="Muted.TLabel", wraplength=800).pack(anchor="w", pady=(0, 6))
         self.path_hint = ttk.Label(build, text="", style="Muted.TLabel", wraplength=800)
         self.path_hint.pack(anchor="w", pady=(5, 0))
         ttk.Label(build,
@@ -255,6 +285,20 @@ class CompilerApp(tk.Tk):
         if chosen:
             self.swf_var.set(chosen)
 
+    def _browse_icon(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="Choisir une icône 3DS (sera convertie en 48×48 PNG)",
+            filetypes=(("Images", "*.png *.jpg *.jpeg *.bmp *.webp"), ("Tous les fichiers", "*.*")))
+        if chosen:
+            self.icon_var.set(chosen)
+
+    def _browse_banner(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="Choisir une bannière CIA (sera convertie en 256×128 PNG)",
+            filetypes=(("Images", "*.png *.jpg *.jpeg *.bmp *.webp"), ("Tous les fichiers", "*.*")))
+        if chosen:
+            self.banner_var.set(chosen)
+
     def _suggest_game_name(self, *_args) -> None:
         if not self.game_var.get().strip():
             source = Path(self.swf_var.get().strip()).stem.lower()
@@ -312,8 +356,10 @@ class CompilerApp(tk.Tk):
             self.swf_type_label.configure(text=f"SWF invalide : {result['error']}",
                                           foreground="#ff8e8e")
         elif result.get("avm2"):
+            emb = int(result.get("embedded_swfs", 0))
+            extra = f" · {emb} SWF embarqué(s) détecté(s) (preloader)" if emb else ""
             self.swf_type_label.configure(
-                text=f"AVM2 / ActionScript 3 détecté (SWF {result['version']}) — support expérimental (avm2.bin).",
+                text=f"AVM2 / ActionScript 3 détecté (SWF {result['version']}) — support expérimental (avm2.bin){extra}.",
                 foreground="#ffd166")
         else:
             self.swf_type_label.configure(
@@ -378,6 +424,16 @@ class CompilerApp(tk.Tk):
                     "AVM2 / ActionScript 3 détecté : conversion en mode expérimental (export timeline.bin + avm2.bin).",
                     "muted",
                 )
+        icon_text = self.icon_var.get().strip()
+        banner_text = self.banner_var.get().strip()
+        icon_src = Path(icon_text).expanduser().resolve() if icon_text else None
+        banner_src = Path(banner_text).expanduser().resolve() if banner_text else None
+        if icon_src is not None and not icon_src.is_file():
+            messagebox.showerror("Icône introuvable", f"Le fichier icône n'existe pas :\n{icon_src}")
+            return
+        if banner_src is not None and not banner_src.is_file():
+            messagebox.showerror("Bannière introuvable", f"Le fichier bannière n'existe pas :\n{banner_src}")
+            return
         self.running = True
         self.run_button.configure(state="disabled")
         self.progress.start(12)
@@ -385,17 +441,26 @@ class CompilerApp(tk.Tk):
         self._append(f"Projet : {game}", "good")
         self._append("Tout le traitement se fait sur cet ordinateur.", "muted")
         self.worker = threading.Thread(target=self._run_pipeline,
-                                       args=(root, game, swf, target, self.convert_var.get()),
+                                       args=(root, game, swf, target, self.convert_var.get(),
+                                             icon_src, banner_src),
                                        daemon=True)
         self.worker.start()
 
     def _run_pipeline(self, root: Path, game: str, swf: Path | None, target: str,
-                      convert_swf: bool) -> None:
+                      convert_swf: bool, icon_src: Path | None, banner_src: Path | None) -> None:
         try:
+            game_dir = root / "games" / game
+            if not game_dir.exists():
+                self._run_command([sys.executable, str(root / "tools" / "new_game.py"), game], root)
+            if icon_src is not None:
+                self.queue.put(("status", "Conversion de l'icône 3DS (48×48 PNG)…"))
+                convert_3ds_image(icon_src, game_dir / "icon.png", (48, 48))
+                self.queue.put(("line", f"Icône convertie -> {game_dir / 'icon.png'} (48×48 RGBA PNG)"))
+            if banner_src is not None:
+                self.queue.put(("status", "Conversion de la bannière CIA (256×128 PNG)…"))
+                convert_3ds_image(banner_src, game_dir / "banner.png", (256, 128))
+                self.queue.put(("line", f"Bannière convertie -> {game_dir / 'banner.png'} (256×128 RGBA PNG)"))
             if target == "assets":
-                game_dir = root / "games" / game
-                if not game_dir.exists():
-                    self._run_command([sys.executable, str(root / "tools" / "new_game.py"), game], root)
                 romfs = game_dir / "romfs"
                 self._run_command([sys.executable, str(root / "tools" / "swf2f3d.py"),
                                    str(swf), str(romfs), "--font-dir", str(romfs / "fonts")], root)

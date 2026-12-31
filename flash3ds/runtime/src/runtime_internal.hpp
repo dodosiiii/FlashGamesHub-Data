@@ -326,6 +326,7 @@ int f3d_platform_save_path(const F3DConfig *config, const char *key, char *out, 
 int f3d_platform_replace_file(const char *source, const char *destination);
 int f3d_platform_user_ini_path(const F3DConfig *config, char *out, size_t capacity);
 int f3d_platform_init(const F3DConfig *config);
+void f3d_platform_debug_log(const char *category, const char *message);
 void f3d_platform_set_stage_size(int width, int height);
 void f3d_platform_shutdown(void);
 uint32_t f3d_platform_milliseconds(void);

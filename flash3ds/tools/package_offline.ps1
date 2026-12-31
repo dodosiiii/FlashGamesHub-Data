@@ -130,6 +130,25 @@ try {
         Write-Host "[4/4] Build 3DS ignore (Target=$Target)."
     }
 
+    New-Item -ItemType Directory -Force -Path $distRoot | Out-Null
+    $convReportSrc = Join-Path $romfsDir 'conversion-report.json'
+    if (Test-Path -LiteralPath $convReportSrc -PathType Leaf) {
+        Copy-Item -LiteralPath $convReportSrc -Destination (Join-Path $distRoot 'conversion-report.json') -Force
+    }
+    $compatCandidates = @(
+        (Join-Path $gameDir 'save\compat-report.sav'),
+        (Join-Path $gameDir 'saves\compat-report.sav'),
+        (Join-Path $distRoot 'pc\saves\compat-report.sav')
+    )
+    foreach ($compatSrc in $compatCandidates) {
+        if (Test-Path -LiteralPath $compatSrc -PathType Leaf) {
+            Copy-Item -LiteralPath $compatSrc -Destination (Join-Path $distRoot 'compat-report.sav') -Force
+            Copy-Item -LiteralPath $compatSrc -Destination (Join-Path $distRoot 'compat-report.txt') -Force
+            Write-Host "  -> Rapport de compatibilite copie : $distRoot\compat-report.txt"
+            break
+        }
+    }
+
     Write-Host ""
     Write-Host "=== Export & Fusion termines ==="
     Write-Host "Donnees SWF exposees : $romfsDir"

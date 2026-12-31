@@ -141,6 +141,9 @@ struct Avm2Object {
     uint32_t current_frame = 1;
     uint32_t total_frames = 1;
     bool playing = true;
+    // 1-based SWF timeline frame range when placed from timeline.bin (0 = always active).
+    uint32_t timeline_first_frame = 0;
+    uint32_t timeline_last_frame = 0;
     std::unordered_map<std::string, uint32_t> frame_labels;
     std::weak_ptr<Avm2Object> parent;
     std::vector<std::shared_ptr<Avm2Object>> children;
@@ -258,6 +261,9 @@ public:
     void dispatch_enter_frame(double now_ms = -1.0);
     bool dispatch_event(const std::shared_ptr<Avm2Object> &target, const std::string &type,
                         const std::shared_ptr<Avm2Object> &event = nullptr);
+    void queue_event(const std::shared_ptr<Avm2Object> &target, const std::string &type,
+                     const std::shared_ptr<Avm2Object> &event = nullptr);
+    void dispatch_pending_events();
     void dispatch_mouse_event(const std::string &type, double x, double y);
     void dispatch_keyboard_event(const std::string &type, uint32_t key_code);
 
@@ -294,8 +300,12 @@ public:
     void set_step_limit(uint64_t limit) { step_limit_ = limit; }
     void reset_steps() { stats_.instructions_executed = 0; step_limit_hit_ = false; }
     bool step_limit_hit() const { return step_limit_hit_; }
+    bool read_local_asset(const std::string &url, std::vector<uint8_t> &out) const;
+    void set_base_url(std::string url) { base_url_ = std::move(url); }
+    const std::string &base_url() const { return base_url_; }
 
     void record_compat(const std::string &api);
+    void log_debug(const std::string &message) const;
     std::string compat_report() const;
     const std::map<std::string, uint32_t> &compat_counts() const { return compat_; }
 
@@ -304,14 +314,19 @@ public:
     std::shared_ptr<Avm2Object> stage() const { return stage_; }
     std::shared_ptr<Avm2Object> root() const { return root_; }
     const std::vector<std::string> &trace_output() const { return trace_log_; }
-    void add_trace(const std::string &line) { trace_log_.push_back(line); }
+    void add_trace(const std::string &line) { trace_log_.push_back(line); log_debug("trace: " + line); }
 
     const std::vector<F3d2SymbolClass> &symbol_classes() const { return symbol_classes_; }
     const std::vector<F3d2BinaryData> &binary_data() const { return binary_data_; }
 
     // Save/load hooks (optional, bridged to Flash3DS save manager)
     std::function<bool(const std::string &key, std::vector<uint8_t> &out)> save_reader;
+    // Optional local asset reader for offline URLLoader.load (relative romfs paths only).
+    std::function<bool(const std::string &url, std::vector<uint8_t> &out)> file_reader;
+    std::function<void(const std::string &message)> debug_logger;
     std::function<bool(const std::string &key, const uint8_t *data, size_t len)> save_writer;
+    // Optional host hook for preconverted SWFs loaded through Loader.load/loadBytes.
+    std::function<void(const std::string &timeline_path)> nested_movie_request;
 
     // Audio hooks (optional, bridged to Flash3DS platform audio mixer)
     std::function<uint32_t(uint16_t sound_id, uint16_t loops, uint8_t volume)> sound_player;
@@ -322,6 +337,10 @@ public:
     // non-zero SWF symbol_id, so the runtime can populate named timeline children (TextField,
     // SimpleButton, nested MovieClips, frame labels) from timeline.bin (like FlashPorter's SwfTimeline.create).
     std::function<void(const std::shared_ptr<Avm2Object> &obj, uint16_t symbol_id)> on_symbol_created;
+
+    // Called after the document root is attached to Stage but before its
+    // constructor runs, so timeline instance fields are available to iinit.
+    std::function<void(const std::shared_ptr<Avm2Object> &root)> on_document_root_created;
 
     // Optional hook when the document root MovieClip changes frame or play state
     std::function<void(uint32_t frame_1based, bool playing)> on_root_timeline_changed;
@@ -399,6 +418,11 @@ public:
     std::shared_ptr<Avm2Object> hit_test(double x, double y) const;
 
 private:
+    struct PendingEvent {
+        std::shared_ptr<Avm2Object> target;
+        std::string type;
+        std::shared_ptr<Avm2Object> event;
+    };
     struct ScriptRef {
         const AbcFile *abc = nullptr;
         uint32_t script_index = 0;
@@ -446,6 +470,7 @@ private:
     std::vector<F3d2SymbolClass> symbol_classes_;
     std::vector<F3d2BinaryData> binary_data_;
     std::vector<AbcFile> abc_files_;
+    std::string base_url_;
     struct ScheduledCallback {
         uint32_t id = 0;
         std::shared_ptr<Avm2Function> fn;
@@ -457,10 +482,12 @@ private:
     };
     std::vector<std::weak_ptr<Avm2Object>> active_timers_;
     std::vector<ScheduledCallback> scheduled_callbacks_;
+    std::vector<PendingEvent> pending_events_;
     uint32_t next_schedule_id_ = 1;
     std::vector<std::weak_ptr<Avm2Object>> tracked_objects_;
     std::map<std::string, uint32_t> compat_;
     std::vector<std::string> trace_log_;
+    std::vector<std::string> execution_context_;
     Avm2Stats stats_;
 
     double pointer_x_ = 0.0;

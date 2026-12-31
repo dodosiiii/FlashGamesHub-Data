@@ -103,6 +103,7 @@ def main() -> int:
     version, w, h, fps, frames, tags_data = load_swf(args.swf)
     is_as3 = False
     abc_blocks = 0
+    embedded_swfs = 0
     op_counts: collections.Counter[int] = collections.Counter()
     tag_counts: collections.Counter[int] = collections.Counter()
 
@@ -113,6 +114,10 @@ def main() -> int:
         elif ttype in (72, 82):  # DoABC / DoABC2
             is_as3 = True
             abc_blocks += 1
+        elif ttype == 87 and len(payload) >= 14:  # DefineBinaryData
+            blob = payload[6:]
+            if blob[:3] in (b"FWS", b"CWS", b"ZWS"):
+                embedded_swfs += 1
         elif ttype == 12:  # DoAction
             scan_avm1_actions(payload, op_counts)
         elif ttype == 59 and len(payload) > 2:  # DoInitAction
@@ -125,6 +130,8 @@ def main() -> int:
 
     print(f"SWF: {args.swf.name}  v{version}  {w}x{h} @ {fps:.1f} fps  {frames} frames")
     print(f"VM : {'AVM2 (AS3)' if is_as3 else 'AVM1 (AS1/AS2)'}  (ABC blocks: {abc_blocks})")
+    if embedded_swfs:
+        print(f"Embedded SWFs in DefineBinaryData: {embedded_swfs}  [preloader wrapper!]")
     print(f"Tags: {sum(tag_counts.values())} total, {len(tag_counts)} unique")
     if op_counts:
         print(f"AVM1 opcodes: {len(op_counts)} unique, {sum(op_counts.values())} total occurrences")
